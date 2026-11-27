@@ -407,7 +407,7 @@ export const textEditorAtPoint = (
   frame: FrameSnapshot,
   point: CellPoint
 ): WidgetNode | undefined => {
-  let id = hitTest(frame.scene, point)[0];
+  let id: WidgetId | undefined = hitTest(frame.scene, point)[0];
   if (!id || !isInFocusScope(frame.tree, id)) return undefined;
   while (id) {
     const node = frame.tree.nodes.get(id);
