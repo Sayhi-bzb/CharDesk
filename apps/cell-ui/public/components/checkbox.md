@@ -10,36 +10,30 @@ Install the full editable source in a React project with components.json and ali
 
 ```tsx
 import { useState } from "react";
-import {
-  Checkbox,
-  Root,
-  Text,
-  nextCellCheckboxState,
-  type CellCheckboxState,
-  type WidgetCommand,
-} from "@/lib/cell-ui";
-import { CellSurface } from "@/lib/cell-ui/browser";
+import { Checkbox, Root, Text, type WidgetCommand } from "@/lib/cell-ui";
+import { CellSurface, useCellCheckboxState } from "@/lib/cell-ui/browser";
 
 export function CheckboxExample() {
-  const [checked, setChecked] = useState<CellCheckboxState>("indeterminate");
+  const autosave = useCellCheckboxState("autosave", {
+    defaultChecked: "indeterminate",
+  });
   const [focusedId, setFocusedId] = useState("autosave");
   const dispatch = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
-    if (command.type === "activate" && command.targetId === "autosave") {
-      setChecked(nextCellCheckboxState);
-    }
+    autosave.dispatch(command);
   };
   return (
     <CellSurface
       focusedId={focusedId}
       onCommand={dispatch}
+      renderSemanticNode={autosave.renderSemanticNode}
       viewport={{ width: 24, height: 1 }}
     >
       <Root id="root">
         <Checkbox
           id="autosave"
           label="Autosave"
-          checked={checked}
+          checked={autosave.checked}
           focused={focusedId === "autosave"}
         >
           <Text>Autosave</Text>
@@ -65,4 +59,5 @@ export function CheckboxExample() {
 | `disabled?` | `boolean` | Prevents focus, hover, and activation. |
 | `focused?` | `boolean` | Controlled logical focus state. |
 | `children?` | `ReactNode` | Cell-native label content. |
-| `nextCellCheckboxState` | `(CellCheckboxState) => CellCheckboxState` | Maps mixed to checked, then toggles the binary cycle. |
+| `useCellCheckboxState` | `(id, options?)` | Supplies SDK checked state, Cell command dispatch, and a semantic host. |
+| `nextCellCheckboxState` | `(CellCheckboxState) => CellCheckboxState` | Compatibility helper for Descriptor consumers that manage their own state. |

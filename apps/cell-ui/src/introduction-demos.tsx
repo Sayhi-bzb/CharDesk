@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Markdown, Progress, Root, ScrollArea, Text, TextArea, type WidgetCommand } from "@chardesk/cell-ui";
-import { useCellSelectState, useCellTextState } from "@chardesk/cell-ui/browser";
+import { useCellCheckboxState, useCellSelectState, useCellTextState } from "@chardesk/cell-ui/browser";
 import { GallerySurface } from "./appearance";
 import { renderGalleryCheckbox, renderGallerySelect } from "./gallery-component-recipes";
 import { markdownPreviewSource } from "./docs-content";
@@ -12,13 +12,13 @@ const themeItems = [
 
 export function SettingsIntroductionDemo() {
   const theme = useCellSelectState("intro-theme", themeItems, { defaultSelectedId: "intro-theme-dark" });
-  const [sound, setSound] = useState(true);
+  const sound = useCellCheckboxState("intro-sound", { defaultChecked: true });
   const [focusedId, setFocusedId] = useState(theme.triggerId);
   const currentFocus = theme.open ? theme.focusedId : focusedId;
   const dispatch = (command: WidgetCommand) => {
     theme.dispatch(command);
     if (command.type === "focus") setFocusedId(command.targetId);
-    if (command.type === "activate" && command.targetId === "intro-sound") setSound((current) => !current);
+    sound.dispatch(command);
     if ((command.type === "dismiss" && command.targetId === theme.contentId)
       || (command.type === "activate" && theme.items.some(({ id }) => id === command.targetId))) {
       setFocusedId(theme.triggerId);
@@ -26,38 +26,44 @@ export function SettingsIntroductionDemo() {
   };
   return <GallerySurface viewport={{ width: 32, height: 5 }}
     overlayViewport={{ width: 32, height: theme.open ? 7 : 5 }}
-    focusedId={currentFocus} onCommand={dispatch} label="Settings example" probeId="intro-settings">
+    focusedId={currentFocus} onCommand={dispatch} renderSemanticNode={sound.renderSemanticNode}
+    label="Settings example" probeId="intro-settings">
     <Root><Box variant="ghost" style={{ width: 30 }}>
       <Text>Preferences</Text>
       {renderGallerySelect({ label: "Theme", select: theme, focusedId: currentFocus })}
-      {renderGalleryCheckbox({ id: "intro-sound", label: "Sound", checked: sound, focusedId: currentFocus })}
+      {renderGalleryCheckbox({ id: "intro-sound", label: "Sound", checked: sound.checked === true, focusedId: currentFocus })}
     </Box></Root>
   </GallerySurface>;
 }
 
 export function ClassicMacintoshDemo() {
-  const [sound, setSound] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [status, setStatus] = useState<"Ready" | "Saved">("Ready");
   const [focusedId, setFocusedId] = useState("mac-sound");
+  const sound = useCellCheckboxState("mac-sound", {
+    checked: soundEnabled,
+    onCheckedChange(checked) {
+      setSoundEnabled(checked === true);
+      setStatus("Ready");
+    },
+  });
   const dispatch = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
     if (command.type !== "activate") return;
-    if (command.targetId === "mac-sound") {
-      setSound((current) => !current);
-      setStatus("Ready");
-    } else if (command.targetId === "mac-apply") {
+    sound.dispatch(command);
+    if (command.targetId === "mac-apply") {
       setStatus("Saved");
     } else if (command.targetId === "mac-reset") {
-      setSound(true);
+      setSoundEnabled(true);
       setStatus("Ready");
     }
   };
   return <GallerySurface viewport={{ width: 34, height: 10 }} focusedId={focusedId}
-    onCommand={dispatch} label="Classic Macintosh example" probeId="classic-macintosh-example">
+    onCommand={dispatch} renderSemanticNode={sound.renderSemanticNode} label="Classic Macintosh example" probeId="classic-macintosh-example">
     <Root><Box id="mac-window" variant="surface" frame="bordered" borderShape="square"
       style={{ width: 32, padding: 1, gap: 1 }}>
       <Text>Preferences</Text>
-      {renderGalleryCheckbox({ id: "mac-sound", label: "Sound", checked: sound, focusedId })}
+      {renderGalleryCheckbox({ id: "mac-sound", label: "Sound", checked: sound.checked === true, focusedId })}
       <Box variant="ghost" style={{ direction: "row", gap: 1 }}>
         <Button id="mac-apply" label="Apply settings" variant="solid" focused={focusedId === "mac-apply"}><Text>Apply</Text></Button>
         <Button id="mac-reset" label="Reset settings" variant="ghost" focused={focusedId === "mac-reset"}><Text>Reset</Text></Button>
