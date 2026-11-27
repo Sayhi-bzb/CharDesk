@@ -815,7 +815,7 @@ export const CheckboxComponentDemo = () => {
     preview={renderGalleryCheckbox({
       id: "component-checkbox-autosave",
       label: "Autosave",
-      checked: autosave.checked,
+      checked: autosave.checked === true,
       disabled,
       focusedId: focus.focusedId,
     })}
