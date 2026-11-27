@@ -1,5 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
+import { input, textarea } from "@ui-sdk/core/input";
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import {
+  cloneElement,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,7 +13,11 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type ComponentProps,
+  type ReactElement,
+  type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import type { CharDeskCellMetrics } from "@chardesk/rendering";
 import type { WidgetCommand } from "./interaction.js";
 import { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
@@ -18,6 +25,7 @@ import { isCellKeyPress, textCommandForKeyInput } from "./keyboard.js";
 import {
   CellTextEditor,
   getCellTextPresentation,
+  normalizeCellTextValue,
   type CellTextCommand,
   type CellTextEditorOptions,
   type CellTextSnapshot,
@@ -118,6 +126,27 @@ type ManagedCellTextareaProps = Readonly<{
   focusTarget: (id: WidgetId) => void;
 }>;
 
+function CellEditorSdkPart({ element, elementRef, multiline, value, disabled, readOnly, write }: {
+  element: ReactElement<ComponentProps<"textarea">>;
+  elementRef: RefObject<HTMLTextAreaElement | null>;
+  multiline: boolean;
+  value: string;
+  disabled?: boolean;
+  readOnly?: boolean;
+  write: (value: string) => boolean;
+}) {
+  const sdk = usePrimitive(multiline ? textarea : input, {
+    value,
+    onValueChange(next, details) {
+      if (details.source === "agent" ? !write(next) : details.reason !== "input-change") details.cancel();
+    },
+  });
+  return usePart(sdk, "root", { disabled, readOnly }, {
+    ref: elementRef,
+    render: ({ ref }) => cloneElement(element, { ref }),
+  }, "textarea");
+}
+
 const ManagedCellTextarea = ({
   node,
   frame,
@@ -155,6 +184,14 @@ const ManagedCellTextarea = ({
   const send = (command: CellTextCommand) => {
     if (node.disabled || (node.readOnly && changesDocument(command))) return;
     dispatch({ type: "text", targetId: node.id, command });
+  };
+
+  const write = (next: string) => {
+    if (node.disabled || node.readOnly || composing.current || snapshot.composition !== null) return false;
+    if (typeof next !== "string" || normalizeCellTextValue(next, multiline) !== next) return false;
+    if (next === value) return true;
+    flushSync(() => send({ type: "replace-range", from: 0, to: value.length, text: next }));
+    return ref.current?.value === next;
   };
 
   const onBeforeInput = (event: FormEvent<HTMLTextAreaElement>) => {
@@ -241,7 +278,7 @@ const ManagedCellTextarea = ({
     send({ type: "insert", text: event.clipboardData.getData("text/plain"), source: "paste" });
   };
 
-  return (
+  const element = (
     <textarea
       ref={ref}
       id={node.kind === "combobox-input" ? `cell-semantic-${node.id}` : undefined}
@@ -295,6 +332,10 @@ const ManagedCellTextarea = ({
       }}
     />
   );
+  return node.kind === "combobox-input"
+    ? element
+    : <CellEditorSdkPart element={element} elementRef={ref} multiline={multiline}
+        value={value} disabled={node.disabled} readOnly={node.readOnly} write={write} />;
 };
 
 export const CellTextInputLayer = ({
