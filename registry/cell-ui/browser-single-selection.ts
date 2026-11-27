@@ -1,6 +1,5 @@
-import { createSelection, definePrimitive, type SlotFactory } from "@ui-sdk/core";
-import { usePrimitive } from "@ui-sdk/react/primitive";
-import { useSyncExternalStore } from "react";
+import { createSelection, definePrimitive } from "@ui-sdk/core";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 
 type SelectionOptions = {
   defaultSelectedId?: string;
@@ -8,20 +7,13 @@ type SelectionOptions = {
   selectable: (id: string) => boolean;
 };
 
-type SelectionState = { keys: string[] };
-type SelectionApi = { choose: (id: string) => void };
-
-const selectionSlots = (slot: SlotFactory<SelectionState, SelectionApi>) => ({ root: slot({}) });
-
-const singleSelection = definePrimitive<
-  SelectionOptions, SelectionState, SelectionApi, ReturnType<typeof selectionSlots>
->({
+const singleSelection = definePrimitive({
   name: "cell-single-selection",
   options: { defaultSelectedId: "string", order: "callback", selectable: "callback" },
   state: (options: SelectionOptions) => ({
     keys: options.defaultSelectedId === undefined ? [] : [options.defaultSelectedId],
   }),
-  slots: selectionSlots,
+  slots: () => ({}),
   api(context) {
     const selection = createSelection(context, {
       key: "keys",
@@ -43,8 +35,35 @@ export function useSdkSingleSelection(
   order: SelectionOptions["order"],
   selectable: SelectionOptions["selectable"],
 ) {
-  const sdk = usePrimitive(singleSelection, { defaultSelectedId, order, selectable });
-  const read = () => sdk.instance.get().keys[0] ?? null;
-  const selectedId = useSyncExternalStore(sdk.instance.subscribe, read, read);
-  return { selectedId, choose: sdk.api.choose };
+  const id = useId();
+  const sdkRef = useRef<ReturnType<typeof singleSelection> | null>(null);
+  const options = useRef({ order, selectable });
+  const selected = useRef(defaultSelectedId);
+  const [selectedId, setSelectedId] = useState(defaultSelectedId ?? null);
+
+  useLayoutEffect(() => {
+    options.current = { order, selectable };
+  }, [order, selectable]);
+
+  useLayoutEffect(() => {
+    const sdk = singleSelection({
+      id,
+      defaultSelectedId: selected.current,
+      order: () => options.current.order(),
+      selectable: (key) => options.current.selectable(key),
+    });
+    sdkRef.current = sdk;
+    const unsubscribe = sdk.subscribe(() => {
+      selected.current = sdk.get().keys[0];
+      setSelectedId(selected.current ?? null);
+    });
+    return () => {
+      sdkRef.current = null;
+      unsubscribe();
+      sdk.destroy();
+    };
+  }, [id]);
+
+  const choose = useCallback((key: string) => sdkRef.current?.api.choose(key), []);
+  return { selectedId, choose };
 }
