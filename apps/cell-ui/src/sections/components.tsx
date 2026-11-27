@@ -1,4 +1,5 @@
 import { cloneElement, Fragment, useEffect, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from "react";
+import { dialog } from "@ui-sdk/core/dialog";
 import { slider } from "@ui-sdk/core/slider";
 import { usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive";
 import {
@@ -113,7 +114,8 @@ const separatorVariantItems = [
 ] satisfies readonly Readonly<{ id: SeparatorVariant; label: string }>[];
 
 export const DialogComponentDemo = () => {
-  const [open, setOpen] = useState(false);
+  const { api, instance } = usePrimitive(dialog, {});
+  const { open } = useSyncExternalStore(instance.subscribe, instance.get, instance.get);
   const variant = useCellSelectState("component-dialog-variant", dialogVariantItems, {
     defaultSelectedId: "surface",
   });
@@ -123,10 +125,10 @@ export const DialogComponentDemo = () => {
   const focus = usePlaygroundFocus("dialog-open", [variant, border]);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "dismiss" && command.targetId === "demo-dialog") setOpen(false);
+    if (command.type === "dismiss" && command.targetId === "demo-dialog") api.close({ reason: "imperative" });
     if (command.type !== "activate") return;
-    if (command.targetId === "dialog-open") setOpen(true);
-    if (command.targetId === "dialog-cancel" || command.targetId === "dialog-confirm") setOpen(false);
+    if (command.targetId === "dialog-open") api.setOpen(true, { reason: "trigger-press" });
+    if (command.targetId === "dialog-cancel" || command.targetId === "dialog-confirm") api.close({ reason: "close-press" });
   };
   return <ComponentPlayground id="component-dialog-playground" label="Dialog component" probeId="component-dialog"
     focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={36} controlsColumns={29} rows={12} modalScope
