@@ -26,7 +26,10 @@ export function SettingsIntroductionDemo() {
   };
   return <GallerySurface viewport={{ width: 32, height: 5 }}
     overlayViewport={{ width: 32, height: theme.open ? 7 : 5 }}
-    focusedId={currentFocus} onCommand={dispatch} renderSemanticNode={sound.renderSemanticNode}
+    focusedId={currentFocus} onCommand={dispatch}
+    renderSemanticNode={(node, element) => node.id === "intro-sound"
+      ? sound.renderSemanticNode(node, element)
+      : theme.renderSemanticNode?.(node, element) ?? element}
     label="Settings example" probeId="intro-settings">
     <Root><Box variant="ghost" style={{ width: 30 }}>
       <Text>Preferences</Text>

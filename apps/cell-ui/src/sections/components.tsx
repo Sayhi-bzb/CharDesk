@@ -706,7 +706,7 @@ export const SelectComponentDemo = () => {
     onCommand={dispatch}
     label="Select component"
     probeId="component-select"
-    renderSemanticNode={select.renderSemanticNode}
+    renderSemanticNode={focus.renderSemanticNode}
     previewMinColumns={30}
     controlsColumns={25}
     preview={renderGallerySelect({
@@ -771,6 +771,7 @@ export const ComboboxComponentDemo = () => {
   };
   return <ComponentPlayground id="component-combobox-playground" label="Combobox component"
     probeId="component-combobox" focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={focus.renderSemanticNode}
     previewMinColumns={30} controlsColumns={25}
     preview={<Box id="component-combobox-preview" variant="ghost">
       <Text>Font</Text>
