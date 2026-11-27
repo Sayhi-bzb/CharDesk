@@ -166,6 +166,11 @@
           "target": "@lib/cell-ui/browser-scroll.ts"
         },
         {
+          "path": "registry/cell-ui/browser-select-sdk.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-select-sdk.tsx"
+        },
+        {
           "path": "registry/cell-ui/browser-surface-geometry.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-surface-geometry.ts"
