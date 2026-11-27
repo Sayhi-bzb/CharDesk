@@ -17,6 +17,7 @@ export const createCellTreeProjection = (items: readonly CellTreeItem[]) => {
 
   return {
     items: sdkItems,
+    byId,
     rows: (expanded: readonly string[]): readonly CellTreeRow[] => {
       const open = new Set(expanded);
       return visibleTreeRows(sdkItems, expanded).map(({ item, parent, level }) => ({

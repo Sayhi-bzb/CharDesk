@@ -14,6 +14,7 @@ import type { CellSemanticRenderer } from "./browser.js";
 import { useSdkSelectState, type SelectStateOptions } from "./browser-select-sdk.js";
 import type { WidgetCommand } from "./interaction.js";
 import { selectCommandEffect } from "./primitive-behavior.js";
+import { renderCellTree } from "./browser-tree.js";
 import { createCellTreeProjection } from "./tree-navigation.js";
 import type { WidgetId } from "./types.js";
 
@@ -210,11 +211,13 @@ export type CellTreeState = Readonly<{
   selectedId: WidgetId | null;
   expandedIds: ReadonlySet<WidgetId>;
   dispatch: (command: WidgetCommand) => void;
+  renderSemanticNode: CellSemanticRenderer;
 }>;
 
 export const useCellTreeState = (
   items: readonly CellTreeItem[],
   options: Readonly<{
+    treeId?: WidgetId;
     defaultFocusedId?: WidgetId;
     defaultSelectedId?: WidgetId;
     defaultExpandedIds?: readonly WidgetId[];
@@ -222,11 +225,26 @@ export const useCellTreeState = (
   }> = {}
 ): CellTreeState => {
   const projection = useMemo(() => createCellTreeProjection(items), [items]);
-  const { instance, api } = usePrimitive(tree, {
+  const handle = usePrimitive(tree, {
     items: projection.items,
     mode: "none",
     defaultExpanded: options.defaultExpandedIds ? [...options.defaultExpandedIds] : undefined,
+    onExpandedChange(next, details) {
+      const previous = new Set(handle.api.getExpanded());
+      const expanded = new Set(next);
+      for (const id of new Set([...previous, ...expanded])) {
+        if (previous.has(id) === expanded.has(id)) continue;
+        const item = projection.byId.get(id);
+        if (!item?.children?.length || item.disabled) {
+          details.cancel();
+          return;
+        }
+      }
+    },
+    onValueChange(_value, details) { details.cancel(); },
+    onCheckedChange(_checked, details) { details.cancel(); },
   });
+  const { instance, api } = handle;
   const expanded = useSyncExternalStore(instance.subscribe, api.getExpanded, api.getExpanded);
   const expandedIds = useMemo(() => new Set(expanded), [expanded]);
   const rows = useMemo(() => projection.rows(expanded), [expanded, projection]);
@@ -235,12 +253,13 @@ export const useCellTreeState = (
     defaultSelectedId: options.defaultSelectedId,
     onAction: options.onAction,
   });
+  const renderSemanticNode = renderCellTree(handle, options.treeId, rows);
   const dispatch = useCallback((command: WidgetCommand) => {
     if (command.type !== "set-expanded") {
       base.dispatch(command);
       return;
     }
-    if (!rows.some(({ item, hasChildren }) => item.id === command.targetId && hasChildren)) {
+    if (!rows.some(({ item, hasChildren }) => item.id === command.targetId && hasChildren && !item.disabled)) {
       return;
     }
     base.dispatch({ type: "focus", targetId: command.targetId });
@@ -253,6 +272,7 @@ export const useCellTreeState = (
     selectedId: base.selectedId,
     expandedIds,
     dispatch,
+    renderSemanticNode,
   };
 };
 
