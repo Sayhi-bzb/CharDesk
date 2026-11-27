@@ -235,9 +235,10 @@ export function DocumentationSurface(props: CellSurfaceProps) {
       onHoverChange: props.onHoverChange,
       onContextMenu: props.onContextMenu,
       svgIcons: props.svgIcons,
+      renderSemanticNode: props.renderSemanticNode,
     });
   }, [register, props.children, props.focusedId, props.label, props.onCommand, props.onHoverChange, props.svgIcons, props.presentation,
-    props.onContextMenu, props.probeId, props.viewport]);
+    props.onContextMenu, props.probeId, props.viewport, props.renderSemanticNode]);
   useLayoutEffect(() => {
     if (!register || !props.probeId) return;
     const id = props.probeId;

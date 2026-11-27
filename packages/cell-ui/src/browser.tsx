@@ -44,6 +44,7 @@ import {
   useState,
   useSyncExternalStore,
   type ClipboardEvent,
+  type ComponentProps,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
@@ -473,13 +474,17 @@ const hiddenSemanticStyle: CSSProperties = {
   pointerEvents: "none",
 };
 
+export type CellSemanticRenderer = (node: SemanticNode, element: ReactElement<ComponentProps<"div">>) => ReactNode;
+
 export const SemanticDom = ({
+  renderSemanticNode,
   snapshot,
   onAction,
   showFocus,
   probeState,
 }: Readonly<{
   snapshot: SemanticSnapshot;
+  renderSemanticNode?: CellSemanticRenderer;
   onAction: (targetId: WidgetId, action: SemanticAction) => void;
   showFocus?: () => void;
   probeState?: Readonly<{
@@ -517,7 +522,7 @@ export const SemanticDom = ({
     const focusable = node.actions.includes("focus");
     const primaryAction = primarySemanticAction(node);
     const Element = node.role === "link" ? "a" : "div";
-    return (
+    const element = (
       <Element
         id={`cell-semantic-${node.id}`}
         key={node.id}
@@ -590,6 +595,7 @@ export const SemanticDom = ({
         {children.length > 0 ? children.map(renderNode) : node.label}
       </Element>
     );
+    return renderSemanticNode ? renderSemanticNode(node, element) : element;
   };
   const roots = snapshot.roots
     .map((id) => snapshot.nodes.get(id))
@@ -602,6 +608,7 @@ export const SemanticDom = ({
 };
 
 export type CellSurfaceProps = Readonly<{
+  renderSemanticNode?: CellSemanticRenderer;
   viewport: CellSize;
   overlayViewport?: CellSize;
   overlayPolicy?: CellOverlayViewportPolicy;
@@ -2240,6 +2247,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       {frame ? (
         <SemanticDom
           snapshot={frame.semantics}
+          renderSemanticNode={props.renderSemanticNode}
           probeState={{
             hoveredId,
             focusedId: frame.semantics.focusedId,

@@ -39,6 +39,7 @@ export function ComponentPlayground({
   onContextMenu,
   preview,
   svgIcons,
+  renderSemanticNode,
   controls,
   previewMinColumns,
   controlsColumns,
@@ -57,6 +58,7 @@ export function ComponentPlayground({
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
   preview: PresentationValue<ReactNode>;
   svgIcons?: CellSvgIcons;
+  renderSemanticNode?: CellSurfaceProps["renderSemanticNode"];
   controls?: readonly PlaygroundControl[];
   previewMinColumns: number;
   controlsColumns?: number;
@@ -249,6 +251,7 @@ export function ComponentPlayground({
       label={label}
       probeId={probeId}
       svgIcons={svgIcons}
+      renderSemanticNode={renderSemanticNode}
       recipe={defaultComponentRecipe}
       presentation={presentation}
     >

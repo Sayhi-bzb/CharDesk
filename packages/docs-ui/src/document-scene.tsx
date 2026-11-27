@@ -1,6 +1,6 @@
 import { createContext, useContext, type MouseEvent, type ReactElement } from "react";
 import type { CellSize, CellUiPresentation, RootProps, WidgetCommand } from "@chardesk/cell-ui";
-import type { CellSvgIcons } from "@chardesk/cell-ui/browser";
+import type { CellSemanticRenderer, CellSvgIcons } from "@chardesk/cell-ui/browser";
 
 export type DocumentSceneFragment = Readonly<{
   label: string;
@@ -12,6 +12,7 @@ export type DocumentSceneFragment = Readonly<{
   onHoverChange?: (targetId: string | null) => void;
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
   svgIcons?: CellSvgIcons;
+  renderSemanticNode?: CellSemanticRenderer;
 }>;
 
 export type DocumentSceneContextValue = Readonly<{
