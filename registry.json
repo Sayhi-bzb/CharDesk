@@ -66,6 +66,11 @@
           "target": "@lib/cell-ui/border.ts"
         },
         {
+          "path": "registry/cell-ui/browser-accordion.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-accordion.ts"
+        },
+        {
           "path": "registry/cell-ui/browser-animation.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-animation.ts"

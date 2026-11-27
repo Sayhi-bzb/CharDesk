@@ -79,10 +79,16 @@ export function useSdkSelectState(triggerId: string, items: readonly CellSelectI
       else options.onOpenChange?.(next);
     },
   });
-  const state = useSyncExternalStore(sdk.instance.subscribe, sdk.instance.get, sdk.instance.get);
-  const value = selectedControlled ? options.selectedId : state.value;
-  const selectedItem = typeof value === "string" ? byId.get(value) ?? null : null;
-  const open = openControlled ? options.open === true : state.open;
+  const readOpen = () => sdk.instance.get().open;
+  const readValue = () => {
+    const value = sdk.instance.get().value;
+    return typeof value === "string" ? value : null;
+  };
+  const sdkOpen = useSyncExternalStore(sdk.instance.subscribe, readOpen, readOpen);
+  const sdkValue = useSyncExternalStore(sdk.instance.subscribe, readValue, readValue);
+  const value = selectedControlled ? options.selectedId : sdkValue;
+  const selectedItem = value == null ? null : byId.get(value) ?? null;
+  const open = openControlled ? options.open === true : sdkOpen;
   const forwardPress = (id: string) => {
     const node = route.nodes.get(id);
     if (!node) return false;
