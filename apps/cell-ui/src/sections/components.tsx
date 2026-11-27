@@ -748,6 +748,7 @@ export const ComboboxComponentDemo = () => {
   const [disabled, setDisabled] = useState(false);
   const combo = useCellComboboxState("component-combobox", comboboxFonts, {
     selectedId: value,
+    disabled,
     onSelectionChange: setValue,
   });
   const variant = useCellSelectState("component-combobox-surface-variant", surfaceVariantItems, {
