@@ -206,6 +206,11 @@
           "target": "@lib/cell-ui/browser-tooltip.ts"
         },
         {
+          "path": "registry/cell-ui/browser-tree.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-tree.tsx"
+        },
+        {
           "path": "registry/cell-ui/browser-viewport.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-viewport.ts"
