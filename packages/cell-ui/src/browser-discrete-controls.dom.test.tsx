@@ -1,11 +1,65 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
-import { afterEach, expect, it } from "vitest";
-import { SemanticDom, useCellAccordionState, useCellCheckboxState, useCellRadioState, useCellTabsState, useCellToggleState } from "./browser.js";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, CellUiRuntime, Root, Checkbox, RadioGroup, RadioItem, Tab, TabPanel, Tabs, Text, Toggle } from "./index.js";
+import { afterEach, expect, it, vi } from "vitest";
+import { SemanticDom, useCellAccordionState, useCellButtonAction, useCellCheckboxState, useCellRadioState, useCellTabsState, useCellToggleState } from "./browser.js";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, CellUiRuntime, Root, Checkbox, RadioGroup, RadioItem, Tab, TabPanel, Tabs, Text, Toggle } from "./index.js";
 
 afterEach(cleanup);
+
+it("runs a shared Button command once through Canvas, semantic click, and Agent press", async () => {
+  const runtime = new CellUiRuntime({ viewport: { width: 24, height: 4 } });
+  const agent = createAgent();
+  let resolveAction: () => void = () => {};
+  const pendingAction = () => new Promise<void>((resolve) => { resolveAction = resolve; });
+  const action = vi.fn<() => unknown>().mockImplementationOnce(pendingAction).mockImplementationOnce(pendingAction);
+  let dispatchCanvas = () => {};
+
+  function Save({ disabled }: { disabled: boolean }) {
+    const save = useCellButtonAction("save", { disabled, onActivate: action });
+    dispatchCanvas = () => save.dispatch({ type: "activate", targetId: "save" });
+    const frame = runtime.render(<Root><Button id="save" disabled={disabled}><Text>Save now</Text></Button></Root>);
+    return <SemanticDom
+      snapshot={frame.semantics}
+      renderSemanticNode={save.renderSemanticNode}
+      onAction={(targetId, type) => {
+        if (type === "activate") save.dispatch({ targetId, type });
+      }}
+    />;
+  }
+
+  const view = render(<Save disabled={false} />);
+  try {
+    const button = screen.getByRole("button", { name: "Save now" });
+    const [{ ref }] = await agent.query({ text: "Save now" });
+    expect(agent.snapshot()).toEqual(expect.arrayContaining([expect.objectContaining({ ref, actions: expect.arrayContaining(["press"]) })]));
+    act(dispatchCanvas);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(button).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(button);
+    expect(action).toHaveBeenCalledTimes(1);
+    await act(async () => resolveAction());
+    expect(button).not.toHaveAttribute("aria-busy");
+
+    fireEvent.click(button);
+    expect(action).toHaveBeenCalledTimes(2);
+    await act(async () => resolveAction());
+    await act(async () => {
+      expect(await agent.act({ steps: [{ ref, action: "press" }] })).toMatchObject({ ok: true });
+    });
+    expect(action).toHaveBeenCalledTimes(3);
+
+    view.rerender(<Save disabled />);
+    expect(screen.getByRole("button", { name: "Save now" })).toBe(button);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    act(dispatchCanvas);
+    expect(await agent.act({ steps: [{ ref, action: "press" }] })).toMatchObject({ ok: false });
+    expect(action).toHaveBeenCalledTimes(3);
+  } finally {
+    view.unmount();
+    runtime.dispose();
+  }
+});
 
 it("shares SDK state across Cell commands, the semantic node, and official Agent actions", async () => {
   const runtime = new CellUiRuntime({ viewport: { width: 24, height: 4 } });

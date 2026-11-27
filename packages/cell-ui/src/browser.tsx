@@ -3,7 +3,7 @@ import { CELL_SURFACE_GUARD_CELLS, CellPresentationRegistry } from "./browser-pr
 import { CellSvgIconLayer, type CellSvgIcons } from "./browser-svg-icons.js";
 export { useCellAccordionState } from "./browser-accordion.js";
 export type { CellAccordionItem } from "./browser-accordion.js";
-export { useCellCheckboxState, useCellToggleState } from "./browser-discrete-controls.js";
+export { useCellButtonAction, useCellCheckboxState, useCellToggleState } from "./browser-discrete-controls.js";
 export type { CellSvgIcons } from "./browser-svg-icons.js";
 import { createCellSurfaceGeometryTransform, registerCellSurfaceGeometry } from "./browser-surface-geometry.js";
 import type { CellSurfaceGeometryTransform } from "./browser-surface-geometry.js";

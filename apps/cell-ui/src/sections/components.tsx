@@ -54,6 +54,7 @@ import {
 } from "@chardesk/cell-ui";
 import {
   useCellAccordionState,
+  useCellButtonAction,
   useCellCheckboxState,
   useCellComboboxState,
   useCellRadioState,
@@ -585,14 +586,16 @@ export const AlertComponentDemo = () => {
   const variant = useCellSelectState("component-alert-variant", surfaceVariantItems, { defaultSelectedId: "surface" });
   const border = useCellSelectState("component-alert-border", alertBorderItems, { defaultSelectedId: "none" });
   const focus = usePlaygroundFocus("component-alert-save", [variant, border]);
+  const save = useCellButtonAction("component-alert-save", { onActivate: () => setSaved(true) });
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "activate" && command.targetId === "component-alert-save") setSaved(true);
+    save.dispatch(command);
   };
   const selectedVariant = variant.selectedId as SurfaceVariant;
   const selectedBorder = border.selectedId as "none" | CellBorderShape;
   return <ComponentPlayground id="component-alert-playground" label="Alert component"
     probeId="component-alert" focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={save.renderSemanticNode}
     previewMinColumns={42} controlsColumns={23} rows={27}
     preview={<Box style={{ width: 40, gap: 1 }}>
       <Alert id="component-alert-info" tone="info" variant={selectedVariant} border={selectedBorder}>
