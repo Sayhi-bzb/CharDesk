@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
+import type { CellSemanticRenderer } from "./browser.js";
+import { useSdkSelectState, type SelectStateOptions } from "./browser-select-sdk.js";
 import type { WidgetCommand } from "./interaction.js";
 import { selectCommandEffect } from "./primitive-behavior.js";
 import type { WidgetId } from "./types.js";
@@ -95,6 +97,7 @@ export type CellSelectState = Readonly<{
   focusedId: WidgetId;
   selectedId: WidgetId | null;
   selectedItem: CellSelectItem | null;
+  renderSemanticNode?: CellSemanticRenderer;
   scrollY: number;
   dispatch: (command: WidgetCommand) => void;
 }>;
@@ -102,32 +105,14 @@ export type CellSelectState = Readonly<{
 export const useCellSelectState = (
   id: WidgetId,
   items: readonly CellSelectItem[],
-  options: Readonly<{
-    selectedId?: WidgetId | null;
-    defaultSelectedId?: WidgetId;
-    open?: boolean;
-    defaultOpen?: boolean;
-    onSelectionChange?: (id: WidgetId) => void;
-    onOpenChange?: (open: boolean) => void;
-  }> = {}
+  options: SelectStateOptions = {},
 ): CellSelectState => {
   const triggerId = `${id}-trigger`;
   const contentId = `${id}-content`;
-  const selectedControlled = Object.prototype.hasOwnProperty.call(options, "selectedId");
-  const openControlled = Object.prototype.hasOwnProperty.call(options, "open");
-  const { onOpenChange, onSelectionChange } = options;
-  const [internalSelectedId, setInternalSelectedId] = useState<WidgetId | null>(
-    options.defaultSelectedId ?? null
-  );
-  const [internalOpen, setInternalOpen] = useState(options.defaultOpen ?? false);
+  const sdk = useSdkSelectState(triggerId, items, options);
+  const { open, selectedItem, renderSemanticNode } = sdk;
+  const selectedId = selectedItem?.id ?? null;
   const [scrollY, setScrollY] = useState(0);
-  const selectedCandidate = selectedControlled
-    ? options.selectedId ?? null
-    : internalSelectedId;
-  const selectedId = items.some((item) => item.id === selectedCandidate)
-    ? selectedCandidate
-    : null;
-  const open = openControlled ? options.open === true : internalOpen;
   const enabledItems = useMemo(
     () => items.filter((item) => !item.disabled),
     [items]
@@ -145,31 +130,22 @@ export const useCellSelectState = (
     if (!open) setScrollY(0);
   }
 
-  const updateOpen = useCallback((next: boolean) => {
-    if (!openControlled) {
-      setInternalOpen(next);
-      setFocusedId(next ? preferredItemId : triggerId);
-    }
-    if (!next) setScrollY(0);
-    if (next !== open) onOpenChange?.(next);
-  }, [onOpenChange, open, openControlled, preferredItemId, triggerId]);
-
-  const dispatch = useCallback((command: WidgetCommand) => {
+  const dispatch = (command: WidgetCommand) => {
     const effect = selectCommandEffect(command, triggerId, contentId, enabledItems.map((item) => item.id));
     if (!effect) return;
     switch (effect.type) {
       case "scroll": setScrollY(effect.value); break;
-      case "open": updateOpen(effect.value); break;
+      case "open":
+        if (!effect.value) setScrollY(0);
+        sdk.setOpen(effect.value, command.type === "set-expanded");
+        break;
       case "focus":
         if (effect.scrollY !== undefined) setScrollY(effect.scrollY);
         setFocusedId(effect.targetId);
         break;
-      case "select":
-        if (!selectedControlled) setInternalSelectedId(effect.targetId);
-        if (effect.targetId !== selectedId) onSelectionChange?.(effect.targetId);
-        break;
+      case "select": sdk.activate(effect.targetId); break;
     }
-  }, [contentId, enabledItems, onSelectionChange, selectedControlled, selectedId, triggerId, updateOpen]);
+  };
 
   return {
     id,
@@ -179,7 +155,8 @@ export const useCellSelectState = (
     open,
     focusedId,
     selectedId,
-    selectedItem: items.find((item) => item.id === selectedId) ?? null,
+    selectedItem,
+    renderSemanticNode,
     scrollY,
     dispatch,
   };

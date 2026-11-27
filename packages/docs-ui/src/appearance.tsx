@@ -191,6 +191,7 @@ export function useDocumentationFontControl() {
   const [open, setOpen] = useState(false);
   const select = useCellSelectState("gallery-font", galleryFontItems, {
     selectedId: fontItemId(font),
+    disabled: fontStatus === "loading",
     open,
     onOpenChange: setOpen,
     onSelectionChange: (itemId) => {

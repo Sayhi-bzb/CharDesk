@@ -674,6 +674,7 @@ export const SelectComponentDemo = () => {
   const [disabled, setDisabled] = useState(false);
   const select = useCellSelectState("component-select", selectItems, {
     selectedId: `component-select-${value}`,
+    disabled,
     onSelectionChange: (id) => {
       setValue(id.slice("component-select-".length) as SelectDemoValue);
     },
@@ -700,6 +701,7 @@ export const SelectComponentDemo = () => {
     onCommand={dispatch}
     label="Select component"
     probeId="component-select"
+    renderSemanticNode={select.renderSemanticNode}
     previewMinColumns={30}
     controlsColumns={25}
     preview={renderGallerySelect({
