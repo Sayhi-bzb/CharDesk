@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
+import { slider } from "@ui-sdk/core/slider";
+import { usePrimitive } from "@ui-sdk/react/primitive";
 import {
   Box,
   Alert,
@@ -842,25 +844,24 @@ export const CheckboxComponentDemo = () => {
 };
 
 export const SliderComponentDemo = () => {
-  const [value, setValue] = useState(50);
-  const [rangeValues, setRangeValues] = useState<readonly [number, number]>([30, 70]);
   const [range, setRange] = useState(false);
   const [disabled, setDisabled] = useState(false);
+  const { api: volumeApi, instance: volume } = usePrimitive(slider, { defaultValue: 50, disabled });
+  const { api: intervalApi, instance: interval } = usePrimitive(slider, { defaultValue: [30, 70], disabled });
+  const value = useSyncExternalStore(volume.subscribe, volume.get, volume.get).value as number;
+  const rangeValues = useSyncExternalStore(interval.subscribe, interval.get, interval.get).value as [number, number];
   const focus = usePlaygroundFocus("component-slider-volume", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (
-      command.type === "set-value"
-      && command.targetId === "component-slider-volume"
-      && !disabled
-    ) {
-      setValue(command.value);
-    }
-    if (command.type === "set-value" && command.targetId === "component-slider-start") {
-      setRangeValues((current) => [command.value, current[1]]);
-    }
-    if (command.type === "set-value" && command.targetId === "component-slider-end") {
-      setRangeValues((current) => [current[0], command.value]);
+    if (command.type === "set-value") {
+      if (command.targetId === "component-slider-volume") {
+        volumeApi.setValue(command.value);
+      } else if (command.targetId === "component-slider-start" || command.targetId === "component-slider-end") {
+        const [start, end] = intervalApi.getValue() as [number, number];
+        intervalApi.setValue(command.targetId === "component-slider-start"
+          ? [command.value, end]
+          : [start, command.value]);
+      }
     }
     if (command.type === "activate" && command.targetId === "component-slider-range") {
       setRange((current) => !current);
