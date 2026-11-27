@@ -1,5 +1,6 @@
 import { CELL_SURFACE_GUARD_CELLS, CellPresentationRegistry } from "./browser-presentation.js";
 import { CellSvgIconLayer, type CellSvgIcons } from "./browser-svg-icons.js";
+export { useCellCheckboxState, useCellToggleState } from "./browser-discrete-controls.js";
 export type { CellSvgIcons } from "./browser-svg-icons.js";
 import { createCellSurfaceGeometryTransform, registerCellSurfaceGeometry } from "./browser-surface-geometry.js";
 import type { CellSurfaceGeometryTransform } from "./browser-surface-geometry.js";

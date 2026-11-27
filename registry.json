@@ -96,6 +96,11 @@
           "target": "@lib/cell-ui/browser-debug.tsx"
         },
         {
+          "path": "registry/cell-ui/browser-discrete-controls.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-discrete-controls.tsx"
+        },
+        {
           "path": "registry/cell-ui/browser-focus.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-focus.ts"
