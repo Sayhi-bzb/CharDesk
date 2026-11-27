@@ -158,6 +158,8 @@ export type { CellComboboxItem, CellComboboxState } from "./browser-combobox.js"
 export { keyInputFromKeyboardEvent } from "./keyboard/browser.js";
 export { useCellRangeState } from "./browser-range.js";
 export type { CellRangeState } from "./browser-range.js";
+export { useCellTabsState } from "./browser-tabs.js";
+export type { CellTabItem, CellTabsState } from "./browser-tabs.js";
 export { useCellScrollState } from "./browser-scroll.js";
 export type { CellScrollState } from "./browser-scroll.js";
 export {
@@ -165,7 +167,6 @@ export {
   useCellListState,
   useCellMenuState,
   useCellSelectState,
-  useCellTabsState,
   useCellTreeState,
 } from "./browser-collections.js";
 export type {
@@ -177,8 +178,6 @@ export type {
   CellMenuState,
   CellSelectItem,
   CellSelectState,
-  CellTabItem,
-  CellTabsState,
   CellTreeItem,
   CellTreeRow,
   CellTreeState,

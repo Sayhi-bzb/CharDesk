@@ -181,6 +181,11 @@
           "target": "@lib/cell-ui/browser-svg-icons.tsx"
         },
         {
+          "path": "registry/cell-ui/browser-tabs.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-tabs.ts"
+        },
+        {
           "path": "registry/cell-ui/browser-theme.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-theme.ts"

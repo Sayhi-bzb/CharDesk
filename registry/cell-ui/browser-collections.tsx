@@ -192,36 +192,6 @@ export const useCellMenuState = (
   return { items: base.items, focusedId: base.focusedId, dispatch };
 };
 
-export type CellTabItem = CellListItem & Readonly<{ panelId: WidgetId }>;
-
-export type CellTabsState = Readonly<{
-  items: readonly CellTabItem[];
-  focusedId: WidgetId | null;
-  selectedId: WidgetId | null;
-  dispatch: (command: WidgetCommand) => void;
-}>;
-
-export const useCellTabsState = (
-  items: readonly CellTabItem[],
-  options: Readonly<{
-    defaultSelectedId?: WidgetId;
-    onSelectionChange?: (id: WidgetId) => void;
-  }> = {}
-): CellTabsState => {
-  const base = useCellListState(items, {
-    defaultFocusedId: options.defaultSelectedId,
-    defaultSelectedId: options.defaultSelectedId,
-    onAction: options.onSelectionChange,
-  });
-  const ids = new Set(base.items.map(({ id }) => id));
-  return {
-    items: items.filter(({ id }) => ids.has(id)),
-    focusedId: base.focusedId,
-    selectedId: base.selectedId,
-    dispatch: base.dispatch,
-  };
-};
-
 export type CellTreeItem = CellListItem & Readonly<{
   children?: readonly CellTreeItem[];
 }>;
