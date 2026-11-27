@@ -10,18 +10,29 @@ Install the full editable source in a React project with components.json and ali
 
 ```tsx
 import { Field, Root, TextInput } from "@/lib/cell-ui";
-import { CellSurface, useCellTextState } from "@/lib/cell-ui/browser";
+import {
+  CellSurface,
+  useCellTextField,
+  useCellTextState,
+} from "@/lib/cell-ui/browser";
 
 export function InputExample() {
   const input = useCellTextState("file-name", { value: "notes.txt" });
+  const field = useCellTextField({
+    fieldId: "file-name-field",
+    controlId: "file-name",
+    label: "File name",
+    error: input.snapshot.value ? undefined : "Required",
+  });
   return (
-    <CellSurface viewport={{ width: 36, height: 3 }} onCommand={input.dispatch}>
+    <CellSurface
+      viewport={{ width: 36, height: 3 }}
+      onCommand={input.dispatch}
+      renderSemanticNode={field.renderSemanticNode}
+      renderNativeTextarea={field.renderNativeTextarea}
+    >
       <Root id="root">
-        <Field
-          id="file-name-field"
-          label="File name"
-          error={input.snapshot.value ? undefined : "Required"}
-        >
+        <Field {...field.descriptor}>
           <TextInput id="file-name" state={input.snapshot} style={{ width: 36 }} />
         </Field>
       </Root>
