@@ -2,8 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, it } from "vitest";
-import { SemanticDom, useCellCheckboxState, useCellToggleState } from "./browser.js";
-import { CellUiRuntime, Root, Checkbox, Text, Toggle } from "./index.js";
+import { SemanticDom, useCellCheckboxState, useCellRadioState, useCellToggleState } from "./browser.js";
+import { CellUiRuntime, Root, Checkbox, RadioGroup, RadioItem, Text, Toggle } from "./index.js";
 
 afterEach(cleanup);
 
@@ -69,6 +69,56 @@ it("shares SDK state across Cell commands, the semantic node, and official Agent
     ]));
   } finally {
     screenView.unmount();
+    runtime.dispose();
+  }
+});
+
+it("uses the SDK radio group for Cell selection and Agent updates", async () => {
+  const runtime = new CellUiRuntime({ viewport: { width: 26, height: 4 } });
+  const agent = createAgent();
+  const items = [
+    { id: "light", value: "light", label: "Light" },
+    { id: "dark", value: "dark", label: "Dark" },
+    { id: "system", value: "system", label: "System", disabled: true },
+  ];
+
+  function Appearance() {
+    const radio = useCellRadioState(items, { groupId: "theme", defaultValue: "light" });
+    const frame = runtime.render(
+      <Root><RadioGroup id="theme" label="Appearance" value={radio.value}>
+        {radio.items.map(({ id, value, label, disabled }) =>
+          <RadioItem id={id} key={id} value={value} disabled={disabled}><Text>{label}</Text></RadioItem>)}
+      </RadioGroup></Root>,
+    );
+    return <SemanticDom
+      snapshot={frame.semantics}
+      renderSemanticNode={radio.renderSemanticNode}
+      onAction={(id, action) => {
+        if (action === "activate") radio.dispatch({ type: "activate", targetId: id });
+      }}
+    />;
+  }
+
+  const view = render(<Appearance />);
+  try {
+    const ref = agent.snapshot().find(({ label }) => label === "Appearance")!.ref;
+    const dark = screen.getByRole("radio", { name: "Dark" });
+    const light = screen.getByRole("radio", { name: "Light" });
+    expect(await agent.query({ within: ref })).toEqual([expect.objectContaining({
+      items: expect.arrayContaining([expect.objectContaining({ value: "dark" })]),
+    })]);
+
+    fireEvent.click(dark);
+    expect(dark).toHaveAttribute("aria-checked", "true");
+    expect(agent.snapshot()).toEqual(expect.arrayContaining([expect.objectContaining({ ref, value: "dark" })]));
+    await act(async () => {
+      expect(await agent.act({ steps: [{ ref, action: "setValue", args: ["system"] }] })).toMatchObject({ ok: false });
+      expect(await agent.act({ steps: [{ ref, action: "setValue", args: ["light"] }] })).toMatchObject({ ok: true });
+    });
+    expect(light).toHaveAttribute("aria-checked", "true");
+    expect(agent.snapshot()).toEqual(expect.arrayContaining([expect.objectContaining({ ref, value: "light" })]));
+  } finally {
+    view.unmount();
     runtime.dispose();
   }
 });

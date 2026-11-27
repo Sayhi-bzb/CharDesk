@@ -354,9 +354,10 @@ const radioItems = ["Light", "Dark", "System"].map((label) => ({
   id: `component-radio-${label.toLowerCase()}`, value: label.toLowerCase(), label,
 }));
 export const RadioComponentDemo = () => {
-  const [value, setValue] = useState("light");
   const [disabled, setDisabled] = useState(false);
-  const radio = useCellRadioState(radioItems, { value, disabled, onValueChange: setValue });
+  const radio = useCellRadioState(radioItems, {
+    groupId: "component-radio-group", defaultValue: "light", disabled,
+  });
   const focus = usePlaygroundFocus(radio.focusedId ?? "component-radio-disabled", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
@@ -367,8 +368,9 @@ export const RadioComponentDemo = () => {
     if (command.type === "activate" && command.targetId === "component-radio-disabled") setDisabled((value) => !value);
   };
   return <ComponentPlayground id="component-radio-playground" label="Radio component" probeId="component-radio"
-    focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={14} controlsColumns={25}
-    preview={<RadioGroup id="component-radio-group" label="Appearance" value={value} disabled={disabled}>
+    focusedId={focus.focusedId} onCommand={dispatch} renderSemanticNode={radio.renderSemanticNode}
+    previewMinColumns={14} controlsColumns={25}
+    preview={<RadioGroup id="component-radio-group" label="Appearance" value={radio.value} disabled={disabled}>
       {radio.items.map((item) => <RadioItem key={item.id} id={item.id} value={item.value}
         focused={focus.focusedId === item.id}><Text>{item.label}</Text></RadioItem>)}
     </RadioGroup>}
