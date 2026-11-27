@@ -617,7 +617,7 @@ const tabItems = [
 ];
 
 export const TabsComponentDemo = () => {
-  const tabs = useCellTabsState(tabItems, { defaultSelectedId: "component-tabs-code" });
+  const tabs = useCellTabsState(tabItems, { listId: "component-tabs-list", defaultSelectedId: "component-tabs-code" });
   const variant = useCellSelectState("component-tabs-variant", tabsVariantItems, {
     defaultSelectedId: "underline",
   });
@@ -631,6 +631,7 @@ export const TabsComponentDemo = () => {
   return <ComponentPlayground
     id="component-tabs-playground"
     label="Tabs component"
+    renderSemanticNode={tabs.renderSemanticNode}
     probeId="component-tabs"
     focusedId={focus.focusedId}
     onCommand={dispatch}

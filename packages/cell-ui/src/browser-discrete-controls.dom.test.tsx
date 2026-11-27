@@ -2,8 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, it } from "vitest";
-import { SemanticDom, useCellCheckboxState, useCellRadioState, useCellToggleState } from "./browser.js";
-import { CellUiRuntime, Root, Checkbox, RadioGroup, RadioItem, Text, Toggle } from "./index.js";
+import { SemanticDom, useCellCheckboxState, useCellRadioState, useCellTabsState, useCellToggleState } from "./browser.js";
+import { CellUiRuntime, Root, Checkbox, RadioGroup, RadioItem, Tab, TabPanel, Tabs, Text, Toggle } from "./index.js";
 
 afterEach(cleanup);
 
@@ -120,5 +120,55 @@ it("uses the SDK radio group for Cell selection and Agent updates", async () => 
   } finally {
     view.unmount();
     runtime.dispose();
+  }
+});
+
+it("uses one SDK tab state for the Cell panel and official Agent", async () => {
+  const runtime = new CellUiRuntime({ viewport: { width: 28, height: 7 } });
+  const agent = createAgent();
+  const animationDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
+  Object.defineProperty(Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+  const items = [
+    { id: "code", label: "Code", panelId: "code-panel" },
+    { id: "preview", label: "Preview", panelId: "preview-panel" },
+  ];
+  function Views() {
+    const tabs = useCellTabsState(items, { listId: "views", defaultSelectedId: "code" });
+    const selected = items.find(({ id }) => id === tabs.selectedId);
+    const frame = runtime.render(
+      <Root>
+        <Tabs id="views" label="Views" orientation="horizontal">
+          {items.map(({ id, label, panelId }) => <Tab id={id} key={id} controlsId={panelId}
+            selected={tabs.selectedId === id}><Text>{label}</Text></Tab>)}
+        </Tabs>
+        {selected && <TabPanel id={selected.panelId} labelledById={selected.id}><Text>{selected.label}</Text></TabPanel>}
+      </Root>,
+    );
+    return <SemanticDom snapshot={frame.semantics} renderSemanticNode={tabs.renderSemanticNode}
+      onAction={(id, action) => {
+        if (action === "activate") tabs.dispatch({ type: "activate", targetId: id });
+      }} />;
+  }
+
+  const view = render(<Views />);
+  try {
+    const ref = agent.snapshot().find(({ label }) => label === "Views")!.ref;
+    expect(await agent.query({ within: ref })).toEqual([expect.objectContaining({
+      items: expect.arrayContaining([expect.objectContaining({ value: "preview" })]),
+    })]);
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(screen.getByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Preview");
+    expect(agent.snapshot()).toEqual(expect.arrayContaining([expect.objectContaining({ ref, value: "preview" })]));
+    await act(async () => {
+      expect(await agent.act({ steps: [{ ref, action: "setValue", args: ["code"] }] })).toMatchObject({ ok: true });
+    });
+    expect(screen.getByRole("tab", { name: "Code" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Code");
+  } finally {
+    view.unmount();
+    runtime.dispose();
+    if (animationDescriptor) Object.defineProperty(Element.prototype, "getAnimations", animationDescriptor);
+    else Reflect.deleteProperty(Element.prototype, "getAnimations");
   }
 });
