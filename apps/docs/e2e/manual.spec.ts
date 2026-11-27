@@ -221,6 +221,35 @@ test('search supports keyboard opening, network recovery and dismissal', async (
   await expect(page.getByRole('textbox', { name: 'Search the manual' })).toHaveCount(0);
 });
 
+test('search restores its opener after Escape, the Cell close button and the backdrop', async ({ page }) => {
+  await page.goto('/');
+  await ready(page);
+  const trigger = page.getByRole('button', { name: 'Search the manual' });
+  const search = page.getByRole('textbox', { name: 'Search the manual' });
+  const dialog = page.getByRole('dialog', { name: 'Search the manual' });
+  const expectClosed = async () => {
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  };
+
+  await trigger.press('Enter');
+  await expect(dialog).toHaveCount(1);
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(search).toBeFocused();
+  await search.press('Escape');
+  await expectClosed();
+
+  await trigger.press('Enter');
+  await clickCellTarget(page.getByRole('button', { name: 'Close search' }));
+  await expectClosed();
+
+  await trigger.press('Enter');
+  await page.locator('.manual-search-backdrop').click({ position: { x: 5, y: 5 } });
+  await expectClosed();
+});
+
 test('mobile uses the portal Accordion and persists its shared theme', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/editing/selection/'); await ready(page);
