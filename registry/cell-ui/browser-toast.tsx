@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createOverlays } from "@ui-sdk/core/overlays";
+import { createToaster } from "@ui-sdk/react/toast";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useCellOverlayLayer } from "./browser-overlay-host.js";
 
@@ -15,14 +17,22 @@ export type CellToastState = Readonly<{
 }>;
 
 export function useCellToastState(): CellToastState {
-  const [toasts, setToasts] = useState<readonly CellToastEntry[]>([]);
+  const [{ overlays, queue }] = useState(() => {
+    const overlays = createOverlays();
+    return { overlays, queue: createToaster({ overlays }) };
+  });
+  useEffect(() => overlays.attachHost(), [overlays]);
+  const items = useSyncExternalStore(queue.subscribe, queue.toasts, queue.toasts);
   const push = useCallback((entry: CellToastEntry) => {
-    setToasts((current) => [...current.filter((item) => item.id !== entry.id), entry]);
-  }, []);
-  const dismiss = useCallback((id: string) => {
-    setToasts((current) => current.filter((item) => item.id !== id));
-  }, []);
-  return useMemo(() => ({ toasts, push, dismiss }), [toasts, push, dismiss]);
+    queue.dismiss(entry.id);
+    queue({ id: entry.id, data: entry });
+  }, [queue]);
+  const dismiss = useCallback((id: string) => queue.dismiss(id), [queue]);
+  return useMemo(() => ({
+    toasts: [...items].reverse().map((item) => item.data as CellToastEntry),
+    push,
+    dismiss,
+  }), [dismiss, items, push]);
 }
 
 function TimedToast({ entry, dismiss }: Readonly<{
