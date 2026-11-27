@@ -126,8 +126,6 @@ it("uses the SDK radio group for Cell selection and Agent updates", async () => 
 it("uses one SDK tab state for the Cell panel and official Agent", async () => {
   const runtime = new CellUiRuntime({ viewport: { width: 28, height: 7 } });
   const agent = createAgent();
-  const animationDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
-  Object.defineProperty(Element.prototype, "getAnimations", { configurable: true, value: () => [] });
   const items = [
     { id: "code", label: "Code", panelId: "code-panel" },
     { id: "preview", label: "Preview", panelId: "preview-panel" },
@@ -156,7 +154,14 @@ it("uses one SDK tab state for the Cell panel and official Agent", async () => {
     expect(await agent.query({ within: ref })).toEqual([expect.objectContaining({
       items: expect.arrayContaining([expect.objectContaining({ value: "preview" })]),
     })]);
-    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    const code = screen.getByRole("tab", { name: "Code" });
+    const preview = screen.getByRole("tab", { name: "Preview" });
+    expect(code).toHaveAttribute("aria-controls", "cell-semantic-code-panel");
+    await act(async () => { fireEvent.click(preview); });
+    expect(screen.getByRole("tab", { name: "Code" })).toBe(code);
+    expect(code).toHaveAttribute("aria-controls", "cell-semantic-code-panel");
+    expect(preview).toHaveAttribute("aria-controls", "cell-semantic-preview-panel");
+    expect(document.getElementById("cell-semantic-code-panel")).toBeNull();
     expect(screen.getByRole("tab", { name: "Preview" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Preview");
     expect(agent.snapshot()).toEqual(expect.arrayContaining([expect.objectContaining({ ref, value: "preview" })]));
@@ -165,11 +170,11 @@ it("uses one SDK tab state for the Cell panel and official Agent", async () => {
     });
     expect(screen.getByRole("tab", { name: "Code" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Code");
+    expect(preview).toHaveAttribute("aria-controls", "cell-semantic-preview-panel");
+    expect(document.getElementById("cell-semantic-preview-panel")).toBeNull();
   } finally {
     view.unmount();
     runtime.dispose();
-    if (animationDescriptor) Object.defineProperty(Element.prototype, "getAnimations", animationDescriptor);
-    else Reflect.deleteProperty(Element.prototype, "getAnimations");
   }
 });
 
