@@ -2,8 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, it } from "vitest";
-import { SemanticDom, useCellCheckboxState, useCellRadioState, useCellTabsState, useCellToggleState } from "./browser.js";
-import { CellUiRuntime, Root, Checkbox, RadioGroup, RadioItem, Tab, TabPanel, Tabs, Text, Toggle } from "./index.js";
+import { SemanticDom, useCellAccordionState, useCellCheckboxState, useCellRadioState, useCellTabsState, useCellToggleState } from "./browser.js";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, CellUiRuntime, Root, Checkbox, RadioGroup, RadioItem, Tab, TabPanel, Tabs, Text, Toggle } from "./index.js";
 
 afterEach(cleanup);
 
@@ -170,5 +170,55 @@ it("uses one SDK tab state for the Cell panel and official Agent", async () => {
     runtime.dispose();
     if (animationDescriptor) Object.defineProperty(Element.prototype, "getAnimations", animationDescriptor);
     else Reflect.deleteProperty(Element.prototype, "getAnimations");
+  }
+});
+
+it("keeps SDK Accordion expansion shared by Cell triggers and official Agent", async () => {
+  const runtime = new CellUiRuntime({ viewport: { width: 30, height: 8 } });
+  const agent = createAgent();
+  const items = [
+    { id: "general", triggerId: "general-trigger", label: "General" },
+    { id: "advanced", triggerId: "advanced-trigger", label: "Advanced" },
+  ];
+  function Settings() {
+    const accordion = useCellAccordionState(items);
+    const frame = runtime.render(
+      <Root><Accordion id="settings">
+        {items.map(({ id, triggerId, label }) => (
+          <AccordionItem key={id} id={id} expanded={accordion.value.includes(id)}>
+            <AccordionTrigger id={triggerId}><Text>{label}</Text></AccordionTrigger>
+            <AccordionContent><Text>{label} settings</Text></AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion></Root>,
+    );
+    return <SemanticDom snapshot={frame.semantics} renderSemanticNode={accordion.renderSemanticNode}
+      onAction={(triggerId, action) => {
+        const item = items.find((candidate) => candidate.triggerId === triggerId);
+        if (item && (action === "expand" || action === "collapse")) {
+          accordion.dispatch({ type: "set-expanded", targetId: item.id, expanded: action === "expand" });
+        }
+      }} />;
+  }
+
+  const view = render(<Settings />);
+  try {
+    const entry = agent.snapshot().find(({ component }) => component === "accordion");
+    expect(entry).toBeDefined();
+    const ref = entry!.ref;
+    expect(await agent.query({ within: ref })).toEqual([expect.objectContaining({
+      items: expect.arrayContaining([expect.objectContaining({ value: "advanced" })]),
+    })]);
+    const general = screen.getByRole("button", { name: "General" });
+    fireEvent.click(general);
+    expect(general).toHaveAttribute("aria-expanded", "true");
+    await act(async () => {
+      expect(await agent.act({ steps: [{ ref, action: "open", args: ["advanced"] }] })).toMatchObject({ ok: true });
+    });
+    expect(screen.getByRole("button", { name: "Advanced" })).toHaveAttribute("aria-expanded", "true");
+    expect(general).toHaveAttribute("aria-expanded", "true");
+  } finally {
+    view.unmount();
+    runtime.dispose();
   }
 });

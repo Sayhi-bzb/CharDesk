@@ -13,7 +13,6 @@ export type CellTabsState = Readonly<{
   focusedId: WidgetId | null;
   selectedId: WidgetId | null;
   dispatch: (command: WidgetCommand) => void;
-  renderSemanticNode: CellSemanticRenderer;
 }>;
 
 type TabsPartProps = {
@@ -49,7 +48,7 @@ export function useCellTabsState(
     defaultSelectedId?: WidgetId;
     onSelectionChange?: (id: WidgetId) => void;
   }> = {},
-): CellTabsState {
+): CellTabsState & Readonly<{ renderSemanticNode: CellSemanticRenderer }> {
   const { listId, defaultSelectedId, onSelectionChange } = options;
   const handle = usePrimitive(tabs, {
     defaultValue: defaultSelectedId,

@@ -51,6 +51,7 @@ import {
   type WidgetCommand,
 } from "@chardesk/cell-ui";
 import {
+  useCellAccordionState,
   useCellCheckboxState,
   useCellComboboxState,
   useCellRadioState,
@@ -144,39 +145,42 @@ export const DialogComponentDemo = () => {
     ]} />;
 };
 
+const accordionNames = ["general", "appearance", "advanced"] as const;
+const accordionItems = accordionNames.map((name) => ({
+  id: `accordion-${name}`, triggerId: `accordion-${name}-trigger`,
+}));
+
 export const AccordionComponentDemo = () => {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [disabled, setDisabled] = useState(false);
   const [separated, setSeparated] = useState(false);
-  const [sound, setSound] = useState(true);
+  const accordion = useCellAccordionState(accordionItems, { disabled });
+  const sound = useCellCheckboxState("accordion-sound", { defaultChecked: true, disabled });
   const theme = useCellSelectState("accordion-theme", [
     { id: "accordion-dark", label: "Dark" }, { id: "accordion-light", label: "Light" },
   ], { defaultSelectedId: "accordion-dark" });
   const focus = usePlaygroundFocus("accordion-general-trigger", [theme]);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "set-expanded" && ["accordion-general", "accordion-appearance", "accordion-advanced"].includes(command.targetId)) {
-      setExpanded((current) => {
-        const next = new Set(current);
-        if (command.expanded) next.add(command.targetId); else next.delete(command.targetId);
-        return next;
-      });
-    }
-    if (command.type === "activate" && command.targetId === "accordion-sound") setSound((current) => !current);
+    accordion.dispatch(command);
+    sound.dispatch(command);
     if (command.type === "activate" && command.targetId === "accordion-disabled") setDisabled((current) => !current);
     if (command.type === "activate" && command.targetId === "accordion-separator") setSeparated((current) => !current);
   };
   return <ComponentPlayground id="component-accordion-playground" label="Accordion component" probeId="component-accordion"
-    focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={30} controlsColumns={25}
+    focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={(node, element) => node.id === "accordion-sound"
+      ? sound.renderSemanticNode(node, element)
+      : accordion.renderSemanticNode(node, element)}
+    previewMinColumns={30} controlsColumns={25}
     preview={<Accordion id="accordion-settings" disabled={disabled} style={{ width: 30 }}>
-      {["general", "appearance", "advanced"].map((name, index) => <Fragment key={name}>
+      {accordionNames.map((name, index) => <Fragment key={name}>
         {separated && index > 0 ? <Separator id={`accordion-${name}-separator`} /> : null}
-        <AccordionItem id={`accordion-${name}`} expanded={expanded.has(`accordion-${name}`)}>
+        <AccordionItem id={`accordion-${name}`} expanded={accordion.value.includes(`accordion-${name}`)}>
         <AccordionTrigger id={`accordion-${name}-trigger`}><Text>{name.charAt(0).toUpperCase() + name.slice(1)}</Text></AccordionTrigger>
         <AccordionContent style={{ paddingLeft: 4 }}>
           {name === "appearance" ? <Box style={{ width: playgroundControlWidth }}>
             {renderPlaygroundSelectControl("Theme", theme, focus.focusedId)}
-            <Checkbox id="accordion-sound" label="Sound" checked={sound}><Text>Sound</Text></Checkbox>
+            <Checkbox id="accordion-sound" label="Sound" checked={sound.checked}><Text>Sound</Text></Checkbox>
           </Box> : <Text>{name === "general" ? "Project settings" : "Advanced settings"}</Text>}
         </AccordionContent>
         </AccordionItem>
