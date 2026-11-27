@@ -124,6 +124,8 @@ export type WidgetKind =
   | "text-input"
   | "text-area";
 
+export type CellFieldProjection = Readonly<{ id: WidgetId; label: string; error?: string }>;
+
 export type WidgetNode = Readonly<{
   id: WidgetId;
   key: string | null;
@@ -215,6 +217,7 @@ export type WidgetNode = Readonly<{
   dialogPart?: "title" | "description";
   closeOnOutsideClick?: boolean;
   describedById?: WidgetId;
+  field?: CellFieldProjection;
   scrollOffset: CellPoint;
   scrollAxis?: "x" | "y" | "both";
   children: readonly WidgetId[];

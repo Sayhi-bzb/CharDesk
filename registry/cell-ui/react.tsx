@@ -8,6 +8,7 @@ import {
 } from "react";
 import type {
   CellCheckboxState,
+  CellFieldProjection,
   CellLayoutStyle,
   CellPoint,
   CellSingleLineInputStyle,
@@ -607,6 +608,7 @@ export type WidgetDescriptor = Readonly<{
   badgeTone: BadgeTone;
   invalid: boolean;
   describedById?: string;
+  field?: CellFieldProjection;
   sliderValue: number;
   sliderMin: number;
   sliderMax: number;
@@ -1011,12 +1013,13 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
     if (!expected) throw new TypeError("Field accepts TextInput, TextArea, Select, or Combobox.");
     const error = field.error?.trim() ? field.error : "";
     const errorId = `${field.id}-error`;
+    const projection = { id: field.id, label: field.label, error: error || undefined };
     const input = describe(field.children, recipe, presentation, false, cache);
     let matched = 0;
     const mark = (node: WidgetDescriptor): WidgetDescriptor => {
       if (node.kind === expected) {
         matched += 1;
-        return { ...node, label: field.label, invalid: !!error,
+        return { ...node, field: projection, label: field.label, invalid: !!error,
           ...(error ? { describedById: errorId } : {}) };
       }
       return { ...node, children: node.children.map(mark) };
@@ -1027,7 +1030,7 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
       <Text>{field.label}</Text>
     </Box>, recipe, presentation, false, cache);
     const errorNode = error ? describe(<Text id={errorId}>{`! ${error}`}</Text>, recipe, presentation, false, cache)
-      .map((node) => ({ ...node, invalid: true })) : [];
+      .map((node) => ({ ...node, field: projection, invalid: true })) : [];
     return [{ ...box!, children: [...box!.children, ...marked, ...errorNode] }];
   }
   if (element.type === Table) {

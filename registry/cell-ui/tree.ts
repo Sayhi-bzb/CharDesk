@@ -214,6 +214,7 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
       activeDescendantId: current.activeDescendantId,
       labelledById: current.labelledById,
       describedById: current.describedById,
+      ...(current.field ? { field: current.field } : {}),
       textEditor: current.textEditor,
       readOnly: current.readOnly,
       overlayPosition: current.overlayPosition,

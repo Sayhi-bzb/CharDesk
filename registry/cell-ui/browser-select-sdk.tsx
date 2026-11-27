@@ -1,6 +1,7 @@
 import { select as sdkSelect } from "@ui-sdk/core/select";
 import { usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive";
 import { cloneElement, useMemo, useRef, useSyncExternalStore, type ComponentProps, type ReactElement } from "react";
+import { CellFieldSelectTrigger } from "./browser-field.js";
 import type { CellSemanticRenderer } from "./browser.js";
 import type { CellSelectItem } from "./browser-collections.js";
 
@@ -22,28 +23,31 @@ function SelectPart({ id, item, element, sdk, route }: {
   return usePart(sdk, item ? "item" : "trigger",
     item ? { id: item.id, value: item.id, label: item.label, disabled: item.disabled } : {}, {
       id: element.props.id,
-      render: (part: ComponentProps<"div">) => cloneElement(element, {
-        ref: (node) => {
-          if (node) route.nodes.set(id, node);
-          else route.nodes.delete(id);
-          if (typeof part.ref === "function") return part.ref(node);
-          if (part.ref) part.ref.current = node;
-        },
-        onClick: (event) => {
-          if (route.forwarding) {
-            event.stopPropagation();
-            part.onClick?.(event);
-          } else {
-            element.props.onClick?.(event);
-          }
-        },
-        onKeyDown: (event) => {
-          if (event.key !== "Escape") return;
-          const input = event.nativeEvent;
-          route.escape = input;
-          queueMicrotask(() => { if (route.escape === input) route.escape = null; });
-        },
-      }),
+      render: (part: ComponentProps<"div">) => {
+        const native = cloneElement(element, {
+          ref: (node) => {
+            if (node) route.nodes.set(id, node);
+            else route.nodes.delete(id);
+            if (typeof part.ref === "function") return part.ref(node);
+            if (part.ref) part.ref.current = node;
+          },
+          onClick: (event) => {
+            if (route.forwarding) {
+              event.stopPropagation();
+              part.onClick?.(event);
+            } else {
+              element.props.onClick?.(event);
+            }
+          },
+          onKeyDown: (event) => {
+            if (event.key !== "Escape") return;
+            const input = event.nativeEvent;
+            route.escape = input;
+            queueMicrotask(() => { if (route.escape === input) route.escape = null; });
+          },
+        });
+        return item ? native : <CellFieldSelectTrigger id={element.props.id ?? `cell-semantic-${id}`} element={native} />;
+      },
     });
 }
 

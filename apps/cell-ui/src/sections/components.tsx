@@ -62,7 +62,6 @@ import {
   useCellSelectState,
   useCellTabsState,
   useCellTextState,
-  useCellTextField,
   useCellToggleState,
 } from "@chardesk/cell-ui/browser";
 import { ComponentPlayground } from "../component-playground";
@@ -983,12 +982,6 @@ export const InputComponentDemo = () => {
     defaultSelectedId: "surface",
   });
   const focus = usePlaygroundFocus("component-input-field", [variant]);
-  const field = useCellTextField({
-    fieldId: "component-input-frame",
-    controlId: "component-input-field",
-    label: "File name",
-    error: invalid ? "File name is required" : undefined,
-  });
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
     input.dispatch(command);
@@ -1005,12 +998,11 @@ export const InputComponentDemo = () => {
     onCommand={dispatch}
     label="Input component"
     probeId="component-input"
-    renderSemanticNode={field.renderSemanticNode}
-    renderNativeTextarea={field.renderNativeTextarea}
     previewMinColumns={30}
     controlsColumns={25}
     preview={
-      <Field {...field.descriptor} style={{ width: 30 }}>
+      <Field id="component-input-frame" label="File name"
+        error={invalid ? "File name is required" : undefined} style={{ width: 30 }}>
         <TextInput
           id="component-input-field"
           label="File name"

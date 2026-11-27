@@ -3,6 +3,7 @@ import { input, textarea } from "@ui-sdk/core/input";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import {
   cloneElement,
+  isValidElement,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -33,6 +34,7 @@ import {
 import type { FrameSnapshot, SemanticNode, WidgetId, WidgetNode } from "./types.js";
 import { commandForComboboxKey } from "./combobox.js";
 import { ariaDescribedBy } from "./browser-aria.js";
+import { CellDefaultField, CellFieldControl } from "./browser-field.js";
 import type { CellSurfaceGeometryTransform } from "./browser-surface-geometry.js";
 
 export type CellTextState = Readonly<{
@@ -119,7 +121,7 @@ const baseTextareaStyle: CSSProperties = {
 export type CellNativeTextareaRenderer = (
   node: SemanticNode,
   textarea: ReactElement<ComponentPropsWithRef<"textarea">>,
-) => ReactElement;
+) => ReactElement | null;
 
 type ManagedCellTextareaProps = Readonly<{
   node: WidgetNode;
@@ -140,7 +142,7 @@ function CellEditorSdkPart({ element, elementRef, multiline, value, disabled, re
   disabled?: boolean;
   readOnly?: boolean;
   write: (value: string) => boolean;
-  decorate: (element: ReactElement<ComponentPropsWithRef<"textarea">>) => ReactElement;
+  decorate: (element: ReactElement<ComponentPropsWithRef<"textarea">>) => ReactElement | null;
 }) {
   const sdk = usePrimitive(multiline ? textarea : input, {
     value,
@@ -150,7 +152,7 @@ function CellEditorSdkPart({ element, elementRef, multiline, value, disabled, re
   });
   return usePart(sdk, "root", { disabled, readOnly }, {
     ref: elementRef,
-    render: ({ ref }) => decorate(cloneElement(element, { ref })),
+    render: ({ ref }) => decorate(cloneElement(element, { ref })) ?? <></>,
   }, "textarea");
 }
 
@@ -343,8 +345,14 @@ const ManagedCellTextarea = ({
     />
   );
   const semantic = frame.semantics.nodes.get(node.id);
-  const decorate = (native: ReactElement<ComponentPropsWithRef<"textarea">>) =>
-    semantic && renderNativeTextarea ? renderNativeTextarea(semantic, native) : native;
+  const decorate = (native: ReactElement<ComponentPropsWithRef<"textarea">>) => {
+    const rendered = semantic && renderNativeTextarea ? renderNativeTextarea(semantic, native) : native;
+    if (!node.field || !isValidElement<ComponentPropsWithRef<"textarea">>(rendered)
+      || rendered.type !== "textarea") return rendered;
+    return <CellDefaultField field={node.field}>
+      <CellFieldControl id={rendered.props.id ?? `cell-semantic-${node.id}`} element={rendered} />
+    </CellDefaultField>;
+  };
   return node.kind === "combobox-input"
     ? decorate(element)
     : <CellEditorSdkPart element={element} elementRef={ref} multiline={multiline}

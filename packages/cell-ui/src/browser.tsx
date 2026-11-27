@@ -48,6 +48,7 @@ import {
   useMemo,
   useRef,
   useState,
+  isValidElement,
   useSyncExternalStore,
   type ClipboardEvent,
   type ComponentProps,
@@ -89,6 +90,7 @@ import {
   type CellDragState,
 } from "./drag.js";
 import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
+import { CellDefaultField, CellFieldControl, CellFieldErrorOutlet, CellFieldOutlets } from "./browser-field.js";
 import { CellTextInputLayer, type CellNativeTextareaRenderer } from "./browser-input.js";
 import { ariaDescribedBy } from "./browser-aria.js";
 import { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
@@ -487,12 +489,14 @@ export type CellSemanticRenderer = (node: SemanticNode, element: ReactElement<Co
 
 export const SemanticDom = ({
   renderSemanticNode,
+  fieldNodes,
   snapshot,
   onAction,
   showFocus,
   probeState,
 }: Readonly<{
   snapshot: SemanticSnapshot;
+  fieldNodes?: FrameSnapshot["tree"]["nodes"];
   renderSemanticNode?: CellSemanticRenderer;
   onAction: (targetId: WidgetId, action: SemanticAction) => void;
   showFocus?: () => void;
@@ -604,7 +608,18 @@ export const SemanticDom = ({
         {children.length > 0 ? children.map(renderNode) : node.label}
       </Element>
     );
-    return renderSemanticNode ? renderSemanticNode(node, element) : element;
+    const rendered = renderSemanticNode ? renderSemanticNode(node, element) : element;
+    if (node.role !== "alert" && node.role !== "button") return rendered;
+    const model = fieldNodes?.get(node.id);
+    if (!model?.field) return rendered;
+    if (model.kind === "text" && rendered === element) {
+      return <CellFieldErrorOutlet key={node.id} id={node.id} fieldId={model.field.id} fallback={element} />;
+    }
+    if (model.kind !== "select-trigger" || !isValidElement<ComponentProps<"div">>(rendered)) return rendered;
+    const native = rendered.type === "div" || rendered.type === "button";
+    return <CellDefaultField key={node.id} field={model.field}>
+      {native ? <CellFieldControl id={rendered.props.id ?? element.props.id} element={rendered} /> : rendered}
+    </CellDefaultField>;
   };
   const roots = snapshot.roots
     .map((id) => snapshot.nodes.get(id))
@@ -2254,9 +2269,10 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         pointerEvents: "auto",
         cursor: pointerAppearance.cursor,
       }} />}
-      {frame ? (
+      {frame && <CellFieldOutlets>
         <SemanticDom
           snapshot={frame.semantics}
+          fieldNodes={frame.tree.nodes}
           renderSemanticNode={props.renderSemanticNode}
           probeState={{
             hoveredId,
@@ -2281,8 +2297,6 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             setInputModality("keyboard");
           }}
         />
-      ) : null}
-      {frame ? (
         <CellTextInputLayer
           frame={frame}
           metrics={metrics}
@@ -2296,7 +2310,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             }
           }}
         />
-      ) : null}
+      </CellFieldOutlets>}
     </div>
   );
 };
