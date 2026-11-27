@@ -1,16 +1,20 @@
 import { Item } from "@react-stately/collections";
 import { useListState } from "@react-stately/list";
+import { tree } from "@ui-sdk/core/tree";
+import { usePrimitive } from "@ui-sdk/react/primitive";
 import {
   useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { CellSemanticRenderer } from "./browser.js";
 import { useSdkSelectState, type SelectStateOptions } from "./browser-select-sdk.js";
 import type { WidgetCommand } from "./interaction.js";
 import { selectCommandEffect } from "./primitive-behavior.js";
+import { createCellTreeProjection } from "./tree-navigation.js";
 import type { WidgetId } from "./types.js";
 
 export type CellListItem = Readonly<{
@@ -247,26 +251,15 @@ export const useCellTreeState = (
     onAction?: (id: WidgetId) => void;
   }> = {}
 ): CellTreeState => {
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<WidgetId>>(
-    () => new Set(options.defaultExpandedIds ?? [])
-  );
-  const rows = useMemo(() => {
-    const result: CellTreeRow[] = [];
-    const visit = (
-      current: readonly CellTreeItem[],
-      level: number,
-      parentId: WidgetId | null
-    ) => {
-      for (const item of current) {
-        const hasChildren = (item.children?.length ?? 0) > 0;
-        const expanded = hasChildren && expandedIds.has(item.id);
-        result.push({ item, level, parentId, hasChildren, expanded });
-        if (expanded) visit(item.children!, level + 1, item.id);
-      }
-    };
-    visit(items, 1, null);
-    return result;
-  }, [expandedIds, items]);
+  const projection = useMemo(() => createCellTreeProjection(items), [items]);
+  const { instance, api } = usePrimitive(tree, {
+    items: projection.items,
+    mode: "none",
+    defaultExpanded: options.defaultExpandedIds ? [...options.defaultExpandedIds] : undefined,
+  });
+  const expanded = useSyncExternalStore(instance.subscribe, api.getExpanded, api.getExpanded);
+  const expandedIds = useMemo(() => new Set(expanded), [expanded]);
+  const rows = useMemo(() => projection.rows(expanded), [expanded, projection]);
   const base = useCellListState(rows.map(({ item }) => item), {
     defaultFocusedId: options.defaultFocusedId,
     defaultSelectedId: options.defaultSelectedId,
@@ -281,13 +274,9 @@ export const useCellTreeState = (
       return;
     }
     base.dispatch({ type: "focus", targetId: command.targetId });
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (command.expanded) next.add(command.targetId);
-      else next.delete(command.targetId);
-      return next;
-    });
-  }, [base, rows]);
+    if (command.expanded) api.expand(command.targetId);
+    else api.collapse(command.targetId);
+  }, [api, base, rows]);
   return {
     rows,
     focusedId: base.focusedId,

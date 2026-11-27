@@ -526,6 +526,11 @@
           "target": "@lib/cell-ui/tooltip.ts"
         },
         {
+          "path": "registry/cell-ui/tree-navigation.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/tree-navigation.ts"
+        },
+        {
           "path": "registry/cell-ui/tree.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/tree.ts"
