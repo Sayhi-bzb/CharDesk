@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { CellSemanticRenderer } from "./browser.js";
+import { useSdkSingleSelection } from "./browser-single-selection.js";
 import { useSdkSelectState, type SelectStateOptions } from "./browser-select-sdk.js";
 import type { WidgetCommand } from "./interaction.js";
 import { selectCommandEffect } from "./primitive-behavior.js";
@@ -44,13 +45,14 @@ export const useCellListState = (
     children: (item) => (
       <Item key={item.id} textValue={item.label}>{item.label}</Item>
     ),
-    selectionMode: "single",
-    disallowEmptySelection: true,
+    selectionMode: "none",
     disabledKeys: items.filter(({ disabled }) => disabled).map(({ id }) => id),
-    defaultSelectedKeys: options.defaultSelectedId
-      ? [options.defaultSelectedId]
-      : undefined,
   });
+  const selection = useSdkSingleSelection(
+    options.defaultSelectedId,
+    () => items.map(({ id }) => id),
+    (id) => !!state.collection.getItem(id) && !state.disabledKeys.has(id),
+  );
   const initialized = useRef(false);
   useLayoutEffect(() => {
     if (initialized.current) return;
@@ -73,12 +75,10 @@ export const useCellListState = (
     state.selectionManager.setFocused(true);
     state.selectionManager.setFocusedKey(key);
     if (command.type === "activate") {
-      state.selectionManager.setSelectedKeys(new Set([key]));
+      selection.choose(key);
       options.onAction?.(String(key));
     }
-  }, [options, state]);
-
-  const selected = [...state.selectionManager.selectedKeys][0];
+  }, [options, selection, state]);
   return {
     items: [...state.collection]
       .map((node) => node.value)
@@ -86,7 +86,7 @@ export const useCellListState = (
     focusedId: state.selectionManager.focusedKey === null
       ? null
       : String(state.selectionManager.focusedKey),
-    selectedId: selected === undefined ? null : String(selected),
+    selectedId: selection.selectedId,
     dispatch,
   };
 };

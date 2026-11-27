@@ -1,3 +1,4 @@
+import { useSdkSingleSelection } from "./browser-single-selection.js";
 import { CELL_SURFACE_GUARD_CELLS, CellPresentationRegistry } from "./browser-presentation.js";
 import { CellSvgIconLayer, type CellSvgIcons } from "./browser-svg-icons.js";
 export { useCellAccordionState } from "./browser-accordion.js";
@@ -251,8 +252,13 @@ export const useCellVirtualListState = <Item extends CellListItem>(
   const [focusedId, setFocusedId] = useState<WidgetId | null>(
     options.defaultFocusedId ?? options.defaultSelectedId ?? null
   );
-  const [selectedId, setSelectedId] = useState<WidgetId | null>(
-    options.defaultSelectedId ?? null
+  const selection = useSdkSingleSelection(
+    options.defaultSelectedId,
+    () => itemsRef.current.map(({ id }) => id),
+    (id) => {
+      const index = provider.indexOfRow(id);
+      return index !== undefined && !itemsRef.current[index]?.disabled;
+    },
   );
 
   useLayoutEffect(() => {
@@ -279,10 +285,8 @@ export const useCellVirtualListState = <Item extends CellListItem>(
   const dispatch = useCallback((command: WidgetCommand) => {
     if (command.type === "scroll" && command.targetId === options.scrollId) {
       const next = provider.scrollTo({ x: command.scrollX, y: command.scrollY });
-      const currentIndex = focusedId
-        ? itemsRef.current.findIndex((item) => item.id === focusedId)
-        : -1;
-      if (currentIndex < 0) return;
+      const currentIndex = focusedId === null ? undefined : provider.indexOfRow(focusedId);
+      if (currentIndex === undefined) return;
       const direction = command.page?.direction
         ?? (currentIndex < next.visibleRows.start ? 1 : -1);
       const desired = command.page
@@ -311,23 +315,24 @@ export const useCellVirtualListState = <Item extends CellListItem>(
       return;
     }
     if (command.type !== "focus" && command.type !== "activate") return;
-    if (!itemsRef.current.some((item) => item.id === command.targetId)) return;
+    const index = provider.indexOfRow(command.targetId);
+    if (index === undefined || itemsRef.current[index]?.disabled) return;
     setFocusedId(command.targetId);
     if (command.type === "focus" && command.reveal?.targetId === options.scrollId) {
       provider.scrollTo({ x: command.reveal.scrollX, y: command.reveal.scrollY });
     }
     if (command.type === "activate") {
-      setSelectedId(command.targetId);
+      selection.choose(command.targetId);
       options.onAction?.(command.targetId);
     }
-  }, [focusedId, options, provider, rowHeight]);
+  }, [focusedId, options, provider, rowHeight, selection]);
 
   return {
     rows: snapshot.cells
       .filter((cell) => cell.columnIndex === 0 && !cell.keptAlive)
       .map((cell) => ({ item: cell.row, index: cell.rowIndex })),
     focusedId,
-    selectedId,
+    selectedId: selection.selectedId,
     scrollY: snapshot.scrollOffset.y,
     totalHeight: snapshot.contentSize.height,
     paddingTop: snapshot.cacheRows.start * rowHeight,
