@@ -68,18 +68,6 @@ function CommandRoot({ sdk, element, empty }: {
   });
 }
 
-function CommandItem({ sdk, item, element }: {
-  sdk: CommandHandle;
-  item: CommandDataItem;
-  element: SemanticElement;
-}) {
-  return usePart(sdk, "item", { value: item.value, label: item.label }, {
-    id: element.props.id,
-    role: element.props.role,
-    render: ({ ref }) => cloneElement(element, { ref }),
-  });
-}
-
 export function useGalleryCommandPalette() {
   const [controller] = useState(() => createDialogController());
   const [items, setItems] = useState<readonly CommandDataItem[]>(commands);
@@ -125,8 +113,6 @@ export function useGalleryCommandPalette() {
   const renderSemanticNode: CellSemanticRenderer = (node, element) => {
     if (node.id === paletteId) return <CommandRoot key={node.id} sdk={sdk} element={element} empty={items.length === 0} />;
     if (node.id === paletteListId) return <CommandList key={node.id} sdk={sdk} element={element} report={reportItems} />;
-    const item = items.find(({ value }) => value === node.id);
-    if (item) return <CommandItem key={node.id} sdk={sdk} item={item} element={element} />;
     return element;
   };
 
