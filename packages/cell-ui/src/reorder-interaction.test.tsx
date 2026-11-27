@@ -22,14 +22,28 @@ it("routes keyboard and pointer reordering through the same command", async () =
   expect(pilot.focus()).toBe("a");
   expect(pilot.frame.tree.nodes.get("a")?.reorderable).toBe(true);
   await pilot.pressKey("ArrowDown", { modifiers: { alt: true } });
-  expect(commands).toContainEqual({ type: "reorder", targetId: "a", toIndex: 1 });
+  const reorderCommands = () => commands.filter((command) => command.type === "reorder");
+  const first = { type: "reorder", targetId: "a", toIndex: 1 };
+  expect(reorderCommands()).toEqual([first]);
   expect(items.map((item) => item.id)).toEqual(["b", "a", "c"]);
+  expect(pilot.focus()).toBe("a");
+
+  await pilot.pointerDown({ x: 0, y: 1 });
+  await pilot.pointerMove({ x: 0, y: 2 });
+  await pilot.pointerMove({ x: 20, y: 2 });
+  await pilot.pointerUp({ x: 20, y: 2 });
+  expect(reorderCommands()).toEqual([first]);
+  expect(items.map((item) => item.id)).toEqual(["b", "a", "c"]);
+  expect(pilot.focus()).toBe("a");
 
   await pilot.pointerDown({ x: 0, y: 1 });
   await pilot.pointerMove({ x: 0, y: 2 });
   await pilot.pointerUp({ x: 0, y: 2 });
-  expect(commands).toContainEqual({ type: "reorder", targetId: "a", toIndex: 2 });
+  expect(reorderCommands()).toEqual([first, { type: "reorder", targetId: "a", toIndex: 2 }]);
   expect(items.map((item) => item.id)).toEqual(["b", "c", "a"]);
+  expect(pilot.focus()).toBe("a");
+  await pilot.pressKey("ArrowDown", { modifiers: { alt: true } });
+  expect(reorderCommands()).toHaveLength(2);
   pilot.dispose();
 });
 
