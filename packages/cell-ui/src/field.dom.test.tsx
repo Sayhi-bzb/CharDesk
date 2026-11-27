@@ -1,9 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CellTextEditor, Combobox, ComboboxInput, Field, Root, Select, SelectTrigger,
   Text, TextArea, TextInput, Tooltip } from "./index.js";
-import { CellSurface } from "./browser.js";
+import { CellSurface, useCellTextField, useCellTextState } from "./browser.js";
 
 const context = {
   setTransform: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn(), fillText: vi.fn(),
@@ -68,3 +69,59 @@ it.each(["text-input", "text-area", "select", "combobox"] as const)(
     await waitFor(() => expect(input).not.toHaveAttribute("aria-describedby"));
   },
 );
+
+it("binds SDK Field and editor Agent to the original textarea with Cell descriptions", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  function Example({ error, disabled }: { error?: string; disabled?: boolean }) {
+    const editor = useCellTextState("file", { value: "notes.txt" });
+    const field = useCellTextField({ fieldId: "field", controlId: "file", label: "File name", error });
+    return <CellSurface viewport={{ width: 32, height: 8 }} focusedId="file" onCommand={editor.dispatch}
+      renderSemanticNode={field.renderSemanticNode} renderNativeTextarea={field.renderNativeTextarea}>
+      <Root>
+        <Field {...field.descriptor}><TextInput id="file" state={editor.snapshot} disabled={disabled} /></Field>
+        <Tooltip id="file-tip" targetId="file" text="Name the file" />
+      </Root>
+    </CellSurface>;
+  }
+  const view = render(<Example />);
+  const agent = createAgent();
+  const native = screen.getByRole("textbox", { name: "File name" }) as HTMLTextAreaElement;
+  expect(document.querySelector("label")).toHaveProperty("control", native);
+  expect(native.closest('[data-slot="field"]')).toContainElement(native);
+
+  native.focus();
+  native.setSelectionRange(2, 5);
+  await waitFor(() => expect(native).toHaveAttribute("aria-describedby", "cell-semantic-file-tip"));
+  view.rerender(<Example error="Required" />);
+  await waitFor(() => expect(native).toHaveAttribute("aria-invalid", "true"));
+  expect(screen.getAllByRole("alert")).toEqual([document.getElementById("cell-semantic-field-error")]);
+  expect(native).toHaveAttribute("aria-describedby", "cell-semantic-field-error cell-semantic-file-tip");
+  expect(screen.getByRole("textbox", { name: "File name" })).toBe(native);
+  expect(native).toHaveFocus();
+  expect([native.selectionStart, native.selectionEnd]).toEqual([2, 5]);
+
+  const entry = agent.snapshot().find(({ component, label }) => component === "input" && label === "File name");
+  expect(entry).toBeDefined();
+  const { ref } = entry!;
+  expect(await agent.query({ text: "File name" })).toEqual(expect.arrayContaining([expect.objectContaining({ ref })]));
+  fireEvent.compositionStart(native);
+  fireEvent.compositionUpdate(native, { data: "界" });
+  await act(async () => {
+    expect(await agent.act({ steps: [{ ref, action: "setValue", args: ["blocked.txt"] }] })).toMatchObject({ ok: false });
+  });
+  fireEvent.compositionEnd(native, { data: "界" });
+  expect(native).toHaveValue("no界.txt");
+  await act(async () => {
+    const result = await agent.act({ steps: [{ ref, action: "setValue", args: ["agent.txt"] }] });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+  });
+  expect(native).toHaveValue("agent.txt");
+
+  view.rerender(<Example error="Required" disabled />);
+  expect(native).toBeDisabled();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  view.rerender(<Example />);
+  await waitFor(() => expect(native).not.toHaveAttribute("aria-invalid"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "File name" })).toBe(native);
+});

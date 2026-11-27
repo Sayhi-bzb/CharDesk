@@ -1,6 +1,8 @@
 import { useSdkSingleSelection } from "./browser-single-selection.js";
 import { CELL_SURFACE_GUARD_CELLS, CellPresentationRegistry } from "./browser-presentation.js";
 import { CellSvgIconLayer, type CellSvgIcons } from "./browser-svg-icons.js";
+export { useCellTextField } from "./browser-field.js";
+export type { CellNativeTextareaRenderer } from "./browser-input.js";
 export { useCellAccordionState } from "./browser-accordion.js";
 export type { CellAccordionItem } from "./browser-accordion.js";
 export { useCellButtonAction, useCellCheckboxState, useCellToggleState } from "./browser-discrete-controls.js";
@@ -87,7 +89,7 @@ import {
   type CellDragState,
 } from "./drag.js";
 import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
-import { CellTextInputLayer } from "./browser-input.js";
+import { CellTextInputLayer, type CellNativeTextareaRenderer } from "./browser-input.js";
 import { ariaDescribedBy } from "./browser-aria.js";
 import { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
 import { isCellKeyPress } from "./keyboard.js";
@@ -616,6 +618,7 @@ export const SemanticDom = ({
 
 export type CellSurfaceProps = Readonly<{
   renderSemanticNode?: CellSemanticRenderer;
+  renderNativeTextarea?: CellNativeTextareaRenderer;
   viewport: CellSize;
   overlayViewport?: CellSize;
   overlayPolicy?: CellOverlayViewportPolicy;
@@ -2285,6 +2288,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           metrics={metrics}
           guardCells={guardCells}
           geometry={renderGeometry}
+          renderNativeTextarea={props.renderNativeTextarea}
           dispatch={dispatch}
           focusTarget={(targetId) => {
             if (focusRef.current.focusedId !== targetId) {

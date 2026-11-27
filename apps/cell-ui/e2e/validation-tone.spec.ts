@@ -6,6 +6,11 @@ test("Input validation stays legible and accessible in both themes", async ({ pa
   const surface = page.locator('[data-cell-probe="component-input"]');
   const input = page.getByRole("textbox", { name: "File name" });
   const toggle = surface.getByRole("checkbox", { name: "invalid" });
+  await expect(input).toHaveCount(1);
+  const native = await input.elementHandle();
+  const sameNative = () => input.evaluate((element, original) => element === original, native);
+  const label = page.locator('label[for="cell-semantic-component-input-field"]');
+  await expect(label).toHaveText("File name");
   await expect(input).not.toHaveAttribute("aria-invalid");
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -13,11 +18,15 @@ test("Input validation stays legible and accessible in both themes", async ({ pa
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(input).toHaveAttribute("aria-describedby", "cell-semantic-component-input-frame-error");
     await expect(surface.getByRole("alert")).toHaveText("! File name is required");
+    await expect(page.getByRole("alert")).toHaveCount(1);
+    expect(await sameNative()).toBe(true);
+    expect(await label.evaluate((element, original) => (element as HTMLLabelElement).control === original, native)).toBe(true);
     const probe = await readCellProbe(surface);
     expect(probe.text).toContain("! File name is required");
     await toggle.evaluate((element: HTMLElement) => element.click());
     await expect(input).not.toHaveAttribute("aria-invalid");
     await expect(surface.getByRole("alert")).toHaveCount(0);
+    expect(await sameNative()).toBe(true);
   }
 });
 

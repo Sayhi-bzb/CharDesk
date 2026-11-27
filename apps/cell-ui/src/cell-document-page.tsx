@@ -313,6 +313,8 @@ export function CellDocumentPage({ document, guide }: Readonly<{ document?: Comp
         svgIcons={svgIcons}
         renderSemanticNode={(node, element) =>
           fragments[fragmentOwnerFor(node.id) ?? ""]?.renderSemanticNode?.(node, element) ?? element}
+        renderNativeTextarea={(node, element) =>
+          fragments[fragmentOwnerFor(node.id) ?? ""]?.renderNativeTextarea?.(node, element) ?? element}
         anchorIds={anchorIds} anchorTargets={anchorTargets} regionIds={previewRegionIds}
         regionsRef={regionsRef} onWidthChange={setSceneWidth}
         focusedId={activeFragmentId ? fragments[activeFragmentId]?.focusedId ?? null : focusedId}

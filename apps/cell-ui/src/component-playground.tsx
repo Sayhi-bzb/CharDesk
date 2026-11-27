@@ -40,6 +40,7 @@ export function ComponentPlayground({
   preview,
   svgIcons,
   renderSemanticNode,
+  renderNativeTextarea,
   controls,
   previewMinColumns,
   controlsColumns,
@@ -59,6 +60,7 @@ export function ComponentPlayground({
   preview: PresentationValue<ReactNode>;
   svgIcons?: CellSvgIcons;
   renderSemanticNode?: CellSurfaceProps["renderSemanticNode"];
+  renderNativeTextarea?: CellSurfaceProps["renderNativeTextarea"];
   controls?: readonly PlaygroundControl[];
   previewMinColumns: number;
   controlsColumns?: number;
@@ -252,6 +254,7 @@ export function ComponentPlayground({
       probeId={probeId}
       svgIcons={svgIcons}
       renderSemanticNode={renderSemanticNode}
+      renderNativeTextarea={renderNativeTextarea}
       recipe={defaultComponentRecipe}
       presentation={presentation}
     >
