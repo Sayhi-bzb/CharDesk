@@ -196,17 +196,20 @@ export const AccordionComponentDemo = () => {
 };
 
 export const ToggleComponentDemo = () => {
-  const [disabled, setDisabled] = useState(false);
+  const disabledControl = useCellCheckboxState("component-toggle-disabled");
+  const disabled = disabledControl.checked === true;
   const bold = useCellToggleState("component-toggle-bold", { disabled });
   const focus = usePlaygroundFocus("component-toggle-bold", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type !== "activate") return;
     bold.dispatch(command);
-    if (command.targetId === "component-toggle-disabled") setDisabled((value) => !value);
+    disabledControl.dispatch(command);
   };
   return <ComponentPlayground id="component-toggle-playground" label="Toggle component" probeId="component-toggle"
-    focusedId={focus.focusedId} onCommand={dispatch} renderSemanticNode={bold.renderSemanticNode}
+    focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={(node, element) => node.id === "component-toggle-disabled"
+      ? disabledControl.renderSemanticNode(node, element)
+      : bold.renderSemanticNode(node, element)}
     previewMinColumns={10} controlsColumns={25}
     preview={<Toggle id="component-toggle-bold" label="Bold" pressed={bold.pressed} disabled={disabled}
       focused={focus.focusedId === "component-toggle-bold"}><Text>Bold</Text></Toggle>}
@@ -809,22 +812,23 @@ export const ComboboxComponentDemo = () => {
 };
 
 export const CheckboxComponentDemo = () => {
-  const [disabled, setDisabled] = useState(false);
+  const disabledControl = useCellCheckboxState("component-checkbox-disabled-control");
+  const disabled = disabledControl.checked === true;
   const autosave = useCellCheckboxState("component-checkbox-autosave", { defaultChecked: true, disabled });
   const focus = usePlaygroundFocus("component-checkbox-autosave", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
     autosave.dispatch(command);
-    if (command.type === "activate" && command.targetId === "component-checkbox-disabled-control") {
-      setDisabled((current) => !current);
-    }
+    disabledControl.dispatch(command);
   };
   return <ComponentPlayground
     id="component-checkbox-playground"
     focusedId={focus.focusedId}
     onCommand={dispatch}
     label="Checkbox component"
-    renderSemanticNode={autosave.renderSemanticNode}
+    renderSemanticNode={(node, element) => node.id === "component-checkbox-disabled-control"
+      ? disabledControl.renderSemanticNode(node, element)
+      : autosave.renderSemanticNode(node, element)}
     probeId="component-checkbox"
     previewMinColumns={14}
     controlsColumns={25}
