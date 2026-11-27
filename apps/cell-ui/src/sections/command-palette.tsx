@@ -86,8 +86,10 @@ export function useGalleryCommandPalette() {
   const sdk = usePrimitive(command, {
     items: commands,
     defaultValue: initialCommand,
-    onAction() {
-      if (controller.isOpen()) controller.close();
+    onAction(value) {
+      if (!controller.isOpen()) return;
+      sdk.api.setValue(value, { reason: "item-press" });
+      controller.close();
     },
   });
   const reportItems = useCallback((next: readonly CommandDataItem[]) => {
@@ -99,8 +101,9 @@ export function useGalleryCommandPalette() {
     modal: false,
     onOpenChange(next) {
       if (next) return;
+      const lastActive = sdk.api.getValue() ?? initialCommand;
       sdk.api.setQuery("");
-      sdk.api.setValue(initialCommand);
+      sdk.api.setValue(lastActive);
       reportItems(commands);
     },
   });
