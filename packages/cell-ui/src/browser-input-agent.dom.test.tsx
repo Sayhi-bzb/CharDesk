@@ -73,6 +73,9 @@ it.each([false, true])("routes Agent whole-value commands to the Cell editor (mu
     expect(await run("setValue", ["ignored"])).toMatchObject({ ok: false });
     expect(element.value).toBe(expected + "語");
     expect(changes).toEqual([expected, expected + "語"]);
+    element.value = "";
+    expect(await run("clear")).toMatchObject({ steps: [{ result: false }] });
+    expect(agent.snapshot()).toEqual(expect.arrayContaining([expect.objectContaining({ ref, value: expected + "語" })]));
     view.rerender(<Editor />);
 
     act(() => edit({ type: "text", targetId: "memo", command: { type: "undo" } }));

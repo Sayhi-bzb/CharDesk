@@ -167,6 +167,7 @@ const ManagedCellTextarea = ({
   const selectionAnchor = snapshot.selection.anchor;
   const selectionHead = snapshot.selection.head;
   const value = snapshot.value;
+  const committedValue = useRef(value);
   const caretCell = {
     x: Math.max(inputBounds.x, Math.min(layout.caret.x, inputBounds.x + inputBounds.width - 1)),
     y: Math.max(inputBounds.y, Math.min(layout.caret.y, inputBounds.y + inputBounds.height - 1)),
@@ -174,6 +175,7 @@ const ManagedCellTextarea = ({
   const caretRect = geometry?.sceneToSurfaceRect({ ...caretCell, width: 1, height: 1 });
 
   useLayoutEffect(() => {
+    committedValue.current = value;
     const textarea = ref.current;
     if (!textarea || composing.current) return;
     if (textarea.value !== value) textarea.value = value;
@@ -191,7 +193,7 @@ const ManagedCellTextarea = ({
     if (typeof next !== "string" || normalizeCellTextValue(next, multiline) !== next) return false;
     if (next === value) return true;
     flushSync(() => send({ type: "replace-range", from: 0, to: value.length, text: next }));
-    return ref.current?.value === next;
+    return committedValue.current === next && ref.current?.value === next;
   };
 
   const onBeforeInput = (event: FormEvent<HTMLTextAreaElement>) => {
