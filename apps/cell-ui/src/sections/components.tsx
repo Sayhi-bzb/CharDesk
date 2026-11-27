@@ -51,11 +51,13 @@ import {
   type WidgetCommand,
 } from "@chardesk/cell-ui";
 import {
+  useCellCheckboxState,
   useCellComboboxState,
   useCellRadioState,
   useCellSelectState,
   useCellTabsState,
   useCellTextState,
+  useCellToggleState,
 } from "@chardesk/cell-ui/browser";
 import { ComponentPlayground } from "../component-playground";
 import {
@@ -187,20 +189,19 @@ export const AccordionComponentDemo = () => {
 };
 
 export const ToggleComponentDemo = () => {
-  const [pressed, setPressed] = useState(false);
   const [disabled, setDisabled] = useState(false);
+  const bold = useCellToggleState("component-toggle-bold", { disabled });
   const focus = usePlaygroundFocus("component-toggle-bold", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
     if (command.type !== "activate") return;
-    if (command.targetId === "component-toggle-bold") {
-      setPressed((value) => !value);
-    }
+    bold.dispatch(command);
     if (command.targetId === "component-toggle-disabled") setDisabled((value) => !value);
   };
   return <ComponentPlayground id="component-toggle-playground" label="Toggle component" probeId="component-toggle"
-    focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={10} controlsColumns={25}
-    preview={<Toggle id="component-toggle-bold" label="Bold" pressed={pressed} disabled={disabled}
+    focusedId={focus.focusedId} onCommand={dispatch} renderSemanticNode={bold.renderSemanticNode}
+    previewMinColumns={10} controlsColumns={25}
+    preview={<Toggle id="component-toggle-bold" label="Bold" pressed={bold.pressed} disabled={disabled}
       focused={focus.focusedId === "component-toggle-bold"}><Text>Bold</Text></Toggle>}
     controls={[
       renderPlaygroundCheckboxControl("disabled", "component-toggle-disabled", disabled, focus.focusedId),
@@ -792,14 +793,12 @@ export const ComboboxComponentDemo = () => {
 };
 
 export const CheckboxComponentDemo = () => {
-  const [checked, setChecked] = useState(true);
   const [disabled, setDisabled] = useState(false);
+  const autosave = useCellCheckboxState("component-checkbox-autosave", { defaultChecked: true, disabled });
   const focus = usePlaygroundFocus("component-checkbox-autosave", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "activate" && command.targetId === "component-checkbox-autosave") {
-      if (!disabled) setChecked((current) => !current);
-    }
+    autosave.dispatch(command);
     if (command.type === "activate" && command.targetId === "component-checkbox-disabled-control") {
       setDisabled((current) => !current);
     }
@@ -809,13 +808,14 @@ export const CheckboxComponentDemo = () => {
     focusedId={focus.focusedId}
     onCommand={dispatch}
     label="Checkbox component"
+    renderSemanticNode={autosave.renderSemanticNode}
     probeId="component-checkbox"
     previewMinColumns={14}
     controlsColumns={25}
     preview={renderGalleryCheckbox({
       id: "component-checkbox-autosave",
       label: "Autosave",
-      checked,
+      checked: autosave.checked,
       disabled,
       focusedId: focus.focusedId,
     })}
