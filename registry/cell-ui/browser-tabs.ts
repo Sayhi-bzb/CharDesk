@@ -30,13 +30,7 @@ function TabsListPart({ handle, element }: TabsPartProps) {
 function TabPart({ handle, element, item }: TabsPartProps & { item: CellTabItem }) {
   return usePart(handle, "tab", { value: item.id, disabled: item.disabled }, {
     id: element.props.id,
-    render: ({ ref }) => cloneElement(element, { ref }),
-  });
-}
-
-function TabPanelPart({ handle, element, item }: TabsPartProps & { item: CellTabItem }) {
-  return usePart(handle, "panel", { value: item.id, keepMounted: true }, {
-    id: element.props.id,
+    "aria-controls": element.props["aria-controls"],
     render: ({ ref }) => cloneElement(element, { ref }),
   });
 }
@@ -72,9 +66,7 @@ export function useCellTabsState(
     if (listId === undefined) return element;
     if (node.id === listId) return createElement(TabsListPart, { key: node.id, handle, element });
     const tab = items.find(({ id }) => id === node.id);
-    if (tab) return createElement(TabPart, { key: node.id, handle, element, item: tab });
-    const panel = items.find(({ panelId }) => panelId === node.id);
-    return panel ? createElement(TabPanelPart, { key: node.id, handle, element, item: panel }) : element;
+    return tab ? createElement(TabPart, { key: node.id, handle, element, item: tab }) : element;
   };
 
   return { items, focusedId, selectedId, dispatch, renderSemanticNode };
