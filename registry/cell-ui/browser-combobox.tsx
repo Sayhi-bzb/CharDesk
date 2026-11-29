@@ -79,15 +79,24 @@ export const useCellComboboxState = (
     ...(openControlled ? { open: options.open === true } : { defaultOpen: options.defaultOpen }),
     ...(queryControlled ? { query: options.query ?? "" } : { defaultQuery: options.defaultQuery }),
     onOpenChange(next, details): void {
-      if (details.source === "agent") {
-        if (!acceptsAgentChange()) {
+      if (details.source !== "agent") {
+        options.onOpenChange?.(next);
+        return;
+      }
+      if (!acceptsAgentChange()) {
+        details.cancel();
+        return;
+      }
+      if (openControlled) {
+        flushSync(() => options.onOpenChange?.(next));
+        if (sdk.instance.get().open !== next) {
           details.cancel();
           return;
         }
-        setDrafting(false);
-        sdk.api.setQuery("");
       }
-      options.onOpenChange?.(next);
+      setDrafting(false);
+      sdk.api.setQuery("");
+      if (!openControlled) options.onOpenChange?.(next);
     },
     onQueryChange(next, details): void {
       if (details.source === "agent" && (!acceptsAgentChange()

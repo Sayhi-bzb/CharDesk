@@ -1,5 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createAgent } from "@ui-sdk/react/agent";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   Combobox,
@@ -29,15 +31,16 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const ComboProduct = () => {
+const ComboProduct = ({ options }: { options?: Parameters<typeof useCellComboboxState>[2] }) => {
   const combo = useCellComboboxState("font", [
     { id: "maple", label: "Maple Mono" },
     { id: "jetbrains", label: "JetBrains Mono" },
     { id: "plex", label: "IBM Plex Mono" },
     { id: "fusion", label: "融合像素字体" },
-  ], { defaultSelectedId: "maple" });
+  ], { defaultSelectedId: "maple", ...options });
   return <CellSurface label="Combobox surface" probeId="combobox" viewport={{ width: 24, height: 8 }}
     overlayViewport={{ width: 24, height: 12 }} focusedId={combo.focusedId} onCommand={combo.dispatch}
+    renderNativeTextarea={options ? combo.renderNativeTextarea : undefined}
     feedback={{ activationBlinkCount: 0 }} metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 15, fontFamily: "monospace" }}>
     <Root><Combobox id={combo.id} style={{ width: 22 }}>
       <ComboboxInput id={combo.inputId} label="Font" state={combo.inputSnapshot} expanded={combo.open}
@@ -144,4 +147,57 @@ it("commits pointer activation and restores the committed label on outside focus
   screen.getByRole("button", { name: "Outside" }).focus();
   await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
   expect(input).toHaveValue("IBM Plex Mono");
+});
+
+it("preserves editing until the app confirms an Agent request to close a controlled Combobox", async () => {
+  const agent = createAgent({ allow: () => true });
+  let response: "reject" | "defer" | "accept" = "reject";
+  let finishClose: (() => void) | undefined;
+  function ControlledCombobox() {
+    const [open, setOpen] = useState(false);
+    return <ComboProduct options={{ open, onOpenChange(next) {
+      if (next || response === "accept") setOpen(next);
+      else if (response === "defer") finishClose = () => setOpen(false);
+    } }} />;
+  }
+
+  render(<ControlledCombobox />);
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Font" });
+  const { ref } = agent.snapshot().find(({ component, label }) => component === "combobox" && label === "Font")!;
+  const setOpen = async (open: boolean) => {
+    let result!: Awaited<ReturnType<typeof agent.act>>;
+    await act(async () => { result = await agent.act({ steps: [{ ref, action: "setOpen", args: [open] }] }); });
+    return result;
+  };
+  const edit = () => {
+    fireEvent.input(input, { target: { value: "plex" }, data: "x", inputType: "insertText" });
+    input.setSelectionRange(1, 3, "backward");
+  };
+  const expectEditing = () => {
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveValue("plex");
+    expect([input.selectionStart, input.selectionEnd, input.selectionDirection]).toEqual([1, 3, "backward"]);
+    expect(screen.getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["IBM Plex Mono"]);
+    expect(agent.snapshot()).toEqual(expect.arrayContaining([expect.objectContaining({ ref, query: "plex", open: true })]));
+  };
+
+  expect(await setOpen(true)).toMatchObject({ ok: true });
+  edit();
+  expectEditing();
+  expect(await setOpen(false)).toMatchObject({ ok: false });
+  expectEditing();
+
+  response = "defer";
+  expect(await setOpen(false)).toMatchObject({ ok: false });
+  expectEditing();
+  act(() => finishClose!());
+  expect(input).toHaveAttribute("aria-expanded", "false");
+  expect(input).toHaveValue("Maple Mono");
+
+  response = "accept";
+  expect(await setOpen(true)).toMatchObject({ ok: true });
+  edit();
+  expect(await setOpen(false)).toMatchObject({ ok: true });
+  expect(input).toHaveAttribute("aria-expanded", "false");
+  expect(input).toHaveValue("Maple Mono");
 });
