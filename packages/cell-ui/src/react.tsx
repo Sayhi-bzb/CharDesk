@@ -17,6 +17,7 @@ import type {
 } from "./types.js";
 import type { CellTextSnapshot } from "./text.js";
 import { getTextCellWidth } from "@chardesk/protocol";
+import { clamp } from "@ui-sdk/core/number";
 import { marked, type Token, type Tokens } from "marked";
 import { normalizeCellSliderValue, resolveCellSliderRange } from "./slider.js";
 import {
@@ -1331,7 +1332,7 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
       max: progressMax,
       value: props.value === null
         ? null
-        : Number.isFinite(props.value) ? Math.max(0, Math.min(props.value as number, progressMax)) : 0,
+        : Number.isFinite(props.value) ? clamp(props.value as number, 0, progressMax) : 0,
       valueText: typeof props.valueText === "string" ? props.valueText : undefined,
       number: props.number === true,
     } : null,
