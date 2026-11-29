@@ -74,13 +74,14 @@ export function CellFieldErrorOutlet({ id, fieldId, fallback }: {
 type FieldControlProps = Readonly<{
   element: ReactElement<ComponentPropsWithRef<"textarea"> | ComponentPropsWithRef<"div">>;
   id: string;
+  decorate?: (element: FieldControlProps["element"]) => ReactElement | null;
 }>;
 
 export function CellFieldSelectTrigger(props: FieldControlProps) {
   return useContext(DefaultFieldContext) ? <CellFieldControl {...props} /> : props.element;
 }
 
-export function CellFieldControl({ element, id }: FieldControlProps) {
+export function CellFieldControl({ element, id, decorate }: FieldControlProps) {
   const field = useFieldControl({ id });
   const binding = useContext(DefaultFieldContext);
   const defaultFieldId = binding?.id;
@@ -91,10 +92,11 @@ export function CellFieldControl({ element, id }: FieldControlProps) {
     registerControl(defaultFieldId, true);
     return () => registerControl(defaultFieldId, false);
   }, [hasField, defaultFieldId, registerControl]);
-  return field ? cloneElement(element, {
+  const control = field ? cloneElement(element, {
     ...field.props({ ...element.props, "aria-invalid": undefined }),
     "aria-describedby": element.props["aria-describedby"],
   }) : element;
+  return decorate ? decorate(control) : control;
 }
 
 function CellFieldScope({ field, errorHost, showLabel = true, children }: {

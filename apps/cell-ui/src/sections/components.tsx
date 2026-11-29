@@ -782,6 +782,7 @@ export const ComboboxComponentDemo = () => {
   return <ComponentPlayground id="component-combobox-playground" label="Combobox component"
     probeId="component-combobox" focusedId={focus.focusedId} onCommand={dispatch}
     renderSemanticNode={focus.renderSemanticNode}
+    renderNativeTextarea={combo.renderNativeTextarea}
     previewMinColumns={30} controlsColumns={25}
     preview={<Box id="component-combobox-preview" variant="ghost">
       <Text>Font</Text>

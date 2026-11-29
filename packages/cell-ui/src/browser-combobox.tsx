@@ -1,8 +1,10 @@
 import { combobox as sdkCombobox } from "@ui-sdk/core/combobox";
-import { usePrimitive } from "@ui-sdk/react/primitive";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive";
+import { cloneElement, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { CellOwnedNativeTextarea, type CellNativeTextareaRenderer } from "./browser-input.js";
 import type { WidgetCommand } from "./interaction.js";
-import { CellTextEditor, type CellTextSnapshot } from "./text.js";
+import { CellTextEditor, normalizeCellTextValue, type CellTextSnapshot } from "./text.js";
 import type { CellListItem } from "./browser-collections.js";
 import type { WidgetId } from "./types.js";
 
@@ -22,8 +24,20 @@ export type CellComboboxState = Readonly<{
   selectedItem: CellComboboxItem | null;
   query: string;
   scrollY: number;
+  renderNativeTextarea: CellNativeTextareaRenderer;
   dispatch: (command: WidgetCommand) => void;
 }>;
+
+function ComboboxRootPart({ sdk, element }: {
+  sdk: PrimitiveHandle<typeof sdkCombobox>;
+  element: Parameters<CellNativeTextareaRenderer>[1];
+}) {
+  return usePart(sdk, "root", {}, {
+    id: element.props.id,
+    ref: element.props.ref,
+    render: ({ ref }) => cloneElement(element, { ref }),
+  }, "textarea");
+}
 
 export const filterCellComboboxItems = (
   items: readonly CellComboboxItem[],
@@ -54,6 +68,9 @@ export const useCellComboboxState = (
   const selectedControlled = Object.prototype.hasOwnProperty.call(options, "selectedId");
   const queryControlled = Object.prototype.hasOwnProperty.call(options, "query");
   const openControlled = Object.prototype.hasOwnProperty.call(options, "open");
+  const liveEditor = useRef<CellTextEditor | null>(null);
+  const acceptsAgentChange = () => liveEditor.current !== null
+    && liveEditor.current.snapshot().composition === null && !options.disabled;
   const sdkItems = useMemo(() => items.map(({ id, label, disabled }) => ({ value: id, label, disabled })), [items]);
   const sdk = usePrimitive(sdkCombobox, {
     items: sdkItems,
@@ -61,12 +78,46 @@ export const useCellComboboxState = (
     ...(selectedControlled ? { value: options.selectedId ?? null } : { defaultValue: options.defaultSelectedId }),
     ...(openControlled ? { open: options.open === true } : { defaultOpen: options.defaultOpen }),
     ...(queryControlled ? { query: options.query ?? "" } : { defaultQuery: options.defaultQuery }),
-    onOpenChange: options.onOpenChange,
-    onQueryChange: options.onQueryChange,
-    onValueChange(value, details) {
+    onOpenChange(next, details): void {
+      if (details.source === "agent") {
+        if (!acceptsAgentChange()) {
+          details.cancel();
+          return;
+        }
+        setDrafting(false);
+        sdk.api.setQuery("");
+      }
+      options.onOpenChange?.(next);
+    },
+    onQueryChange(next, details): void {
+      if (details.source === "agent" && (!acceptsAgentChange()
+        || normalizeCellTextValue(next, false) !== next
+        || (next !== "" && !sdk.instance.get().open))) {
+        details.cancel();
+        return;
+      }
+      options.onQueryChange?.(next);
+    },
+    onValueChange(value, details): void {
       const item = items.find(({ id }) => id === value);
-      if (!item || item.disabled) details.cancel();
-      else options.onSelectionChange?.(item.id);
+      if (!item || item.disabled || (details.source === "agent" && !acceptsAgentChange())) {
+        details.cancel();
+        return;
+      }
+      if (details.source !== "agent") {
+        options.onSelectionChange?.(item.id);
+        return;
+      }
+      if (selectedControlled) {
+        flushSync(() => options.onSelectionChange?.(item.id));
+        if (sdk.api.getValue() !== item.id) {
+          details.cancel();
+          return;
+        }
+      } else {
+        options.onSelectionChange?.(item.id);
+      }
+      sdk.api.setOpen(false);
     },
   });
   const readOpen = () => sdk.instance.get().open;
@@ -93,6 +144,10 @@ export const useCellComboboxState = (
     if (!open && selectedItem?.label) instance.dispatch({ type: "select-all" });
     return instance;
   });
+  useLayoutEffect(() => {
+    liveEditor.current = editor;
+    return () => { liveEditor.current = null; };
+  }, [editor]);
   const [inputSnapshot, setInputSnapshot] = useState(() => editor.snapshot());
   const [focusedId, setFocusedId] = useState<WidgetId | null>(inputId);
   const [activeId, setActiveId] = useState<WidgetId | null>(open ? preferredId : null);
@@ -190,6 +245,10 @@ export const useCellComboboxState = (
     if (command.type === "scroll" && command.targetId === contentId) setScrollY(command.scrollY);
   };
 
-  return { id, inputId, contentId, items, filteredItems, inputSnapshot, open, focusedId, activeId,
+  const renderNativeTextarea: CellNativeTextareaRenderer = (node, element) => node.id === inputId
+    ? <CellOwnedNativeTextarea element={element} render={(native) => <ComboboxRootPart sdk={sdk} element={native} />} />
+    : element;
+
+  return { id, inputId, contentId, items, filteredItems, inputSnapshot, open, focusedId, activeId, renderNativeTextarea,
     selectedId, selectedItem, query, scrollY, dispatch };
 };

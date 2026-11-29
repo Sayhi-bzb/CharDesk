@@ -118,10 +118,17 @@ const baseTextareaStyle: CSSProperties = {
   whiteSpace: "pre",
 };
 
-export type CellNativeTextareaRenderer = (
-  node: SemanticNode,
-  textarea: ReactElement<ComponentPropsWithRef<"textarea">>,
-) => ReactElement | null;
+type NativeTextarea = ReactElement<ComponentPropsWithRef<"textarea">>;
+type NativeTextareaWrapperProps = Readonly<{
+  element: NativeTextarea;
+  render: (element: NativeTextarea) => ReactElement | null;
+}>;
+
+export function CellOwnedNativeTextarea({ element, render }: NativeTextareaWrapperProps) {
+  return render(element);
+}
+
+export type CellNativeTextareaRenderer = (node: SemanticNode, textarea: NativeTextarea) => ReactElement | null;
 
 type ManagedCellTextareaProps = Readonly<{
   node: WidgetNode;
@@ -347,6 +354,15 @@ const ManagedCellTextarea = ({
   const semantic = frame.semantics.nodes.get(node.id);
   const decorate = (native: ReactElement<ComponentPropsWithRef<"textarea">>) => {
     const rendered = semantic && renderNativeTextarea ? renderNativeTextarea(semantic, native) : native;
+    if (node.field && isValidElement<NativeTextareaWrapperProps>(rendered)
+      && rendered.type === CellOwnedNativeTextarea) {
+      return <CellDefaultField field={node.field}>
+        <CellFieldControl id={rendered.props.element.props.id ?? `cell-semantic-${node.id}`}
+          element={rendered.props.element}
+          decorate={(element) => isValidElement<ComponentPropsWithRef<"textarea">>(element)
+            && element.type === "textarea" ? cloneElement(rendered, { element }) : element} />
+      </CellDefaultField>;
+    }
     if (!node.field || !isValidElement<ComponentPropsWithRef<"textarea">>(rendered)
       || rendered.type !== "textarea") return rendered;
     return <CellDefaultField field={node.field}>
