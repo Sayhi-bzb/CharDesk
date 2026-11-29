@@ -151,13 +151,18 @@ it("commits pointer activation and restores the committed label on outside focus
 
 it("preserves editing until the app confirms an Agent request to close a controlled Combobox", async () => {
   const agent = createAgent({ allow: () => true });
+  const queries: string[] = [];
   let response: "reject" | "defer" | "accept" = "reject";
   let finishClose: (() => void) | undefined;
   function ControlledCombobox() {
     const [open, setOpen] = useState(false);
-    return <ComboProduct options={{ open, onOpenChange(next) {
+    const [query, setQuery] = useState("");
+    return <ComboProduct options={{ open, query, onOpenChange(next) {
       if (next || response === "accept") setOpen(next);
       else if (response === "defer") finishClose = () => setOpen(false);
+    }, onQueryChange(next) {
+      queries.push(next);
+      setQuery(next);
     } }} />;
   }
 
@@ -184,20 +189,26 @@ it("preserves editing until the app confirms an Agent request to close a control
   expect(await setOpen(true)).toMatchObject({ ok: true });
   edit();
   expectEditing();
+  queries.length = 0;
   expect(await setOpen(false)).toMatchObject({ ok: false });
   expectEditing();
+  expect(queries).toEqual([]);
 
   response = "defer";
   expect(await setOpen(false)).toMatchObject({ ok: false });
   expectEditing();
+  expect(queries).toEqual([]);
   act(() => finishClose!());
   expect(input).toHaveAttribute("aria-expanded", "false");
   expect(input).toHaveValue("Maple Mono");
+  expect(queries).toEqual(["Maple Mono"]);
 
   response = "accept";
   expect(await setOpen(true)).toMatchObject({ ok: true });
   edit();
+  queries.length = 0;
   expect(await setOpen(false)).toMatchObject({ ok: true });
   expect(input).toHaveAttribute("aria-expanded", "false");
   expect(input).toHaveValue("Maple Mono");
+  expect(queries).toEqual([""]);
 });

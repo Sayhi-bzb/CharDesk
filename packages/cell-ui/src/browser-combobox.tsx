@@ -69,6 +69,7 @@ export const useCellComboboxState = (
   const queryControlled = Object.prototype.hasOwnProperty.call(options, "query");
   const openControlled = Object.prototype.hasOwnProperty.call(options, "open");
   const liveEditor = useRef<CellTextEditor | null>(null);
+  const confirmingAgentClose = useRef(false);
   const acceptsAgentChange = () => liveEditor.current !== null
     && liveEditor.current.snapshot().composition === null && !options.disabled;
   const sdkItems = useMemo(() => items.map(({ id, label, disabled }) => ({ value: id, label, disabled })), [items]);
@@ -88,7 +89,12 @@ export const useCellComboboxState = (
         return;
       }
       if (openControlled) {
-        flushSync(() => options.onOpenChange?.(next));
+        confirmingAgentClose.current = !next;
+        try {
+          flushSync(() => options.onOpenChange?.(next));
+        } finally {
+          confirmingAgentClose.current = false;
+        }
         if (sdk.instance.get().open !== next) {
           details.cancel();
           return;
@@ -99,6 +105,11 @@ export const useCellComboboxState = (
       if (!openControlled) options.onOpenChange?.(next);
     },
     onQueryChange(next, details): void {
+      if (confirmingAgentClose.current && details.source === "programmatic" && details.reason === "imperative"
+        && next === (items.find(({ id }) => id === sdk.api.getValue())?.label ?? "")) {
+        details.cancel();
+        return;
+      }
       if (details.source === "agent" && (!acceptsAgentChange()
         || normalizeCellTextValue(next, false) !== next
         || (next !== "" && !sdk.instance.get().open))) {
