@@ -19,6 +19,7 @@ import type {
 import type { CellTextCommand } from "./text.js";
 import type { KeyInput } from "@chardesk/keyboard";
 import { acceptsWidgetKeyInput } from "./keyboard.js";
+import { outsideOverlayEffect } from "./overlay-interaction.js";
 import {
   isActionableKind,
   isCollectionItemKind,
@@ -562,18 +563,15 @@ export const commandForInput = (
     const comboboxAnchor = dismissable?.kind === "combobox-content"
       ? ancestorOfKind(frame.tree, hit, "combobox-input") : undefined;
     const onComboboxAnchor = !!comboboxAnchor && comboboxAnchor.parentId === dismissable?.parentId;
-    if (
-      dismissableScopeId
-      && (!hit || !isDescendantOf(frame.tree, hit, dismissableScopeId)
-        || (dismissable?.kind === "overlay"
-          && (!isActionableKind(frame.tree.nodes.get(hit)?.kind ?? "root")
-            || hit === dismissableScopeId)))
-      && !onComboboxAnchor
-    ) {
-      if (dismissable?.closeOnOutsideClick !== false) {
-        return { type: "dismiss", targetId: dismissableScopeId };
+    if (dismissable) {
+      const inside = onComboboxAnchor || (!!hit && isDescendantOf(frame.tree, hit, dismissable.id)
+        && (dismissable.kind !== "overlay"
+          || (hit !== dismissable.id && isActionableKind(frame.tree.nodes.get(hit)?.kind ?? "root"))));
+      const effect = outsideOverlayEffect(inside, dismissable);
+      if (effect === "dismiss" || effect === "dismiss-and-block") {
+        return { type: "dismiss", targetId: dismissable.id };
       }
-      if (dismissable?.modal) return null;
+      if (effect === "block") return null;
     }
     if (focusScopeId && (!hit || !isDescendantOf(frame.tree, hit, focusScopeId))) return null;
     const comboboxInput = ancestorOfKind(frame.tree, hit, "combobox-input");
