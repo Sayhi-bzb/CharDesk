@@ -163,7 +163,8 @@ describe("Cell Slider transactions", () => {
     expect(commits).toHaveBeenCalledExactlyOnceWith([0, 10], expect.objectContaining({ thumb: 0 }));
 
     await pilot.pointerDown(cell(19));
-    await pilot.pointerMove(cell(14));
+    await pilot.pointerMove(cell(16));
+    expect(current()).toEqual([0, 9]);
     await pilot.pressKey("Escape");
     await pilot.pointerUp(cell(11));
     expect(current()).toEqual([0, 9]);
