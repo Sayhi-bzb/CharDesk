@@ -1,4 +1,5 @@
 import { cellRectContainsPoint } from "@chardesk/cell-core";
+import { clamp } from "@ui-sdk/core/number";
 import type { FocusManager, WidgetCommand } from "./interaction.js";
 import { commandForInput, getScrollRange, topFocusScopeId, isInFocusScope } from "./interaction.js";
 import type { GestureCandidate, GestureSignal } from "./gestures.js";
@@ -295,7 +296,7 @@ export const commandForGestureSignal = (
     const delta = node.orientation === "vertical" ? signal.totalDelta?.x : signal.totalDelta?.y;
     if (!signal.resize || delta === undefined) return null;
     const signedDelta = node.resize.direction === "reverse" ? -Math.round(delta) : Math.round(delta);
-    const value = Math.max(node.resize.min, Math.min(node.resize.max, signal.resize.value + signedDelta));
+    const value = clamp(signal.resize.value + signedDelta, node.resize.min, node.resize.max);
     return value === node.resize.value ? null : { type: "set-value", targetId: node.id, value };
   }
   if (
@@ -367,8 +368,8 @@ export const commandForGestureSignal = (
   const node = frame.tree.nodes.get(signal.targetId);
   if (!node || node.kind !== "scroll-area") return null;
   const range = getScrollRange(frame, signal.targetId);
-  const scrollX = Math.max(range.x.min, Math.min(range.x.max, node.scrollOffset.x - signal.delta.x));
-  const scrollY = Math.max(range.y.min, Math.min(range.y.max, node.scrollOffset.y - signal.delta.y));
+  const scrollX = clamp(node.scrollOffset.x - signal.delta.x, range.x.min, range.x.max);
+  const scrollY = clamp(node.scrollOffset.y - signal.delta.y, range.y.min, range.y.max);
   return scrollX === node.scrollOffset.x && scrollY === node.scrollOffset.y
     ? null
     : { type: "scroll", targetId: signal.targetId, scrollX, scrollY };
