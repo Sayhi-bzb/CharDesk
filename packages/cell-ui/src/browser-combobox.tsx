@@ -2,6 +2,7 @@ import { combobox as sdkCombobox } from "@ui-sdk/core/combobox";
 import { usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive";
 import { cloneElement, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { outsideComboboxDismissCommands } from "./browser-focus.js";
 import { CellOwnedNativeTextarea, type CellNativeTextareaRenderer } from "./browser-input.js";
 import type { WidgetCommand } from "./interaction.js";
 import { CellTextEditor, normalizeCellTextValue, type CellTextSnapshot } from "./text.js";
@@ -70,7 +71,7 @@ export const useCellComboboxState = (
   const openControlled = Object.prototype.hasOwnProperty.call(options, "open");
   const liveEditor = useRef<CellTextEditor | null>(null);
   const confirmingControlledClose = useRef(false);
-  const requestingDismiss = useRef(false);
+  const requestingOutsideDismiss = useRef(false);
   const acceptsAgentChange = () => liveEditor.current !== null
     && liveEditor.current.snapshot().composition === null && !options.disabled;
   const sdkItems = useMemo(() => items.map(({ id, label, disabled }) => ({ value: id, label, disabled })), [items]);
@@ -82,7 +83,7 @@ export const useCellComboboxState = (
     ...(queryControlled ? { query: options.query ?? "" } : { defaultQuery: options.defaultQuery }),
     onOpenChange(next, details): void {
       const agent = details.source === "agent";
-      if (!agent && !requestingDismiss.current) {
+      if (!agent && !requestingOutsideDismiss.current) {
         options.onOpenChange?.(next);
         return;
       }
@@ -261,11 +262,11 @@ export const useCellComboboxState = (
       return;
     }
     if (command.type === "dismiss" && command.targetId === contentId) {
-      requestingDismiss.current = openControlled && open;
+      requestingOutsideDismiss.current = openControlled && open && outsideComboboxDismissCommands.has(command);
       try {
         updateOpen(false);
       } finally {
-        requestingDismiss.current = false;
+        requestingOutsideDismiss.current = false;
       }
       setFocusedId(inputId);
       return;

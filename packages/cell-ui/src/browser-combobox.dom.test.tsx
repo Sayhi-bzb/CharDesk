@@ -225,13 +225,15 @@ it.each([
   ["blank first", "reject"],
   ["projection first", "reject"],
   ["projection without press", "reject"],
+  ["settled blur without press", "accept"],
+  ["settled blur without press", "reject"],
   ["untrusted press", "reject"],
   ["secondary button", "reject"],
   ["prevented press", "reject"],
   ["focusable press target", "reject"],
   ["external focus", "accept"],
   ["external focus", "reject"],
-] as const)("keeps controlled focus exit atomic (%s, %s)", async (ordering, response) => {
+] as const)("limits atomic dismissal to a trusted page blank (%s, %s)", async (ordering, response) => {
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const listeners = vi.spyOn(document, "addEventListener");
   const onCommand = vi.fn<(command: WidgetCommand) => void>();
@@ -265,9 +267,11 @@ it.each([
   onQuery.mockClear();
   const refocus = vi.spyOn(input, "focus");
 
+  const settledBlur = ordering === "settled blur without press";
+  const projectAfterExit = settledBlur || ordering === "blank first";
   if (ordering === "external focus") outside.focus();
   else {
-    if (ordering !== "projection without press") {
+    if (!settledBlur && ordering !== "projection without press") {
       const capture = listeners.mock.calls.find(([name, , options]) => name === "mousedown" && options === true)?.[1];
       const target = ordering === "focusable press target" ? outside : document.documentElement;
       (capture as EventListener | undefined)?.({
@@ -278,21 +282,27 @@ it.each([
       } as unknown as MouseEvent);
     }
     input.blur();
-    if (ordering !== "blank first") view.rerender(<Host revision={1} />);
+    if (!projectAfterExit) view.rerender(<Host revision={1} />);
   }
   await act(async () => {});
-  if (ordering === "blank first") view.rerender(<Host revision={1} />);
+  if (projectAfterExit) view.rerender(<Host revision={1} />);
 
-  const confirmsExit = ordering === "external focus" || ordering === "blank first" || ordering === "projection first";
+  const trustedBlank = ordering === "blank first" || ordering === "projection first";
+  const ordinaryExit = ordering === "external focus" || settledBlur;
+  const confirmsExit = ordinaryExit || trustedBlank;
   const closes = confirmsExit && response === "accept";
-  expect(onCommand.mock.calls.flatMap(([command]) =>
-    command.type === "dismiss" ? [command.targetId] : [])).toEqual(confirmsExit ? ["font-content"] : []);
+  const dismissals = onCommand.mock.calls.flatMap(([command]) => command.type === "dismiss" ? [command] : []);
+  expect(dismissals).toStrictEqual(confirmsExit ? [{ type: "dismiss", targetId: "font-content" }] : []);
+  if (confirmsExit) expect(Reflect.ownKeys(dismissals[0]!)).toEqual(["type", "targetId"]);
   expect(onOpen.mock.calls).toEqual(confirmsExit ? [[false]] : []);
   expect(onSelection).not.toHaveBeenCalled();
-  expect(onQuery.mock.calls).toEqual(closes ? [[""]] : []);
+  if (ordinaryExit) expect(onQuery.mock.calls).toEqual(closes ? [[""], ["Maple Mono"]] : [[""]]);
+  else expect(onQuery.mock.calls).toEqual(closes ? [[""]] : []);
   expect(input).toHaveAttribute("aria-expanded", String(!closes));
-  expect(input).toHaveValue(closes ? "Maple Mono" : "plex");
-  if (!closes) expect([input.selectionStart, input.selectionEnd, input.selectionDirection]).toEqual([1, 3, "backward"]);
+  expect(input).toHaveValue(closes || ordinaryExit ? "Maple Mono" : "plex");
+  if (!closes && !ordinaryExit) {
+    expect([input.selectionStart, input.selectionEnd, input.selectionDirection]).toEqual([1, 3, "backward"]);
+  }
   if (confirmsExit) {
     expect(refocus).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(ordering === "external focus" ? outside : document.body);

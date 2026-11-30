@@ -73,7 +73,7 @@ import {
 } from "./interaction.js";
 import { EventManager, type CellEventHandlerMap } from "./events.js";
 import { getEventPath, hitTest, hitTestCell, intersectSceneRects } from "./scene.js";
-import { useSurfaceFocus } from "./browser-focus.js";
+import { outsideComboboxDismissCommands, useSurfaceFocus } from "./browser-focus.js";
 import { useCellFontMetrics } from "./browser-font-metrics.js";
 import { createCellUiFontProfile } from "./browser-font-profile.js";
 import { useCellFontAudit } from "./browser-font-audit.js";
@@ -1987,12 +1987,19 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       if (pressRef.current.cancel()) setPressActiveId(null);
       cancelActivationFeedback();
     };
-    const confirmExit = () => {
+    const confirmExit = (outsideComboboxContentId?: WidgetId) => {
       tooltip.dismiss();
       setActiveFocusId(null);
       cancelTransientFeedback();
       const current = frameRef.current;
-      if (current) dispatch(dismissCommandForFocusExit(current));
+      if (current) {
+        const command = dismissCommandForFocusExit(current);
+        if (outsideComboboxContentId === undefined) dispatch(command);
+        else if (command?.targetId === outsideComboboxContentId) {
+          outsideComboboxDismissCommands.add(command);
+          dispatch(command);
+        }
+      }
       if (cellRange && rangeEditable) dispatchCellRange({ type: "clear" });
     };
     if (relatedTarget) {
@@ -2015,7 +2022,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         const current = frameRef.current;
         if (!current || dismissCommandForFocusExit(current)?.targetId !== outsideCombobox.contentId) return;
       }
-      confirmExit();
+      confirmExit(outsideCombobox?.contentId);
     });
   };
 
