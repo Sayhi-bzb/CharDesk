@@ -22,6 +22,7 @@ import {
   SliderComponentDemo,
   TabsComponentDemo,
 } from "./sections/components";
+import { MarkdownIntroductionDemo } from "./introduction-demos";
 import { MenuComponentDemo } from "./sections/host-components";
 import { TextEditingDemo } from "./sections/text-editing";
 
@@ -66,6 +67,20 @@ describe("Component Playground gallery demos", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("counts Enter and Semantic DOM clicks on the real Markdown link, leaving Space available", async () => {
+    render(<MarkdownIntroductionDemo />);
+    const surface = screen.getByLabelText("Markdown example");
+    const link = await screen.findByRole("link", { name: "Philosophy" });
+    act(() => link.focus());
+    expect(link).toHaveFocus();
+    expect(fireEvent.keyDown(link, { key: " ", code: "Space" })).toBe(true);
+    expect(readCellSurfaceProbe(surface)?.text).not.toContain("Opened");
+    expect(fireEvent.keyDown(link, { key: "Enter", code: "Enter" })).toBe(false);
+    await waitFor(() => expect(readCellSurfaceProbe(surface)?.text).toContain("Opened 1: #/guides/philosophy"));
+    fireEvent.click(link);
+    await waitFor(() => expect(readCellSurfaceProbe(surface)?.text).toContain("Opened 2: #/guides/philosophy"));
+  });
 
   it("preserves the focused File name when the Gallery Agent writes Document", async () => {
     const agent = createAgent({ allow: (step) => step.args[0] !== "denied" });

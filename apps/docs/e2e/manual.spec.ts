@@ -142,7 +142,11 @@ test('navigation preserves the Cell interface without reloading or exposing the 
   await clickCellTarget(page.getByRole('navigation', { name: 'Manual', exact: true }).getByRole('link', { name: 'Selection', exact: true }));
   await expect(page.getByRole('heading', { name: 'Selection', level: 1 })).toBeVisible();
   expect(await header!.evaluate(node => node.isConnected)).toBe(true);
-  await clickCellTarget(page.locator('[data-cell-probe="manual-article"]').getByRole('link', { name: 'search', exact: true }));
+  const searchLink = page.locator('[data-cell-probe="manual-article"]').getByRole('link', { name: 'search', exact: true });
+  await searchLink.focus();
+  await page.keyboard.press('Space');
+  await expect(page).toHaveURL(/\/editing\/selection\/$/);
+  await clickCellTarget(searchLink);
   await expect(page.getByRole('heading', { name: 'Finding content', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Selection', level: 1 })).toBeVisible();

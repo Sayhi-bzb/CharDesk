@@ -13,6 +13,8 @@ import {
   Grid,
   GridCell,
   GridRow,
+  Link,
+  Markdown,
   Progress,
   Spinner,
   Root,
@@ -1461,6 +1463,42 @@ describe("CellSurface", () => {
     await waitFor(() => expect(checkbox).toHaveAttribute("aria-checked", "true"));
     fireEvent.click(checkbox);
     await waitFor(() => expect(checkbox).toHaveAttribute("aria-checked", "false"));
+  });
+
+  it("leaves Space to the host and activates Site Link and Markdown anchors once", async () => {
+    const onCommand = vi.fn<(command: WidgetCommand) => void>();
+    render(<CellSurface viewport={{ width: 32, height: 4 }} onCommand={onCommand}>
+      <Root>
+        <Link id="site" href="https://github.com/Sayhi-bzb/CharDesk" target="_blank">CharDesk on GitHub</Link>
+        <Markdown source="See [search](/editing/search/) to find distant content." />
+      </Root>
+    </CellSurface>);
+    const links = [
+      [await screen.findByRole("link", { name: "CharDesk on GitHub" }), "https://github.com/Sayhi-bzb/CharDesk", "_blank"],
+      [await screen.findByRole("link", { name: "search" }), "/editing/search/", undefined],
+    ] as const;
+    for (const [link, href, target] of links) {
+      expect(link).toHaveAttribute("href", href);
+      if (target) {
+        expect(link).toHaveAttribute("target", target);
+        expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      }
+      act(() => link.focus());
+      expect(link).toHaveFocus();
+      onCommand.mockClear();
+      expect(fireEvent.keyDown(link, { key: " ", code: "Space" })).toBe(true);
+      fireEvent.keyUp(link, { key: " ", code: "Space" });
+      expect(onCommand).not.toHaveBeenCalled();
+      const expected = {
+        type: "open-link", targetId: link.dataset.cellSemanticId, href, ...(target ? { target } : {}),
+      };
+      expect(fireEvent.keyDown(link, { key: "Enter", code: "Enter" })).toBe(false);
+      fireEvent.keyUp(link, { key: "Enter", code: "Enter" });
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(expected);
+      onCommand.mockClear();
+      expect(fireEvent.click(link)).toBe(false);
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(expected);
+    }
   });
 
   it("keeps Slider value, ARIA projection, and keyboard commands in one frame", async () => {
