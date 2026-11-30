@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readCellSurfaceProbe } from "@chardesk/cell-ui/browser";
+import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BoxComponentDemo,
@@ -22,6 +23,7 @@ import {
   TabsComponentDemo,
 } from "./sections/components";
 import { MenuComponentDemo } from "./sections/host-components";
+import { TextEditingDemo } from "./sections/text-editing";
 
 const context = {
   setTransform: vi.fn(),
@@ -64,6 +66,43 @@ describe("Component Playground gallery demos", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("preserves the focused File name when the Gallery Agent writes Document", async () => {
+    const agent = createAgent({ allow: (step) => step.args[0] !== "denied" });
+    render(<TextEditingDemo />);
+    const name = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "File name" });
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Document" });
+    act(() => {
+      name.focus();
+      name.setSelectionRange(1, 3, "backward");
+    });
+    expect(name).toHaveFocus();
+    const entry = agent.snapshot().find(({ label, offPage }) => label === "Document" && !offPage);
+    expect(entry?.actions).toContain("setValue");
+    const ref = entry!.ref;
+    const write = async (value: string) => {
+      let result: Awaited<ReturnType<typeof agent.act>> | undefined;
+      await act(async () => { result = await agent.act({ steps: [{ ref, action: "setValue", args: [value] }] }); });
+      return result;
+    };
+    const original = editor.value;
+    expect(await write("denied")).toMatchObject({ ok: false });
+    expect(editor.value).toBe(original);
+    expect(name).toHaveFocus();
+    expect(await write("Agent line\n世界")).toMatchObject({ ok: true });
+    expect(editor.value).toBe("Agent line\n世界");
+    expect(name).toHaveFocus();
+    expect([name.selectionStart, name.selectionEnd, name.selectionDirection]).toEqual([1, 3, "backward"]);
+
+    act(() => editor.focus({ preventScroll: true }));
+    expect(editor).toHaveFocus();
+    fireEvent.compositionStart(editor);
+    expect(await write("while composing")).toMatchObject({ ok: false });
+    expect(editor.value).toBe("Agent line\n世界");
+    fireEvent.compositionEnd(editor, { data: "語" });
+    expect(editor.value).toBe("Agent line\n世界語");
+    expect(editor).toHaveFocus();
+  });
 
   it.each([
     { Demo: AlertComponentDemo, label: "Alert component", rows: 27, content: ["New version available", "Changes saved", "Unsaved changes", "Save failed", "variant", "border"], absent: ["first tone", "dismiss", "autoClose"] },

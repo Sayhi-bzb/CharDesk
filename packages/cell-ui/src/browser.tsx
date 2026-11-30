@@ -82,7 +82,7 @@ import {
   type GestureSignal,
 } from "./gestures.js";
 import type { CellDragEvent } from "./drag.js";
-import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
+import { CellInteractionController, sameWidgetIdSet, type CellCommandOptions } from "./interaction-controller.js";
 import { CellDefaultField, CellFieldControl, CellFieldErrorOutlet, CellFieldOutlets } from "./browser-field.js";
 import { CellTextInputLayer, type CellNativeTextareaRenderer } from "./browser-input.js";
 import { ariaDescribedBy } from "./browser-aria.js";
@@ -1708,7 +1708,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
 
   useLayoutEffect(syncDomFocus, [syncDomFocus]);
 
-  const dispatch = useCallback((command: WidgetCommand | null) => {
+  const dispatch = useCallback((command: WidgetCommand | null, options?: CellCommandOptions) => {
     const current = frameRef.current;
     emitDebugTrace({
       type: "command",
@@ -1719,7 +1719,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     if (command?.type === "scroll" || command?.type === "text-preview-scroll") {
       revealRecentScroll(command.targetId);
     }
-    if (current) controller.commit(command, current, resolvedFeedback.activationBlinkCount);
+    if (current) controller.commit(command, current, resolvedFeedback.activationBlinkCount, options);
   }, [controller, resolvedFeedback.activationBlinkCount, revealRecentScroll]);
 
   useEffect(() => {

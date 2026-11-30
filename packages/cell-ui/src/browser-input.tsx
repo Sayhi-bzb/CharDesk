@@ -21,6 +21,7 @@ import {
 import { flushSync } from "react-dom";
 import type { CharDeskCellMetrics } from "@chardesk/rendering";
 import type { WidgetCommand } from "./interaction.js";
+import type { CellCommandOptions } from "./interaction-controller.js";
 import { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
 import { isCellKeyPress, textCommandForKeyInput } from "./keyboard.js";
 import {
@@ -137,7 +138,7 @@ type ManagedCellTextareaProps = Readonly<{
   guardCells?: number;
   geometry?: CellSurfaceGeometryTransform | null;
   renderNativeTextarea?: CellNativeTextareaRenderer;
-  dispatch: (command: WidgetCommand) => void;
+  dispatch: (command: WidgetCommand, options?: CellCommandOptions) => void;
   focusTarget: (id: WidgetId) => void;
 }>;
 
@@ -200,16 +201,19 @@ const ManagedCellTextarea = ({
       selectionAnchor > selectionHead ? "backward" : "forward");
   }, [value, selectionAnchor, selectionHead]);
 
-  const send = (command: CellTextCommand) => {
+  const send = (command: CellTextCommand, options?: CellCommandOptions) => {
     if (node.disabled || (node.readOnly && changesDocument(command))) return;
-    dispatch({ type: "text", targetId: node.id, command });
+    dispatch({ type: "text", targetId: node.id, command }, options);
   };
 
   const write = (next: string) => {
     if (node.disabled || node.readOnly || composing.current || snapshot.composition !== null) return false;
     if (typeof next !== "string" || normalizeCellTextValue(next, multiline) !== next) return false;
     if (next === value) return true;
-    flushSync(() => send({ type: "replace-range", from: 0, to: value.length, text: next }));
+    flushSync(() => send(
+      { type: "replace-range", from: 0, to: value.length, text: next },
+      { preserveFocus: true },
+    ));
     return committedValue.current === next && ref.current?.value === next;
   };
 
@@ -389,7 +393,7 @@ export const CellTextInputLayer = ({
   guardCells?: number;
   geometry?: CellSurfaceGeometryTransform | null;
   renderNativeTextarea?: CellNativeTextareaRenderer;
-  dispatch: (command: WidgetCommand) => void;
+  dispatch: (command: WidgetCommand, options?: CellCommandOptions) => void;
   focusTarget: (id: WidgetId) => void;
 }>) => (
   <>

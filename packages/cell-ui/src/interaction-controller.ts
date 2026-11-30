@@ -20,6 +20,8 @@ const confirmationScopeId = (frame: FrameSnapshot, targetId: WidgetId): WidgetId
   return null;
 };
 
+export type CellCommandOptions = Readonly<{ preserveFocus?: boolean }>;
+
 export type InteractionClock = Readonly<{
   schedule: (callback: () => void, delay: number) => () => void;
 }>;
@@ -223,7 +225,12 @@ export class CellInteractionController {
     return hadSlider;
   }
 
-  commit(command: WidgetCommand | null, frame: FrameSnapshot, count: ActivationBlinkCount): void {
+  commit(
+    command: WidgetCommand | null,
+    frame: FrameSnapshot,
+    count: ActivationBlinkCount,
+    options?: CellCommandOptions,
+  ): void {
     this.#frame = frame;
     if (!command) return;
     if (command.type === "set-value" && command.slider) {
@@ -262,7 +269,7 @@ export class CellInteractionController {
       reference,
       waitForRelease: this.press.activeId === command.targetId,
     });
-    this.focus.apply(command);
+    if (!options?.preserveFocus) this.focus.apply(command);
     if (!this.feedback.defersActivation) this.emit(command);
     this.notify();
     if (!this.feedback.running) this.flush();
