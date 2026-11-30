@@ -69,7 +69,8 @@ export const useCellComboboxState = (
   const queryControlled = Object.prototype.hasOwnProperty.call(options, "query");
   const openControlled = Object.prototype.hasOwnProperty.call(options, "open");
   const liveEditor = useRef<CellTextEditor | null>(null);
-  const confirmingAgentClose = useRef(false);
+  const confirmingControlledClose = useRef(false);
+  const requestingDismiss = useRef(false);
   const acceptsAgentChange = () => liveEditor.current !== null
     && liveEditor.current.snapshot().composition === null && !options.disabled;
   const sdkItems = useMemo(() => items.map(({ id, label, disabled }) => ({ value: id, label, disabled })), [items]);
@@ -80,32 +81,34 @@ export const useCellComboboxState = (
     ...(openControlled ? { open: options.open === true } : { defaultOpen: options.defaultOpen }),
     ...(queryControlled ? { query: options.query ?? "" } : { defaultQuery: options.defaultQuery }),
     onOpenChange(next, details): void {
-      if (details.source !== "agent") {
+      const agent = details.source === "agent";
+      if (!agent && !requestingDismiss.current) {
         options.onOpenChange?.(next);
         return;
       }
-      if (!acceptsAgentChange()) {
+      if (agent && !acceptsAgentChange()) {
         details.cancel();
         return;
       }
       if (openControlled) {
-        confirmingAgentClose.current = !next;
+        confirmingControlledClose.current = !next;
         try {
           flushSync(() => options.onOpenChange?.(next));
         } finally {
-          confirmingAgentClose.current = false;
+          confirmingControlledClose.current = false;
         }
         if (sdk.instance.get().open !== next) {
           details.cancel();
           return;
         }
       }
+      if (!agent) return;
       setDrafting(false);
       sdk.api.setQuery("");
       if (!openControlled) options.onOpenChange?.(next);
     },
     onQueryChange(next, details): void {
-      if (confirmingAgentClose.current && details.source === "programmatic" && details.reason === "imperative"
+      if (confirmingControlledClose.current && details.source === "programmatic" && details.reason === "imperative"
         && next === (items.find(({ id }) => id === sdk.api.getValue())?.label ?? "")) {
         details.cancel();
         return;
@@ -258,7 +261,12 @@ export const useCellComboboxState = (
       return;
     }
     if (command.type === "dismiss" && command.targetId === contentId) {
-      updateOpen(false);
+      requestingDismiss.current = openControlled && open;
+      try {
+        updateOpen(false);
+      } finally {
+        requestingDismiss.current = false;
+      }
       setFocusedId(inputId);
       return;
     }

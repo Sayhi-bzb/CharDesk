@@ -10,6 +10,7 @@ import {
   ComboboxItem,
   Root,
   Text,
+  type WidgetCommand,
 } from "./index.js";
 import { CellSurface, readCellSurfaceProbe, useCellComboboxState } from "./browser.js";
 
@@ -31,7 +32,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const ComboProduct = ({ options }: { options?: Parameters<typeof useCellComboboxState>[2] }) => {
+const ComboProduct = ({ options, onCommand, revision }: {
+  options?: Parameters<typeof useCellComboboxState>[2];
+  onCommand?: (command: WidgetCommand) => void;
+  revision?: number;
+}) => {
   const combo = useCellComboboxState("font", [
     { id: "maple", label: "Maple Mono" },
     { id: "jetbrains", label: "JetBrains Mono" },
@@ -39,7 +44,8 @@ const ComboProduct = ({ options }: { options?: Parameters<typeof useCellCombobox
     { id: "fusion", label: "融合像素字体" },
   ], { defaultSelectedId: "maple", ...options });
   return <CellSurface label="Combobox surface" probeId="combobox" viewport={{ width: 24, height: 8 }}
-    overlayViewport={{ width: 24, height: 12 }} focusedId={combo.focusedId} onCommand={combo.dispatch}
+    overlayViewport={{ width: 24, height: 12 }} focusedId={combo.focusedId}
+    onCommand={(command) => { onCommand?.(command); combo.dispatch(command); }}
     renderNativeTextarea={options ? combo.renderNativeTextarea : undefined}
     feedback={{ activationBlinkCount: 0 }} metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 15, fontFamily: "monospace" }}>
     <Root><Combobox id={combo.id} style={{ width: 22 }}>
@@ -53,7 +59,7 @@ const ComboProduct = ({ options }: { options?: Parameters<typeof useCellCombobox
           <Text>{item.label}</Text>
         </ComboboxItem>) : <Text>No matches</Text>}
       </ComboboxContent> : null}
-    </Combobox></Root>
+    </Combobox>{revision !== undefined ? <Text>{String(revision)}</Text> : null}</Root>
   </CellSurface>;
 };
 
@@ -211,4 +217,84 @@ it("preserves editing until the app confirms an Agent request to close a control
   expect(input).toHaveAttribute("aria-expanded", "false");
   expect(input).toHaveValue("Maple Mono");
   expect(queries).toEqual([""]);
+});
+
+it.each([
+  ["blank first", "accept"],
+  ["projection first", "accept"],
+  ["blank first", "reject"],
+  ["projection first", "reject"],
+  ["projection without press", "reject"],
+  ["untrusted press", "reject"],
+  ["secondary button", "reject"],
+  ["prevented press", "reject"],
+  ["focusable press target", "reject"],
+  ["external focus", "accept"],
+  ["external focus", "reject"],
+] as const)("keeps controlled focus exit atomic (%s, %s)", async (ordering, response) => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const listeners = vi.spyOn(document, "addEventListener");
+  const onCommand = vi.fn<(command: WidgetCommand) => void>();
+  const onOpen = vi.fn<(open: boolean) => void>();
+  const onQuery = vi.fn<(query: string) => void>();
+  const onSelection = vi.fn<(id: string) => void>();
+  function Host({ revision }: { revision: number }) {
+    const [open, setOpen] = useState(true);
+    const [query, setQuery] = useState("");
+    return <><ComboProduct revision={revision} onCommand={onCommand} options={{
+      open, query, selectedId: "maple",
+      onOpenChange(next) {
+        onOpen(next);
+        if (response === "accept") setOpen(next);
+      },
+      onQueryChange(next) { onQuery(next); setQuery(next); },
+      onSelectionChange: onSelection,
+    }} /><button>Outside</button></>;
+  }
+  const view = render(<Host revision={0} />);
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Font" });
+  const outside = screen.getByRole("button", { name: "Outside" });
+  await act(async () => {
+    input.focus();
+    fireEvent.input(input, { target: { value: "plex" }, data: "x", inputType: "insertText" });
+  });
+  input.setSelectionRange(1, 3, "backward");
+  expect(input).toHaveValue("plex");
+  expect(input).toHaveFocus();
+  onCommand.mockClear();
+  onQuery.mockClear();
+  const refocus = vi.spyOn(input, "focus");
+
+  if (ordering === "external focus") outside.focus();
+  else {
+    if (ordering !== "projection without press") {
+      const capture = listeners.mock.calls.find(([name, , options]) => name === "mousedown" && options === true)?.[1];
+      const target = ordering === "focusable press target" ? outside : document.documentElement;
+      (capture as EventListener | undefined)?.({
+        isTrusted: ordering !== "untrusted press",
+        button: ordering === "secondary button" ? 2 : 0,
+        defaultPrevented: ordering === "prevented press",
+        composedPath: () => [target, document.documentElement, document, window],
+      } as unknown as MouseEvent);
+    }
+    input.blur();
+    if (ordering !== "blank first") view.rerender(<Host revision={1} />);
+  }
+  await act(async () => {});
+  if (ordering === "blank first") view.rerender(<Host revision={1} />);
+
+  const confirmsExit = ordering === "external focus" || ordering === "blank first" || ordering === "projection first";
+  const closes = confirmsExit && response === "accept";
+  expect(onCommand.mock.calls.flatMap(([command]) =>
+    command.type === "dismiss" ? [command.targetId] : [])).toEqual(confirmsExit ? ["font-content"] : []);
+  expect(onOpen.mock.calls).toEqual(confirmsExit ? [[false]] : []);
+  expect(onSelection).not.toHaveBeenCalled();
+  expect(onQuery.mock.calls).toEqual(closes ? [[""]] : []);
+  expect(input).toHaveAttribute("aria-expanded", String(!closes));
+  expect(input).toHaveValue(closes ? "Maple Mono" : "plex");
+  if (!closes) expect([input.selectionStart, input.selectionEnd, input.selectionDirection]).toEqual([1, 3, "backward"]);
+  if (confirmsExit) {
+    expect(refocus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(ordering === "external focus" ? outside : document.body);
+  } else expect(input).toHaveFocus();
 });
