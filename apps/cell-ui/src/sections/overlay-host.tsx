@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { alertDialog } from "@ui-sdk/core/alert-dialog";
+import { usePrimitive } from "@ui-sdk/react/primitive";
 import { Box, Button, List, ListItem, Menu, MenuItem, Root, Text,
   type WidgetCommand } from "@chardesk/cell-ui";
 import { CellAlertDialog, CellContextMenu, CellOverlayHost, CellPopover,
@@ -11,7 +13,8 @@ export function OverlayHostDemo() {
   const [open, setOpen] = useState(false);
   const [contextAnchor, setContextAnchor] = useState<DOMRect | null>(null);
   const [submenuAnchor, setSubmenuAnchor] = useState<Element | null>(null);
-  const [alertOpen, setAlertOpen] = useState(false);
+  const alert = usePrimitive(alertDialog, {});
+  const { open: alertOpen } = useSyncExternalStore(alert.instance.subscribe, alert.instance.get, alert.instance.get);
   const [layers, setLayers] = useState<readonly { id: string; label: string }[]>([
     { id: "layer-title", label: "Title" },
     { id: "layer-chart", label: "Chart" },
@@ -29,8 +32,12 @@ export function OverlayHostDemo() {
       setOpen(false);
     }
     if (event.type === "activate" && event.targetId === "host-context-item") setContextAnchor(null);
-    if (event.type === "activate" && event.targetId === "host-alert-trigger") setAlertOpen(true);
-    if (event.type === "activate" && event.targetId === "host-alert-cancel") setAlertOpen(false);
+    if (event.type === "activate" && event.targetId === "host-alert-trigger") {
+      alert.api.setOpen(true, { reason: "trigger-press" });
+    }
+    if (event.type === "activate" && event.targetId === "host-alert-cancel") {
+      alert.api.close({ reason: "close-press" });
+    }
     if (event.type === "activate" && event.targetId === "host-toast-trigger") {
       toast.push({ id: "host-toast", content: <GallerySurface label="Save notice" probeId="host-toast"
         viewport={{ width: 20, height: 2 }} onCommand={() => {}}>
@@ -114,7 +121,7 @@ export function OverlayHostDemo() {
         </Box></Root>
       </GallerySurface>
     </CellContextMenu>
-    <CellAlertDialog open={alertOpen} label="Delete item?" onDismiss={() => setAlertOpen(false)}>
+    <CellAlertDialog open={alertOpen} label="Delete item?" onDismiss={() => alert.api.close({ reason: "escape-key" })}>
       <GallerySurface label="Delete confirmation" probeId="host-alert" focusedId="host-alert-cancel"
         viewport={{ width: 28, height: 5 }} onCommand={command}>
         <Root><Box variant="surface" frame="bordered" style={{ width: "100%", height: "100%" }}>
