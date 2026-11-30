@@ -51,6 +51,7 @@ export function cellVerificationScope(files, { mode, selected, root, global = fa
     } else if (file.startsWith('apps/cell-ui/e2e/')) {
       if (/\.spec\.ts$/u.test(file)) addBrowser(file.slice('apps/cell-ui/'.length))
       else fallback('shared Cell browser probe/helper')
+      if (name === 'virtual-list-multiple-pointer-focus.spec.ts') dualBrowser = true
       reasons.add('explicit browser test')
     } else if (file.startsWith('apps/cell-ui/src/')) {
       gallery = true
