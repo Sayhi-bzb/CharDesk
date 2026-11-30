@@ -58,6 +58,7 @@ import {
 import type { CellRangeCommand } from "./range.js";
 import type { SemanticAction } from "./types.js";
 import type { CharDeskFontProfile } from "@chardesk/rendering/canvas";
+import { CellTextEditor } from "./text.js";
 
 const withSurfaceGuard = (options?: Record<string, unknown>) => ({
   ...options,
@@ -1955,6 +1956,48 @@ describe("CellSurface", () => {
     expect(surface).toHaveAttribute("data-cell-focused", "property-dark");
     fireEvent.keyDown(surface, { key: "Enter" });
     expect(status).toHaveTextContent("property-dark activated");
+  });
+
+  it("uses the same scroll reveal for native textarea focus, keyboard, and headless semantic focus", async () => {
+    const viewport = { width: 18, height: 5 };
+    const state = new CellTextEditor({ value: "name.txt" }).snapshot();
+    const scene = () => (
+      <Root id="focus-root">
+        <Button id="before" focused><Text>Start</Text></Button>
+        <ScrollArea id="editor-scroll" style={{ width: 16, height: 3 }}>
+          <Box style={{ height: 6 }}><Text>Padding</Text></Box>
+          <TextInput id="offscreen-editor" label="Offscreen name" state={state} />
+        </ScrollArea>
+      </Root>
+    );
+    const focusCommand = (commands: WidgetCommand[]) => commands.find(({ type, targetId }) =>
+      type === "focus" && targetId === "offscreen-editor");
+    const byKey: WidgetCommand[] = [];
+    const byAction: WidgetCommand[] = [];
+    const keyboard = createTestPilot({ viewport, render: scene, onCommand: (command) => byKey.push(command) });
+    const semantic = createTestPilot({ viewport, render: scene, onCommand: (command) => byAction.push(command) });
+    try {
+      await keyboard.press("Tab");
+      await semantic.semanticAction("offscreen-editor", "focus");
+      const expected = focusCommand(byKey);
+      expect(expected).toMatchObject({
+        type: "focus",
+        targetId: "offscreen-editor",
+        reveal: { targetId: "editor-scroll", scrollY: expect.any(Number) },
+      });
+      expect(focusCommand(byAction)).toEqual(expected);
+
+      const browser: WidgetCommand[] = [];
+      render(<CellSurface viewport={viewport} onCommand={(command) => browser.push(command)}>{scene()}</CellSurface>);
+      const native = screen.getByRole("textbox", { name: "Offscreen name" });
+      act(() => native.focus({ preventScroll: true }));
+      expect(native).toHaveFocus();
+      expect(browser.filter(({ type, targetId }) => type === "focus" && targetId === "offscreen-editor"))
+        .toEqual([expected]);
+    } finally {
+      keyboard.dispose();
+      semantic.dispose();
+    }
   });
 
   it("routes Unicode input, grapheme navigation, composition, and undo through real textareas", () => {

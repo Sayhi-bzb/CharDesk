@@ -2351,9 +2351,12 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           renderNativeTextarea={props.renderNativeTextarea}
           dispatch={dispatch}
           focusTarget={(targetId) => {
-            if (focusRef.current.focusedId !== targetId) {
+            if (focusRef.current.focusedId === targetId) return;
+            if (frame.tree.nodes.get(targetId)?.kind === "combobox-input") {
               dispatch({ type: "focus", targetId });
+              return;
             }
+            dispatch(commandForInput({ type: "semantic", targetId, action: "focus" }, frame, focusRef.current));
           }}
         />
       </CellFieldOutlets>}
