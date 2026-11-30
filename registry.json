@@ -381,6 +381,11 @@
           "target": "@lib/cell-ui/menu-interaction.ts"
         },
         {
+          "path": "registry/cell-ui/overlay-interaction.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/overlay-interaction.ts"
+        },
+        {
           "path": "registry/cell-ui/paint.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/paint.ts"
@@ -454,6 +459,11 @@
           "path": "registry/cell-ui/runtime.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/runtime.ts"
+        },
+        {
+          "path": "registry/cell-ui/scene-drag.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/scene-drag.ts"
         },
         {
           "path": "registry/cell-ui/scene.ts",

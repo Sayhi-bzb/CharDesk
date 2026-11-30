@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import {
   resolveCellAnchorRect, resolveCellOverlayContentRect, resolveCellSurfaceContentRect,
 } from "./browser-surface-geometry.js";
+import { outsideOverlayEffect } from "./overlay-interaction.js";
 
 export type CellOverlayDismissReason = "escape" | "outside";
 export type CellOverlayPlacement = "bottom-start" | "top-start" | "right-start" | "right-item" | "center" | "right";
@@ -98,13 +99,14 @@ export function CellOverlayHost({ children }: Readonly<{ children: ReactNode }>)
           ? event.clientX >= content.left && event.clientX < content.right
             && event.clientY >= content.top && event.clientY < content.bottom
           : target instanceof Node && entry.element.contains(target);
-        if (insideContent || target instanceof Node && entry.anchor?.contains(target)) break;
-        if (entry.modal) {
+        const inside = insideContent || (target instanceof Node && entry.anchor?.contains(target) === true);
+        const effect = outsideOverlayEffect(inside, entry);
+        if (effect === "block" || effect === "dismiss-and-block") {
           event.preventDefault();
           event.stopPropagation();
         }
-        if (entry.closeOnOutsideClick) entry.onDismiss("outside");
-        if (entry.modal || !entry.closeOnOutsideClick) break;
+        if (effect === "dismiss" || effect === "dismiss-and-block") entry.onDismiss("outside");
+        if (effect !== "dismiss") break;
       }
     };
     document.addEventListener("keydown", keydown, true);

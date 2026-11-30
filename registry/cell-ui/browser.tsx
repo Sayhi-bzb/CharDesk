@@ -81,16 +81,7 @@ export { DEFAULT_CELL_UI_METRICS, loadCellFontMetrics } from "./browser-font-met
 import {
   type GestureSignal,
 } from "./gestures.js";
-import {
-  beginCellDrag,
-  cellDropTargetAtPoint,
-  cancelCellDrag,
-  commitCellDrag,
-  idleCellDragState,
-  updateCellDrag,
-  type CellDragEvent,
-  type CellDragState,
-} from "./drag.js";
+import type { CellDragEvent } from "./drag.js";
 import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
 import { CellDefaultField, CellFieldControl, CellFieldErrorOutlet, CellFieldOutlets } from "./browser-field.js";
 import { CellTextInputLayer, type CellNativeTextareaRenderer } from "./browser-input.js";
@@ -1100,7 +1091,6 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   onDragStateChangeRef.current = onDragStateChange;
   const onAutoScrollRequestRef = useRef(onAutoScrollRequest);
   onAutoScrollRequestRef.current = onAutoScrollRequest;
-  const dragStateRef = useRef<CellDragState>(idleCellDragState());
   const inputModalityRef = useRef<"keyboard" | "pointer">("keyboard");
   const [inputModality, setInputModalityState] = useState<"keyboard" | "pointer">("keyboard");
   const setInputModality = useCallback((next: "keyboard" | "pointer") => {
@@ -1372,7 +1362,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     for (const pointerId of cancelledPointers) {
       controller.cancelSliderPointer(pointerId);
       eventsRef.current.cancel(pointerId);
-      if (dragStateRef.current.pointerId === pointerId) cancelDrag();
+      emitSceneDrag(controller.cancelSceneDrag(pointerId));
       const surface = surfaceRef.current;
       if (surface?.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
     }
@@ -1799,11 +1789,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     linearScrollFrameRef.current = requestAnimationFrame(tick);
   };
 
-  const cancelDrag = () => {
-    if (!dragStateRef.current.active) return;
-    const state = cancelCellDrag(dragStateRef.current);
-    dragStateRef.current = idleCellDragState();
-    onDragStateChangeRef.current?.({ type: "cancel", state });
+  const emitSceneDrag = (event: CellDragEvent | null) => {
+    if (event) onDragStateChangeRef.current?.(event);
   };
 
   const applyGestureSignals = (
@@ -1820,37 +1807,16 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         point: { ...signal.point },
         frameRevision: current.revision,
       });
-      if (signal.kind === "drag" && current.tree.nodes.get(signal.targetId)?.drag) {
-        const point = signal.point;
-        const targets = [...current.scene.entries.values()].flatMap((entry) => {
-          const node = current.tree.nodes.get(entry.id);
-          return node?.drop && !node.disabled && entry.paintVisible
-            ? [{ id: node.id, bounds: entry.hitBounds, accepts: node.drop.accepts }] : [];
-        });
-        const payload = current.tree.nodes.get(signal.targetId)?.drag?.payload ?? null;
-        const targetId = cellDropTargetAtPoint(targets, point, payload);
-        if (signal.phase === "start") {
-          eventsRef.current.captureDrag(current, signal.pointerId, signal.targetId, point);
-          const origin = { x: point.x - signal.delta.x, y: point.y - signal.delta.y };
-          const precisePoint = signal.precisePoint ?? point;
-          const preciseDelta = signal.preciseDelta ?? signal.delta;
-          const preciseOrigin = { x: precisePoint.x - preciseDelta.x, y: precisePoint.y - preciseDelta.y };
-          dragStateRef.current = updateCellDrag(beginCellDrag(signal.pointerId, signal.targetId, payload, origin, preciseOrigin, precisePoint), point, targetId, precisePoint);
-          onDragStateChangeRef.current?.({ type: "start", state: dragStateRef.current });
-        } else if (signal.phase === "update") {
-          dragStateRef.current = updateCellDrag(dragStateRef.current, point, targetId, signal.precisePoint ?? point);
-          onDragStateChangeRef.current?.({ type: "preview", state: dragStateRef.current });
-          const scrollViewport = getEventPath(current.scene, signal.targetId)
-            .map((id) => current.scene.entries.get(id)?.scrollMetrics?.viewport).find((rect) => !!rect);
-          const request = cellAutoScrollRequest(scrollViewport ?? current.scene.viewport, point);
-          if (request) onAutoScrollRequestRef.current?.(request);
-        } else if (signal.phase === "end" && dragStateRef.current.sourceId === signal.targetId) {
-          dragStateRef.current = commitCellDrag(updateCellDrag(dragStateRef.current, point, targetId, signal.precisePoint ?? point));
-          onDragStateChangeRef.current?.({ type: "commit", state: dragStateRef.current });
-          dragStateRef.current = idleCellDragState();
-        } else if (signal.phase === "cancel" && dragStateRef.current.sourceId === signal.targetId) {
-          cancelDrag();
-        }
+      const drag = controller.updateSceneDrag(current, signal);
+      if (drag?.type === "start") {
+        eventsRef.current.captureDrag(current, signal.pointerId, signal.targetId, signal.point);
+      }
+      emitSceneDrag(drag);
+      if (drag?.type === "preview") {
+        const scrollViewport = getEventPath(current.scene, signal.targetId)
+          .map((id) => current.scene.entries.get(id)?.scrollMetrics?.viewport).find((rect) => !!rect);
+        const request = cellAutoScrollRequest(scrollViewport ?? current.scene.viewport, signal.point);
+        if (request) onAutoScrollRequestRef.current?.(request);
       }
       if (signal.kind === "drag" && current.tree.nodes.get(signal.targetId)?.kind === "list-item"
         && current.tree.nodes.get(signal.targetId)?.reorderable) {
@@ -1877,7 +1843,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     controller.cancelSliderPointer(pointerId);
     eventsRef.current.cancel(pointerId);
     gesturesRef.current.cancel(pointerId);
-    if (dragStateRef.current.pointerId === pointerId) cancelDrag();
+    emitSceneDrag(controller.cancelSceneDrag(pointerId));
     if (reorderCandidateRef.current?.pointerId === pointerId) reorderCandidateRef.current = null;
     setReorderDrag((current) => current?.pointerId === pointerId ? null : current);
     syncManipulatingIds();
@@ -1912,10 +1878,14 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     if (event.defaultPrevented) return;
     setInputModality("keyboard");
     const input = keyInputFromKeyboardEvent(event.nativeEvent);
-    if (isCellKeyPress(input, "Escape") && dragStateRef.current.active) {
-      const pointerId = dragStateRef.current.pointerId;
-      cancelDrag();
-      if (pointerId !== null) { gesturesRef.current.cancel(pointerId); eventsRef.current.cancel(pointerId); }
+    const cancelledDrag = controller.cancelSceneDragFromKey(input);
+    if (cancelledDrag) {
+      emitSceneDrag(cancelledDrag);
+      const { pointerId } = cancelledDrag.state;
+      if (pointerId !== null) {
+        eventsRef.current.cancel(pointerId);
+        if (event.currentTarget.hasPointerCapture(pointerId)) event.currentTarget.releasePointerCapture(pointerId);
+      }
       syncManipulatingIds();
       event.preventDefault();
       return;
@@ -1951,9 +1921,11 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     const relatedTarget = event.relatedTarget;
     if (relatedTarget instanceof Node && surface.contains(relatedTarget)) return;
     const cancelTransientFeedback = () => {
-      cancelDrag();
+      const drag = controller.cancelSceneDrag();
+      emitSceneDrag(drag);
       const pointerIds = gesturesRef.current.sync(() => false);
-      for (const pointerId of pointerIds) {
+      const dragPointerId = drag?.state.pointerId;
+      for (const pointerId of dragPointerId != null ? [...pointerIds, dragPointerId] : pointerIds) {
         controller.cancelSliderPointer(pointerId);
         eventsRef.current.cancel(pointerId);
         if (surface.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
@@ -2139,7 +2111,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         }, handlers);
         if (candidates.length > 0) {
           event.preventDefault();
-          controller.beginPointer(frame, event.pointerId, point, candidates, precisePoint);
+          emitSceneDrag(controller.beginPointer(frame, event.pointerId, point, candidates, precisePoint));
           tryCapturePointer(event.currentTarget, event.pointerId);
         } else if (canSelect) tryCapturePointer(event.currentTarget, event.pointerId);
         if (editor && !editor.disabled && onScrollbar) {
@@ -2379,9 +2351,12 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           renderNativeTextarea={props.renderNativeTextarea}
           dispatch={dispatch}
           focusTarget={(targetId) => {
-            if (focusRef.current.focusedId !== targetId) {
+            if (focusRef.current.focusedId === targetId) return;
+            if (frame.tree.nodes.get(targetId)?.kind === "combobox-input") {
               dispatch({ type: "focus", targetId });
+              return;
             }
+            dispatch(commandForInput({ type: "semantic", targetId, action: "focus" }, frame, focusRef.current));
           }}
         />
       </CellFieldOutlets>}
