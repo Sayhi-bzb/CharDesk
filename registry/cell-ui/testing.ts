@@ -69,7 +69,6 @@ export class TestPilot {
   });
   readonly #focus = this.#controller.focus;
   readonly #gestures = this.#controller.gestures;
-  readonly #press = this.#controller.press;
   readonly #render: () => ReactElement<RootProps> | null;
   readonly #onCommand: (command: WidgetCommand) => void;
   readonly #runtime: CellUiRuntime;
@@ -303,12 +302,10 @@ export class TestPilot {
         return this.#focus.focusedId;
       },
     });
-    let pressChanged = this.#press.sync(this.#frame);
     const manipulatingBefore = this.#gestures.manipulatingIds;
+    const cancelledPointers = this.#gestures.sync((candidate) => validGestureCandidate(this.#frame, candidate));
+    const pressChanged = this.#controller.syncPress(this.#frame, cancelledPointers);
     const activationFeedbackChanged = this.#controller.sync(this.#frame);
-    for (const pointerId of this.#gestures.sync((candidate) => validGestureCandidate(this.#frame, candidate))) {
-      pressChanged = this.#press.cancelPointer(pointerId) || pressChanged;
-    }
     const manipulationChanged = !sameWidgetIdSet(manipulatingBefore, this.#gestures.manipulatingIds);
     if (pressChanged || activationFeedbackChanged || manipulationChanged) {
       this.#frame = this.#runtime.render(this.#render(), this.#renderState);

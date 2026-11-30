@@ -1304,22 +1304,18 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         return focusRef.current.focusedId;
       },
     });
-    for (const pointerId of eventsRef.current.sync(next)) {
-      gesturesRef.current.cancel(pointerId);
-      pressRef.current.cancelPointer(pointerId);
-      if (dragStateRef.current.pointerId === pointerId) cancelDrag();
-      const surface = surfaceRef.current;
-      if (surface?.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
-    }
-    for (const pointerId of gesturesRef.current.sync((candidate, active) => validGestureCandidate(next, candidate, active))) {
+    const invalidCaptures = eventsRef.current.sync(next);
+    for (const pointerId of invalidCaptures) gesturesRef.current.cancel(pointerId);
+    const invalidGestures = gesturesRef.current.sync((candidate, active) => validGestureCandidate(next, candidate, active));
+    const cancelledPointers = invalidCaptures.length ? [...invalidCaptures, ...invalidGestures] : invalidGestures;
+    if (controller.syncPress(next, cancelledPointers)) setPressActiveId(pressRef.current.activeId);
+    for (const pointerId of cancelledPointers) {
       eventsRef.current.cancel(pointerId);
-      pressRef.current.cancelPointer(pointerId);
       if (dragStateRef.current.pointerId === pointerId) cancelDrag();
       const surface = surfaceRef.current;
       if (surface?.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
     }
     syncManipulatingIds();
-    if (pressRef.current.sync(next)) setPressActiveId(pressRef.current.activeId);
     if (controller.sync(next)) {
       setActivationFlashId(null);
       flushActivationFeedbackCompletion();
