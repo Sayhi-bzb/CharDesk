@@ -1,7 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
-import { startCellBrowserServer, withCellBrowserBatch } from "./browser-batch.mjs";
+import { isCellTestListing, startCellBrowserServer, withCellBrowserBatch } from "./browser-batch.mjs";
+import { cellBrowserStartupMessage, reportCellBrowserStartupError } from "./browser-startup-reporter.mjs";
 
 describe("Cell browser batch", () => {
+  it("allows offline listing only when Playwright UI mode is disabled", () => {
+    expect(isCellTestListing(["--list"])).toBe(true);
+    expect(isCellTestListing(["--", "--list"])).toBe(false);
+    for (const option of ["--ui", "--ui-host", "--ui-port=5000"]) {
+      expect(() => isCellTestListing(["--list", option])).toThrow("cannot be combined");
+    }
+  });
+
+  it("reports worker startup errors without interrupting ordinary product failures", () => {
+    const send = vi.fn();
+    reportCellBrowserStartupError([{ message: "expect(locator).toHaveText failed" }], send);
+    expect(send).not.toHaveBeenCalled();
+    const message = "browserType.connect: WebSocket closed";
+    reportCellBrowserStartupError([{ message }], send);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ type: cellBrowserStartupMessage, message });
+  });
+
   it("blocks the known macOS sandbox before invoking the launcher or tests", async () => {
     const launch = vi.fn();
     const run = vi.fn();

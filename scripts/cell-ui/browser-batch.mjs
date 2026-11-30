@@ -1,5 +1,15 @@
 export const cellBrowserProjects = ["chromium", "webkit"];
 
+export function isCellTestListing(argv) {
+  const end = argv.indexOf("--");
+  const options = end < 0 ? argv : argv.slice(0, end);
+  const listing = options.includes("--list");
+  if (listing && options.some(option => /^--ui(?:$|[-=])/u.test(option))) {
+    throw new Error("Cell browser test listing cannot be combined with Playwright UI mode.");
+  }
+  return listing;
+}
+
 export function assertCellBrowserHost({ platform = process.platform, env = process.env } = {}) {
   if (platform === "darwin" && env.CODEX_SANDBOX === "seatbelt") {
     throw new Error("Cell browser batch skipped before launch in the macOS Codex sandbox. Use the authorized host or GitHub Verify.");
