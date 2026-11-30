@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore, type MouseEvent } from "react";
 import { menu, type MenuPayloadChangeReason } from "@ui-sdk/core/menu";
 import { usePrimitive } from "@ui-sdk/react/primitive";
 import {
-  Box, Button, Menu, MenuItem, Root, Text, Toast, cellTextWidth,
+  Box, Button, Menu, MenuItem, Root, Text, Toast, cellTextWidth, menuCommandEffect,
   type BadgeTone, type CellBorderShape, type CellFrame, type CellUiPresentation, type SurfaceVariant, type WidgetCommand,
 } from "@chardesk/cell-ui";
 import {
@@ -43,6 +43,8 @@ const menuItemText = (entry: MenuEntry, innerWidth: number) => entry.submenu
   : entry.label;
 const menuTriggerId = (title: MenuTitle) => `component-menu-${title.toLowerCase()}-trigger`;
 const menuItemId = (id: string) => `component-menu-${id}`;
+const menuActionItem = ({ id, submenu }: MenuEntry) => ({ id: menuItemId(id), submenu });
+const menuActionItems = [...Object.values(menuEntries).flat(), ...submenuEntries].map(menuActionItem);
 const menuAnchor = (id: string) => document.querySelector(`[data-cell-semantic-id="${id}"]`);
 const menuDismissReason = (reason: CellOverlayDismissReason) => reason === "escape" ? "escape-key" : "outside-press";
 
@@ -59,7 +61,7 @@ export function MenuComponentDemo() {
   const { api, instance } = usePrimitive(menu, {
     modal: false,
     onOpenChange(open) {
-      if (!open) submenu.api.close({ reason: "parent-close" });
+      if (!open) applyMenuEffect(menuCommandEffect({ type: "parent-close" }, menuActionItems));
     },
   });
   const menuState = useSyncExternalStore(instance.subscribe, instance.get, instance.get);
@@ -74,7 +76,7 @@ export function MenuComponentDemo() {
     if (disabled) return;
     const anchor = menuAnchor(menuTriggerId(title));
     if (!anchor) return;
-    submenu.api.close({ reason: "submenu-switch" });
+    applyMenuEffect(menuCommandEffect({ type: "switch-parent" }, menuActionItems));
     void api.open({ reason, payload: { title, anchor } satisfies ActiveMenu });
   };
   const switchMenu = (direction: -1 | 1) => {
@@ -87,22 +89,26 @@ export function MenuComponentDemo() {
     const title = menuTitles.find((item) => menuTriggerId(item) === targetId);
     if (title && title !== activeMenu.title) openMenu(title, "trigger-hover");
   };
-  const openSubmenu = (anchor: Element | null, reason: MenuPayloadChangeReason) => {
-    if (!anchor) {
-      submenu.api.close({ reason: "submenu-switch" });
-      return;
+  const applyMenuEffect = (effect: ReturnType<typeof menuCommandEffect>) => {
+    if (!effect) return;
+    if (effect.type === "activate") {
+      api.close({ reason: "item-press" });
+    } else if (effect.type === "close-submenu") {
+      submenu.api.close({ reason: effect.reason });
+    } else {
+      const anchor = menuAnchor(effect.targetId);
+      if (!anchor) {
+        submenu.api.close({ reason: "submenu-switch" });
+        return;
+      }
+      const current = submenu.instance.get();
+      if (current.open && current.payload === anchor) return;
+      void submenu.api.open({ reason: effect.reason, payload: anchor, focus: "none" });
     }
-    const current = submenu.instance.get();
-    if (current.open && current.payload === anchor) return;
-    void submenu.api.open({ reason, payload: anchor, focus: "none" });
   };
   const onPopupHoverChange = (targetId: string | null) => {
-    if (disabled || !activeMenu || !targetId) return;
-    if (targetId === menuItemId("export")) {
-      openSubmenu(menuAnchor(targetId), "trigger-hover");
-    } else if (mainEntries.some((entry) => menuItemId(entry.id) === targetId)) {
-      submenu.api.close({ reason: "submenu-switch" });
-    }
+    if (disabled || !activeMenu) return;
+    applyMenuEffect(menuCommandEffect({ type: "hover", targetId }, mainEntries.map(menuActionItem)));
   };
   const onCommand = (command: WidgetCommand) => {
     focus.dispatch(command);
@@ -115,14 +121,7 @@ export function MenuComponentDemo() {
     if (disabled) return;
     const title = menuTitles.find((item) => menuTriggerId(item) === command.targetId);
     if (title) { openMenu(title, "trigger-press"); return; }
-    if (command.targetId === menuItemId("export")) {
-      openSubmenu(menuAnchor(menuItemId("export")), "trigger-press");
-      return;
-    }
-    const item = [...Object.values(menuEntries).flat(), ...submenuEntries]
-      .find((entry) => menuItemId(entry.id) === command.targetId);
-    if (!item) return;
-    api.close({ reason: "item-press" });
+    applyMenuEffect(menuCommandEffect(command, menuActionItems));
   };
   return <CellOverlayHost>
     <ComponentPlayground id="component-menu-playground" label="Menu component" probeId="component-menu"
@@ -147,13 +146,13 @@ export function MenuComponentDemo() {
     <CellPopover open={activeMenu !== null} anchor={activeMenu?.anchor}
       onDismiss={(reason) => api.close({ reason: menuDismissReason(reason) })}
       onKeyDown={(event) => {
-        if (event.key === "ArrowRight" && document.activeElement?.getAttribute("data-cell-semantic-id") === menuItemId("export")) {
-          event.preventDefault();
-          openSubmenu(document.activeElement, "trigger-press");
-        } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-          event.preventDefault();
-          switchMenu(event.key === "ArrowRight" ? 1 : -1);
-        }
+        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+        event.preventDefault();
+        const targetId = document.activeElement?.getAttribute("data-cell-semantic-id") ?? null;
+        const effect = event.key === "ArrowRight"
+          ? menuCommandEffect({ type: "enter-submenu", targetId }, menuActionItems) : null;
+        if (effect) applyMenuEffect(effect);
+        else switchMenu(event.key === "ArrowRight" ? 1 : -1);
       }}>
       <HostedSurface label={`${activeMenu?.title ?? "File"} menu`} probeId="component-menu-popup"
         presentation={presentation}
@@ -174,7 +173,9 @@ export function MenuComponentDemo() {
     </CellPopover>
     <CellPopover open={submenuAnchor !== null} anchor={submenuAnchor} placement="right-item"
       onDismiss={(reason) => submenu.api.close({ reason: menuDismissReason(reason) })} onKeyDown={(event) => {
-        if (event.key === "ArrowLeft") { event.preventDefault(); submenu.api.close({ reason: "back" }); }
+        if (event.key !== "ArrowLeft") return;
+        event.preventDefault();
+        applyMenuEffect(menuCommandEffect({ type: "leave-submenu" }, menuActionItems));
       }}>
       <HostedSurface label="Export" probeId="component-menu-submenu-popup"
         presentation={presentation} viewport={{ width: submenuWidth, height: submenuEntries.length + popupInset }}
