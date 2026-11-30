@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { CellBuffer } from "./buffer.js";
 import type { CellDragEvent } from "./drag.js";
 import { type GestureSignal } from "./gestures.js";
-import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
+import { CellInteractionController, sameWidgetIdSet, type InteractionClock } from "./interaction-controller.js";
 import {
   commandForInput,
   type EngineInput,
@@ -15,14 +15,17 @@ import {
   type KeyInputInit,
 } from "@chardesk/keyboard";
 import type { RootProps } from "./react.js";
+import { isCellKeyPress } from "./keyboard.js";
 import { captureCellProbe, inspectCell } from "./probe.js";
 import {
   commandForGestureSignal,
   gestureCandidatesForFrame,
+  resolvePointerAppearance,
   validGestureCandidate,
 } from "./pointer.js";
 import { CellUiRuntime } from "./runtime.js";
 import { textViewportCommands } from "./text-viewport.js";
+import { TestPilotTooltip } from "./testing-tooltip.js";
 import { scrollCommandForOffset, scrollOffsetFor, scrollViewportCommands } from "./scroll.js";
 import { getEventPath, hitTest } from "./scene.js";
 import { type CellUiThemeInput } from "./theme.js";
@@ -38,6 +41,7 @@ import type {
   SemanticNode,
   SemanticSnapshot,
   WidgetId,
+  WidgetTree,
 } from "./types.js";
 import type { CellInspection, CellProbeSnapshot } from "./probe.js";
 
@@ -53,6 +57,7 @@ export type TestPilotOptions = Readonly<{
   theme?: CellUiThemeInput;
   recipe?: CellUiRecipe;
   feedback?: Partial<CellFeedbackConfig>;
+  tooltipClock?: InteractionClock;
 }>;
 
 export type TestKeyOptions = Omit<KeyInputInit, "key" | "phase">;
@@ -75,6 +80,10 @@ export class TestPilot {
   readonly #onDragStateChange: TestPilotOptions["onDragStateChange"];
   readonly #onCommand: (command: WidgetCommand) => void;
   readonly #runtime: CellUiRuntime;
+  readonly #tooltip: TestPilotTooltip | null;
+  readonly #tooltipProjection: Readonly<{
+    resolveTooltipTargetId?: (tree: WidgetTree, visibleFocusedId: WidgetId | null) => WidgetId | null;
+  }>;
   #frame: FrameSnapshot;
   #disposed = false;
 
@@ -82,16 +91,24 @@ export class TestPilot {
     this.#render = options.render;
     this.#onDragStateChange = options.onDragStateChange;
     this.#onCommand = options.onCommand ?? (() => undefined);
+    const tooltip = options.tooltipClock ? new TestPilotTooltip(options.tooltipClock, () => this.#renderFrame()) : null;
+    this.#tooltip = tooltip;
+    this.#tooltipProjection = tooltip ? {
+      resolveTooltipTargetId: (tree, visibleFocusedId) => tooltip.resolve(
+        tree, visibleFocusedId, this.#controller.press.activeId, !this.#controller.feedback.settling,
+      ),
+    } : {};
     this.#runtime = new CellUiRuntime({
       viewport: options.viewport,
       theme: options.theme,
       recipe: options.recipe,
       feedback: options.feedback,
     });
-    this.#frame = this.#runtime.render(this.#render());
+    this.#frame = this.#runtime.render(this.#render(), this.#tooltipProjection);
     this.#focus.sync(this.#frame.tree, this.#frame.semantics.focusedId);
     if (this.#focus.focusedId !== this.#frame.semantics.focusedId) this.#renderFrame();
     this.#syncViewports();
+    this.#tooltip?.syncWait();
   }
 
   get frame(): FrameSnapshot {
@@ -122,13 +139,20 @@ export class TestPilot {
 
   async pointerDown(point: CellPoint, pointerId = 1, precisePoint?: CellPoint): Promise<void> {
     this.#assertActive();
+    const tooltip = this.#tooltip;
+    if (tooltip) {
+      tooltip.dismiss();
+      tooltip.hoveredId = null;
+    }
     const command = commandForInput(
       { type: "pointer", phase: "down", point, button: 0 },
       this.#frame,
       this.#focus
     );
     if (this.#controller.interceptPointer(this.#frame, point)) {
+      const previous = this.#frame;
       this.#commit(command);
+      if (tooltip && this.#frame === previous) this.#renderFrame();
       await this.pause();
       return;
     }
@@ -147,6 +171,7 @@ export class TestPilot {
 
   async pointerMove(point: CellPoint, pointerId = 1, precisePoint?: CellPoint): Promise<void> {
     this.#assertActive();
+    this.#updateTooltipHover(point);
     const signals = this.#controller.movePointer(this.#frame, pointerId, point, precisePoint);
     this.#applyGestureSignals(signals);
     await this.pause();
@@ -154,6 +179,7 @@ export class TestPilot {
 
   async pointerUp(point: CellPoint, pointerId = 1, precisePoint?: CellPoint): Promise<void> {
     this.#assertActive();
+    this.#updateTooltipHover(point);
     const signals = this.#controller.endPointer(this.#frame, pointerId, point, precisePoint);
     this.#applyGestureSignals(signals);
     await this.pause();
@@ -176,13 +202,33 @@ export class TestPilot {
   async input(input: EngineInput): Promise<void> {
     this.#assertActive();
     if (input.type === "key") {
+      const tooltip = this.#tooltip;
+      const focusEntered = tooltip && !tooltip.focused && input.phase === "down";
+      if (focusEntered) tooltip.focused = true;
+      const previous = this.#frame;
       const drag = this.#controller.cancelSceneDragFromKey(input);
       if (drag) {
+        if (tooltip) this.#controller.setInputSource("keyboard");
         this.#emitSceneDrag(drag);
         this.#renderFrame();
-      } else this.#controller.key(this.#frame, input, this.#runtime.feedback.activationBlinkCount);
+      } else if (tooltip && isCellKeyPress(input, "Escape") && tooltip.isVisible(this.#frame)) {
+        this.#controller.setInputSource("keyboard");
+        if (!this.#controller.cancelSliderPointers()) tooltip.dismiss();
+        this.#renderFrame();
+      } else {
+        this.#controller.key(this.#frame, input, this.#runtime.feedback.activationBlinkCount);
+        if (focusEntered && this.#frame === previous) this.#renderFrame();
+      }
     } else this.#commit(commandForInput(input, this.#frame, this.#focus));
     await this.pause();
+  }
+
+  blurTooltip(): void {
+    this.#assertActive();
+    if (!this.#tooltip) return;
+    this.#tooltip.dismiss();
+    this.#tooltip.focused = false;
+    this.#renderFrame();
   }
 
   async scroll(targetId: WidgetId, delta: CellPoint): Promise<void> {
@@ -276,6 +322,7 @@ export class TestPilot {
 
   dispose(): void {
     if (this.#disposed) return;
+    this.#tooltip?.cancelWait();
     this.#cancelActivationFeedback();
     this.#controller.cancelSliderPointers();
     this.#emitSceneDrag(this.#controller.cancelSceneDrag());
@@ -307,6 +354,10 @@ export class TestPilot {
     }
   }
 
+  #updateTooltipHover(point: CellPoint): void {
+    if (this.#tooltip) this.#tooltip.hoveredId = resolvePointerAppearance(this.#frame, point).hoveredId;
+  }
+
   #primitiveHover(): WidgetId | null {
     const id = this.#controller.snapshot.hoveredId;
     const node = id ? this.#frame.tree.nodes.get(id) : undefined;
@@ -316,6 +367,7 @@ export class TestPilot {
   get #renderState() {
     return {
       ...this.#controller.renderState,
+      ...this.#tooltipProjection,
       activeFocusId: this.#focus.focusedId,
       hoveredId: this.#primitiveHover(),
     };
@@ -348,6 +400,7 @@ export class TestPilot {
     }
     if (activationFeedbackChanged) this.#flushActivationFeedbackCompletion();
     this.#syncViewports();
+    this.#tooltip?.syncWait();
     this.#controller.presented(this.#frame.confirmation);
   }
 

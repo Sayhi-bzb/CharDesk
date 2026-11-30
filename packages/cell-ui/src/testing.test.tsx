@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   Button,
+  Dialog,
+  DialogTitle,
   Root,
   ScrollArea,
   Select,
@@ -8,6 +10,7 @@ import {
   SelectItem,
   SelectTrigger,
   Text,
+  Tooltip,
   createTestPilot,
   CellTextEditor,
   TextInput,
@@ -16,6 +19,144 @@ import {
 import { List, ListItem } from "./react.js";
 
 describe("TestPilot", () => {
+  const tooltipView = () => <Root>
+    <Button id="tooltip-save"><Text>Save</Text></Button>
+    <Button id="tooltip-next"><Text>Next</Text></Button>
+    <Tooltip id="save-tip" targetId="tooltip-save" text="Save document" />
+  </Root>;
+  const tooltipClock = {
+    schedule(callback: () => void, delay: number) {
+      const timer = setTimeout(callback, delay);
+      return () => clearTimeout(timer);
+    },
+  };
+  const tooltipPoint = (pilot: ReturnType<typeof createTestPilot>) => {
+    const { x, y } = pilot.frame.scene.entries.get("tooltip-save")!.decorationBounds;
+    return { x, y };
+  };
+
+  it("projects hover only at 500 ms with an injected Tooltip clock", async () => {
+    vi.useFakeTimers();
+    const pilot = createTestPilot({
+      viewport: { width: 24, height: 9 }, render: tooltipView, tooltipClock, feedback: { activationBlinkCount: 0 },
+    });
+    try {
+      const point = tooltipPoint(pilot);
+      await pilot.pointerMove(point);
+      vi.advanceTimersByTime(499);
+      expect(pilot.frame.scene.entries.has("save-tip")).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(pilot.getByRole("tooltip", { name: "Save document" }).id).toBe("save-tip");
+      expect(pilot.getByRole("button", { name: "Save" }).describedById).toBe("save-tip");
+      expect(pilot.hit(point)[0]).toBe("tooltip-save");
+
+      await pilot.pointerDown(point);
+      vi.advanceTimersByTime(500);
+      expect(pilot.frame.scene.entries.has("save-tip")).toBe(false);
+      await pilot.pointerUp(point);
+      vi.advanceTimersByTime(499);
+      expect(pilot.frame.scene.entries.has("save-tip")).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(pilot.frame.scene.entries.has("save-tip")).toBe(true);
+
+      await pilot.pointerMove({ x: -1, y: -1 });
+      expect(pilot.frame.scene.entries.has("save-tip")).toBe(false);
+      await pilot.pointerMove(point);
+      expect(vi.getTimerCount()).toBe(1);
+      pilot.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      pilot.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows keyboard focus immediately and suppresses Escape and blur until both targets leave", async () => {
+    vi.useFakeTimers();
+    const commands: WidgetCommand[] = [];
+    const pilot = createTestPilot({
+      viewport: { width: 24, height: 9 }, render: tooltipView, tooltipClock, onCommand: (command) => commands.push(command),
+    });
+    const open = () => pilot.frame.scene.entries.has("save-tip");
+    try {
+      const point = tooltipPoint(pilot);
+      await pilot.pointerMove(point);
+      await pilot.pressKey("Tab");
+      expect(pilot.focus()).toBe("tooltip-save");
+      expect(open()).toBe(true);
+      await pilot.pressKey("Escape");
+      expect(open()).toBe(false);
+      expect(commands.some((command) => command.type === "dismiss")).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(open()).toBe(false);
+      await pilot.pressKey("Tab");
+      await pilot.pressKey("Tab", { modifiers: { shift: true } });
+      expect(open()).toBe(false);
+      await pilot.pointerMove({ x: -1, y: -1 });
+      await pilot.pressKey("Tab");
+      await pilot.pressKey("Tab", { modifiers: { shift: true } });
+      expect(open()).toBe(true);
+
+      await pilot.pointerMove(point);
+      await pilot.pressKey("Shift");
+      expect(open()).toBe(true);
+      pilot.blurTooltip();
+      expect(open()).toBe(false);
+      vi.advanceTimersByTime(500);
+      await pilot.pressKey("Shift");
+      expect(open()).toBe(false);
+      await pilot.pointerMove({ x: -1, y: -1 });
+      await pilot.pressKey("Shift");
+      expect(open()).toBe(true);
+    } finally {
+      pilot.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("dismisses a visible Tooltip before sending Escape to its Dialog", async () => {
+    let open = true;
+    const pilot = createTestPilot({
+      viewport: { width: 32, height: 9 },
+      tooltipClock,
+      render: () => <Root>{open && <Dialog id="tooltip-dialog" initialFocusId="tooltip-confirm">
+        <DialogTitle>Confirm</DialogTitle>
+        <Button id="tooltip-confirm"><Text>Save</Text></Button>
+        <Tooltip id="confirmation-tip" targetId="tooltip-confirm" text="Save document" />
+      </Dialog>}</Root>,
+      onCommand: (command) => {
+        if (command.type === "dismiss" && command.targetId === "tooltip-dialog") open = false;
+      },
+    });
+    try {
+      expect(pilot.getByRole("tooltip").id).toBe("confirmation-tip");
+      await pilot.pressKey("Escape");
+      expect(pilot.frame.scene.entries.has("confirmation-tip")).toBe(false);
+      expect(open).toBe(true);
+      await pilot.pressKey("Escape");
+      expect(open).toBe(false);
+    } finally {
+      pilot.dispose();
+    }
+  });
+
+  it("keeps the default TestPilot projection and timing when the clock is omitted", async () => {
+    vi.useFakeTimers();
+    const pilot = createTestPilot({ viewport: { width: 24, height: 9 }, render: tooltipView });
+    try {
+      await pilot.pointerMove(tooltipPoint(pilot));
+      vi.advanceTimersByTime(500);
+      await pilot.pressKey("Tab");
+      expect(pilot.focus()).toBe("tooltip-save");
+      expect(pilot.frame.scene.entries.has("save-tip")).toBe(false);
+      expect(pilot.getByRole("button", { name: "Save" }).describedById).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      pilot.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps Select open for item feedback and closes from the shared completion", async () => {
     vi.useFakeTimers();
     let open = false;
