@@ -564,9 +564,11 @@ const virtualItems: readonly CellListItem[] = Array.from({ length: 100_000 }, (_
 
 const VirtualListProduct = ({
   onAction,
+  onCommand,
   items = virtualItems,
 }: {
   onAction: (id: string) => void;
+  onCommand?: (command: WidgetCommand) => void;
   items?: readonly CellListItem[];
 }) => {
   const virtual = useCellVirtualListState(items, {
@@ -581,7 +583,10 @@ const VirtualListProduct = ({
       <CellSurface
         viewport={{ width: 20, height: 6 }}
         focusedId={virtual.focusedId}
-        onCommand={virtual.dispatch}
+        onCommand={(command) => {
+          onCommand?.(command);
+          virtual.dispatch(command);
+        }}
         metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 15, fontFamily: "monospace" }}
         label="Virtual list surface"
         probeId="virtual-test"
@@ -1877,7 +1882,8 @@ describe("CellSurface", () => {
 
   it("keeps a 100k-row List bounded across keyboard reveal and pointer hit", () => {
     const onAction = vi.fn();
-    const { container } = render(<VirtualListProduct onAction={onAction} />);
+    const onCommand = vi.fn();
+    const { container } = render(<VirtualListProduct onAction={onAction} onCommand={onCommand} />);
     const surface = screen.getByLabelText("Virtual list surface");
     const canvas = container.querySelector("canvas")!;
     expect(screen.getAllByRole("option")).toHaveLength(6);
@@ -1888,6 +1894,11 @@ describe("CellSurface", () => {
       .toHaveAttribute("aria-setsize", "100000");
 
     fireEvent.focus(surface);
+    fireEvent.keyDown(surface, { key: "PageUp" });
+    expect(onCommand).toHaveBeenCalledWith({
+      type: "scroll", targetId: "virtual-scroll", scrollX: 0, scrollY: 0,
+      page: { direction: -1, cellCount: 4 },
+    });
     fireEvent.keyDown(surface, { key: "PageDown" });
     expect(surface).toHaveAttribute("data-cell-focused", "virtual-4");
     expect(screen.getByLabelText("Virtual scroll offset")).toHaveTextContent("4");
