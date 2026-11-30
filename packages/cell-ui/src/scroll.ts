@@ -3,6 +3,14 @@ import { thumbAxis, thumbCellSpan } from "./scrollbar.js";
 import type { CellPoint, CellRect, CellSize, FrameSnapshot, ScrollMetrics, WidgetId, WidgetNode } from "./types.js";
 import type { WidgetCommand } from "./interaction.js";
 
+type ScrollOffsetChange = Readonly<{ targetId: WidgetId; scrollX: number; scrollY: number }>;
+
+export const scrollOffsetsForCommand = (command: WidgetCommand): readonly ScrollOffsetChange[] => {
+  if (command.type === "scroll") return [command];
+  if (command.type === "focus") return command.reveals ?? (command.reveal ? [command.reveal] : []);
+  return [];
+};
+
 export const scrollCommandForOffset = (frame: FrameSnapshot, targetId: WidgetId, offset: CellPoint): WidgetCommand | null => {
   const node = frame.tree.nodes.get(targetId);
   const metrics = frame.scene.entries.get(targetId)?.scrollMetrics;

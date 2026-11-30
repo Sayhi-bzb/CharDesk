@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { WidgetCommand } from "./interaction.js";
+import { scrollOffsetsForCommand } from "./scroll.js";
 import type { CellPoint, WidgetId } from "./types.js";
 
 export type CellScrollState = Readonly<{
@@ -13,11 +14,7 @@ export const useCellScrollState = (): CellScrollState => {
   const [offsets, setOffsets] = useState<Readonly<Record<WidgetId, CellPoint>>>({});
   const offset = useCallback((id: WidgetId): CellPoint => offsets[id] ?? ORIGIN, [offsets]);
   const dispatch = useCallback((command: WidgetCommand): void => {
-    const changes = command.type === "scroll"
-      ? [command]
-      : command.type === "focus"
-        ? command.reveals ?? (command.reveal ? [command.reveal] : [])
-        : [];
+    const changes = scrollOffsetsForCommand(command);
     if (changes.length === 0) return;
     setOffsets((current) => {
       let next: Record<WidgetId, CellPoint> | null = null;

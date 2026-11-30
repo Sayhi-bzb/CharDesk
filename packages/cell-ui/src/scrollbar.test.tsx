@@ -470,6 +470,38 @@ it("lets an overflowing parent own drag when its nested scroll area fits", () =>
   runtime.dispose();
 });
 
+it("uses the host-accepted offset for content drag deltas and fractional wheels", async () => {
+  let scrollY = 2;
+  let accept = false;
+  const offsets: number[] = [];
+  const pilot = createTestPilot({
+    viewport: { width: 12, height: 5 },
+    render: () => <Root><ScrollArea id="scroll" scrollY={scrollY} style={{ width: 12, height: 5 }}>
+      <Box style={{ height: 16 }}><Text>Content</Text></Box>
+    </ScrollArea></Root>,
+    onCommand: (command) => {
+      if (command.type !== "scroll" || command.targetId !== "scroll") return;
+      offsets.push(command.scrollY);
+      if (accept) scrollY = command.scrollY;
+    },
+  });
+  try {
+    await pilot.pointerDown({ x: 1, y: 3 });
+    await pilot.pointerMove({ x: 1, y: 2 });
+    await pilot.pointerMove({ x: 1, y: 1 });
+    expect(offsets).toEqual([3, 3]);
+    expect(pilot.frame.tree.nodes.get("scroll")?.scrollOffset.y).toBe(2);
+    accept = true;
+    await pilot.pointerMove({ x: 1, y: 0 });
+    await pilot.pointerUp({ x: 1, y: 0 });
+    await pilot.input({ type: "wheel", point: { x: 1, y: 1 }, deltaX: 0, deltaY: 0.125 });
+    expect(offsets).toEqual([3, 3, 3, 4]);
+    expect(pilot.frame.tree.nodes.get("scroll")?.scrollOffset.y).toBe(4);
+  } finally {
+    pilot.dispose();
+  }
+});
+
 it("clamps stale offsets when scroll content shrinks", () => {
   const runtime = new CellUiRuntime({ viewport: { width: 12, height: 5 } });
   const view = (height: number) => <Root><ScrollArea id="scroll" scrollY={5} style={{ width: 12, height: 5 }}>
