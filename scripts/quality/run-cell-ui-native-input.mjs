@@ -2,10 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { assertCellBrowserHost } from "../cell-ui/browser-batch.mjs";
 
 if (process.platform !== "darwin") {
   throw new Error("Cell UI native input verification requires macOS.");
 }
+assertCellBrowserHost();
 
 try {
   execFileSync("osascript", [
@@ -46,10 +48,9 @@ const projects = process.argv.length > 2
   : ["chromium", "webkit"];
 
 try {
-  execFileSync(resolve("node_modules/.bin/playwright"), [
-    "test",
+  execFileSync(process.execPath, [
+    resolve("scripts/cell-ui/run-browser-tests.mjs"),
     "e2e/native-input.spec.ts",
-    "--config=apps/cell-ui/playwright.config.ts",
     ...projects.map((project) => `--project=${project}`),
     "--headed",
     "--workers=1",

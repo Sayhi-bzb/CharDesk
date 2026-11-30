@@ -1,8 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
+import { assertCellBrowserHost } from "../../scripts/cell-ui/browser-batch.mjs";
+
+if (!process.argv.includes("--list")) assertCellBrowserHost();
 
 const preview = process.env.CELL_UI_PREVIEW === "1";
 const port = process.env.PLAYWRIGHT_PORT ?? (preview ? "5191" : "5190");
 const baseURL = process.env.CELL_UI_BASE_URL ?? `http://127.0.0.1:${port}`;
+const connect = (wsEndpoint?: string) => wsEndpoint ? { connectOptions: { wsEndpoint } } : {};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -13,8 +17,8 @@ export default defineConfig({
   reporter: process.env.CI ? "line" : "html",
   use: { baseURL, trace: "on-first-retry" },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    { name: "chromium", use: { ...devices["Desktop Chrome"], ...connect(process.env.CHARDESK_CELL_E2E_CHROMIUM_WS) } },
+    { name: "webkit", use: { ...devices["Desktop Safari"], ...connect(process.env.CHARDESK_CELL_E2E_WEBKIT_WS) } },
   ],
   webServer: process.env.CELL_UI_BASE_URL ? undefined : {
     command: preview

@@ -3,6 +3,8 @@ import path from 'node:path'
 
 export const isCellInput = file => file.startsWith('packages/cell-ui/')
   || file.startsWith('apps/cell-ui/')
+  || file === 'scripts/cell-ui/browser-batch.mjs'
+  || file === 'scripts/cell-ui/run-browser-tests.mjs'
   || file.startsWith('packages/docs-ui/')
 
 const leafTests = {

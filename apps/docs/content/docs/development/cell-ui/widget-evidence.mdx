@@ -18,3 +18,9 @@ description: Contract, browser, accessibility, and editor scroll verification ev
 | Combobox structure and editing | [Headless](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/combobox.test.tsx), [browser](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/browser-combobox.dom.test.tsx) |
 
 [Public components](https://ui.chardesk.com/#/components/button) · [Widget tests](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/complex-widgets.test.tsx) · [Browser tests](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/browser.dom.test.tsx) · [Editor scroll E2E](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/cell-ui/e2e/editor-scroll.spec.ts)
+
+## Browser launch
+
+Use Verify's `cell-e2e` phase or `npm run test:e2e -w @chardesk/cell-ui-site -- <spec>`. On macOS, use the authorized host for browser runs. The entry point rejects the known restricted Codex host before launch. Test listing stays available there. The runner preflights each selected engine once and reuses its browser for the batch. A startup or connection error stops the batch.
+
+Standalone probes use `withCellBrowserBatch(projects, launch, run)` from the [shared helper](https://github.com/Sayhi-bzb/CharDesk/blob/main/scripts/cell-ui/browser-batch.mjs). Pass the Playwright launch function as `launch` and reuse the provided browsers from `run`. Keep the input and product assertions in the probe. If the authorized host is unavailable, record the skipped local run and use GitHub Verify for covered assertions.
