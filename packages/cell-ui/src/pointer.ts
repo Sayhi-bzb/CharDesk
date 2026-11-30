@@ -229,7 +229,8 @@ export const reorderDropForPoint = (
 export const commandForGestureSignal = (
   frame: FrameSnapshot,
   signal: GestureSignal,
-  focus: FocusManager
+  focus: FocusManager,
+  shift = false,
 ): WidgetCommand | null => {
   if (!validGestureCandidate(frame, signal)) return null;
   if (signal.kind === "tap" && signal.phase === "end") {
@@ -279,7 +280,7 @@ export const commandForGestureSignal = (
       return scrollCommandForOffset(frame, signal.targetId, { x: horizontal ? next : offset.x, y: horizontal ? offset.y : next });
     }
     const command = commandForInput(
-      { type: "pointer", phase: "up", point: signal.point, button: 0 },
+      { type: "pointer", phase: "up", point: signal.point, button: 0, shift },
       frame,
       focus
     );

@@ -1475,6 +1475,7 @@ function ResponsiveSurface() {
 const geometry = resolveCellSurfaceGeometry(surfaceElement);
 console.log(geometry?.viewport, geometry?.canvasRectPx);` },
       { id: "state", title: "State and commands", body: "Application state remains outside the renderer. Pass controlled values and focused IDs into descriptors, then handle CellSurface onCommand or use the matching /browser state adapter. Direct adapter dispatch has no presentation lifecycle." },
+      { id: "virtual-multiple-selection", title: "Virtual List multi-selection", body: "Set selectionMode to multiple on List and useCellVirtualListState. Space toggles an item. Shift with the arrow keys or a pointer extends the range while keeping its anchor.", link: { label: "Open the 100,000-row multi-select fixture", href: "#/__fixtures/virtualization-multiple" } },
       { id: "reordering", title: "Reordering", body: "Use List's reorderable capability with stable List and ListItem IDs. Pointer drag previews the row and insertion point; release or Alt+↑/↓ emits a reorder command. Application state owns the final order. Try the live host fixture to drag the visible Cell rows.", link: { label: "Open live drag fixture", href: "#/__fixtures/overlay-host" }, code: `import { useState } from "react";
 import { List, ListItem, Root, Text, reorderCellItems } from "@/lib/cell-ui";
 import { CellSurface } from "@/lib/cell-ui/browser";

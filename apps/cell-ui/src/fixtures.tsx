@@ -35,6 +35,10 @@ const fixtures: Record<string, Fixture> = {
     id: "overlay-host",
     load: () => import("./sections/overlay-host").then(({ OverlayHostDemo }) => ({ default: OverlayHostDemo })),
   },
+  "virtualization-multiple": {
+    id: "virtualization-multiple",
+    load: () => import("./sections/virtualization").then(({ MultipleVirtualizationDemo }) => ({ default: MultipleVirtualizationDemo })),
+  },
   virtualization: {
     id: "virtualization",
     load: () => import("./sections/virtualization").then(({ VirtualizationDemo }) => ({ default: VirtualizationDemo })),

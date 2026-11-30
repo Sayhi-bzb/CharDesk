@@ -173,6 +173,7 @@ export type WidgetNode = Readonly<{
   drag?: import("./react.js").BoxProps["drag"];
   drop?: import("./react.js").BoxProps["drop"];
   reorderable: boolean;
+  multipleSelection?: boolean;
   active: boolean;
   checked: CellCheckboxState;
   pressed: boolean;
@@ -403,6 +404,7 @@ export type SemanticNode = Readonly<{
   columnIndex?: number;
   rowCount?: number;
   columnCount?: number;
+  multiselectable?: boolean;
   positionInSet?: number;
   setSize?: number;
   orientation?: "horizontal" | "vertical";

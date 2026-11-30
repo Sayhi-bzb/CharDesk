@@ -338,7 +338,7 @@ export type ComboboxInputProps = Omit<TextInputProps, "variant"> & Readonly<{
 }>;
 export type ComboboxContentProps = SelectContentProps;
 export type ComboboxItemProps = Omit<SelectItemProps, "focused"> & Readonly<{ active?: boolean; hidden?: boolean }>;
-export type ListProps = NamedContainerProps & Readonly<{ style?: CellLayoutStyle; reorderable?: boolean }>;
+export type ListProps = NamedContainerProps & Readonly<{ style?: CellLayoutStyle; reorderable?: boolean; selectionMode?: "multiple" }>;
 export type ListItemProps = NamedContainerProps & Readonly<{
   focused?: boolean;
   selected?: boolean;
@@ -593,6 +593,7 @@ export type WidgetDescriptor = Readonly<{
   drag?: BoxProps["drag"];
   drop?: BoxProps["drop"];
   reorderable: boolean;
+  multipleSelection: boolean;
   active: boolean;
   checked: CellCheckboxState;
   pressed: boolean;
@@ -1324,6 +1325,7 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
     focused: props.focused === true,
     selected: props.selected === true,
     reorderable: kind === "list" && props.reorderable === true,
+    multipleSelection: kind === "list" && props.selectionMode === "multiple",
     active: props.active === true,
     checked: props.checked === "indeterminate" ? "indeterminate" : props.checked === true,
     pressed: props.pressed === true,
