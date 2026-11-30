@@ -61,7 +61,7 @@ Toast 内容由 `Toast` descriptor 持有 `tone`、`variant` 和 Rich 的 `frame
 | Slider | renderer-owned `━/─/┃` 单行轨道；pointer hover、keyboard focus 或 manipulating 只将 thumb Cell 切换为 `█`，轨道不反色、不增加 bold；可见 label/value 由外部 Cell 组合 | 单值 `value: number` 以 Slider ID 接收 `set-value`；双端 `value: [number, number]` 与 `thumbs` 以各端点 ID 接收命令；方向键一步、Page 十步、Home/End 端点；精确 tap/drag，无确认闪烁 |
 | 双端 Slider 内部 descriptor | 共享轨道的外侧 `─`、双 thumb 之间 `━`；两个端点独立 focus | 点击轨道选择最近端点，平局优先已 focus 端点再 lower；端点不交叉，区间不整体拖动；Semantic DOM 投影 named group 与两个受彼此约束的 numeric slider |
 | Select | 填充 Trigger＋`▾/▴`，Content 锚定并按 viewport 上下翻转，selected item 使用 `✓`；共享 inline chrome 固定左右 guard 及右侧间隔/标记 | focus 与 committed selection 分离；Trigger 只展开，item 的 Enter/click 立即提交并确认闪烁，确认结束后 dismiss；Escape/outside/blur 可提前关闭并保留提交值 |
-| Combobox | 单行填充 Input＋`▾/▴`，Content 复用 Select 的浮层、scroll、`✓` 和右侧保护 Cell；active item 临时反色 | 关闭时点击输入行任意位置展开；展开后文字区保留编辑，箭头及其尾部保护 Cell 切换关闭。DOM focus 始终留在 Input，`aria-activedescendant` 指向 active item；本地稳定子串过滤，Enter/click 提交，Escape/Tab/outside 恢复已选 label；IME 只在 composition commit 后过滤 |
+| Combobox | 单行填充 Input＋`▾/▴`，Content 复用 Select 的浮层、scroll、`✓` 和右侧保护 Cell；active item 临时反色 | 关闭时点击输入行任意位置展开；展开后文字区保留编辑，箭头及其尾部保护 Cell 切换关闭。编辑和候选导航期间 DOM focus 留在 Input，`aria-activedescendant` 指向 active item；本地稳定子串过滤，Enter/click 提交，Escape/Tab/outside 恢复已选 label；IME 只在 composition commit 后过滤 |
 | List | Item 左右各 1 Cell guard；guard 内侧为 2 Cell 选择列，selected 使用全局 `collectionSelectedIndicator`（默认 `✓`）；用户 padding 在 chrome 内侧叠加，整行临时反色 | Up/Down/Home/End 仅定位；完整 tap、Enter/Space 即时激活，无确认闪烁 |
 | Menu | 整行临时反色，无持久选择标记 | hover 更新临时导航目标；Up/Down/Home/End 导航；完整 tap、Enter/Space 在确认完成后执行，取消丢弃待执行动作 |
 | Tree | Item 左右各 1 Cell guard；内侧每层缩进 2 Cell，独立 `▾/▸` 展开列、`✓` 选择列及 label；用户 padding 叠加于 chrome 内侧 | Left/Right 层级导航；branch expand/collapse，leaf activate；无确认闪烁；折叠移除焦点后代时收敛到仍可用祖先 |
@@ -81,5 +81,7 @@ Dialog 的 Title 必须非空且为唯一直接子项，Description 至多一个
 AccordionItem 必须有稳定 `id`，直接包含 Trigger、Content（依此顺序）；`expanded` 受控，默认折叠。Group/Item 的 disabled 向内容控件传播。折叠保留 Widget Tree 与外部受控值，但退出布局、命中、Tab 和读屏；焦点从隐藏内容恢复至自身标题，再尝试同组后项／前项，且不逃离焦点域。Trigger 的 button/expanded/controls 与 Content 的具名 region 自动关联；内容内部控件保留自身键盘行为。
 
 Combobox 必须以一个 Input 开头，后接可选 Content；Content 只接受 Item 或空结果 Text。Input 与 Content 自动建立 controls/label 关系，至多一个 active Item 且必须匹配 `activeDescendantId`。关闭态显示并全选 committed label，使下一次输入替换而非追加；输入、候选 active、选择和浮层开关可分别受控。
+
+同一文档内，可信主指针命中 Surface 外不可聚焦的空白时，已开的 Combobox 请求关闭一次。宿主接受后恢复已选标签，提交零次选值，DOM 焦点留在 Surface 外。宿主拒绝关闭时保留弹层、草稿和选区。
 
 验证见 [Widget evidence](/development/cell-ui/widget-evidence)。
