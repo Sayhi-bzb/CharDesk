@@ -1,5 +1,6 @@
+import { createOverlays } from "@ui-sdk/core/overlays";
 import {
-  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect,
   useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +12,6 @@ export type CellOverlayDismissReason = "escape" | "outside";
 export type CellOverlayPlacement = "bottom-start" | "top-start" | "right-start" | "right-item" | "center" | "right";
 
 type OverlayEntry = Readonly<{
-  id: string;
   element: HTMLElement;
   anchor: Element | null;
   modal: boolean;
@@ -33,10 +33,11 @@ export function useCellOverlayLayer(): HTMLElement | null {
 
 export function CellOverlayHost({ children }: Readonly<{ children: ReactNode }>) {
   const [layer, setLayer] = useState<HTMLElement | null>(null);
-  const entries = useRef<OverlayEntry[]>([]);
+  const [overlays] = useState(createOverlays);
+  const entries = overlays.entries as () => readonly { data: OverlayEntry }[];
   const inerted = useRef(new Map<HTMLElement, boolean>());
   const syncInert = useCallback(() => {
-    if (entries.current.some((entry) => entry.modal)) {
+    if (entries().some(({ data }) => data.modal)) {
       for (const child of document.body.children) {
         if (!(child instanceof HTMLElement) || child === layer || inerted.current.has(child)) continue;
         inerted.current.set(child, child.inert);
@@ -46,7 +47,7 @@ export function CellOverlayHost({ children }: Readonly<{ children: ReactNode }>)
       for (const [child, previous] of inerted.current) child.inert = previous;
       inerted.current.clear();
     }
-  }, [layer]);
+  }, [entries, layer]);
   useEffect(() => {
     const element = document.createElement("div");
     element.dataset.cellOverlayHost = "";
@@ -59,24 +60,31 @@ export function CellOverlayHost({ children }: Readonly<{ children: ReactNode }>)
     return () => element.remove();
   }, []);
   const register = useCallback((entry: OverlayEntry) => {
-    entries.current.push(entry);
-    entries.current.forEach((item, index) => { item.element.style.zIndex = String(index + 1); });
-    syncInert();
-    return () => {
-      entries.current = entries.current.filter((item) => item.id !== entry.id);
-      entries.current.forEach((item, index) => { item.element.style.zIndex = String(index + 1); });
+    const id = overlays.mount("cell-overlay", entry, () => entry.element.isConnected);
+    return () => overlays.unmount(id);
+  }, [overlays]);
+  useLayoutEffect(() => {
+    const sync = () => {
+      entries().forEach(({ data }, index) => {
+        data.element.style.zIndex = String(index + 1);
+      });
       syncInert();
     };
-  }, [syncInert]);
-  useEffect(() => {
+    sync();
+    const unsubscribe = overlays.subscribe(sync);
     const observer = new MutationObserver(syncInert);
     observer.observe(document.body, { childList: true });
-    return () => { observer.disconnect(); entries.current = []; syncInert(); };
-  }, [syncInert]);
+    return () => {
+      unsubscribe();
+      observer.disconnect();
+      for (const [child, previous] of inerted.current) child.inert = previous;
+      inerted.current.clear();
+    };
+  }, [entries, overlays, syncInert]);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      const top = entries.current.at(-1);
+      const top = entries().at(-1)?.data;
       if (!top) return;
       event.preventDefault();
       event.stopPropagation();
@@ -84,7 +92,7 @@ export function CellOverlayHost({ children }: Readonly<{ children: ReactNode }>)
     };
     const pointerdown = (event: PointerEvent) => {
       const target = event.target;
-      for (const entry of [...entries.current].reverse()) {
+      for (const { data: entry } of [...entries()].reverse()) {
         const content = resolveCellOverlayContentRect(entry.element);
         const insideContent = content
           ? event.clientX >= content.left && event.clientX < content.right
@@ -105,7 +113,7 @@ export function CellOverlayHost({ children }: Readonly<{ children: ReactNode }>)
       document.removeEventListener("keydown", keydown, true);
       document.removeEventListener("pointerdown", pointerdown, true);
     };
-  }, []);
+  }, [entries]);
   const value = useMemo(() => ({ layer, register }), [layer, register]);
   return <OverlayHostContext.Provider value={value}>{children}</OverlayHostContext.Provider>;
 }
@@ -156,7 +164,6 @@ export function CellOverlayPortal({ open, anchor, placement = "bottom-start", mo
 }>) {
   const host = useContext(OverlayHostContext);
   if (!host) throw new Error("CellOverlayPortal requires CellOverlayHost.");
-  const id = useId();
   const elementRef = useRef<HTMLDivElement>(null);
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
@@ -205,7 +212,7 @@ export function CellOverlayPortal({ open, anchor, placement = "bottom-start", mo
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", update);
     document.addEventListener("cell-surface-geometry-change", update);
-    const unregister = host.register({ id, element, anchor: anchorElement, modal,
+    const unregister = host.register({ element, anchor: anchorElement, modal,
       closeOnOutsideClick, onDismiss: dismiss });
     const trapFocus = (event: KeyboardEvent) => {
       if (!modal || event.key !== "Tab" || event.defaultPrevented) return;
@@ -253,7 +260,7 @@ export function CellOverlayPortal({ open, anchor, placement = "bottom-start", mo
         if (target?.isConnected) target.focus({ preventScroll: true });
       }
     };
-  }, [anchor, closeOnOutsideClick, dismiss, host, id, modal, open, placement]);
+  }, [anchor, closeOnOutsideClick, dismiss, host, modal, open, placement]);
   return open && host.layer ? createPortal(
     <div ref={elementRef} data-cell-overlay-portal="" tabIndex={-1} onKeyDown={onKeyDown}
       role={role} aria-label={label} aria-modal={modal && role ? true : undefined}

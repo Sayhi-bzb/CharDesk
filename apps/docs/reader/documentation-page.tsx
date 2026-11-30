@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import { Box, Button, Markdown, Root, Text, type WidgetCommand } from '@chardesk/cell-ui';
 import { useCellScrollState } from '@chardesk/cell-ui/browser';
@@ -9,7 +9,9 @@ import { DocumentationArticleSurface } from '@chardesk/docs-ui/article';
 import { DocumentationLayout } from '@chardesk/docs-ui/layout';
 import { DocumentationNavigation, DocumentationContents, useVisibleDocumentationSection } from '@chardesk/docs-ui/navigation';
 import { useDocumentationLink } from '@chardesk/docs-ui/links';
-import { SearchDialog } from './search-box';
+import { dialog } from '@ui-sdk/core/dialog';
+import { usePrimitive } from '@ui-sdk/react/primitive';
+import { SearchDialog, type SearchDismiss } from './search-box';
 import type { loader } from './routes/article';
 
 type Data = Awaited<ReturnType<typeof loader>>;
@@ -26,8 +28,14 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
   useEffect(() => () => { for (const timer of timers.current.values()) clearTimeout(timer); }, []);
   const [interactive, setInteractive] = useState(false);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
   const restoreFocus = useRef<HTMLElement | null>(null);
+  const { api: searchApi, instance: search } = usePrimitive(dialog, {
+    onOpenChange(open) {
+      if (open) restoreFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    },
+  });
+  const readSearchOpen = useCallback(() => search.get().open, [search]);
+  const searchOpen = useSyncExternalStore(search.subscribe, readSearchOpen, readSearchOpen);
   const requestedSection = decodeURIComponent(hash.slice(1)) || null;
   const sections = useMemo(() => page.sections.map(section => ({ id: decodeURIComponent(section.url.slice(1)), label: section.title })), [page.sections]);
   const activeSection = useVisibleDocumentationSection(page.url, requestedSection, sections.map(section => section.id).join('\0'));
@@ -44,21 +52,26 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
     const frame = requestAnimationFrame(() => document.getElementById(requestedSection)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
   }, [requestedSection, page.slug]);
-  const openSearch = useCallback(() => {
-    restoreFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setSearchOpen(true);
-  }, []);
-  const closeSearch = () => {
-    setSearchOpen(false);
-    requestAnimationFrame(() => restoreFocus.current?.isConnected && restoreFocus.current.focus());
-  };
+  const closeSearch: SearchDismiss = (reason, event) => searchApi.close({ reason, event });
+  useLayoutEffect(() => {
+    if (searchOpen || !restoreFocus.current) return;
+    const target = restoreFocus.current;
+    const frame = requestAnimationFrame(() => {
+      restoreFocus.current = null;
+      if (target.isConnected) target.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [searchOpen]);
   useLayoutEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchApi.setOpen(true, { reason: 'shortcut', event });
+      }
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [openSearch]);
+  }, [searchApi]);
   useEffect(() => {
     if (!appearanceReady) return;
     const frame = requestAnimationFrame(() => { setInteractive(true); onReady(); });
@@ -86,7 +99,7 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
   return <div data-manual-cell-ui={interactive ? 'ready' : 'loading'}>
     <DocumentationHeader brandLabel="Manual" brandHref="/"
       extraControls={<Button id="manual-header-search" label="Search the manual" variant="ghost"><Text>Search</Text></Button>}
-      onExtraCommand={command => { if (command.type === 'activate' && command.targetId === 'manual-header-search') openSearch(); }} />
+      onExtraCommand={command => { if (command.type === 'activate' && command.targetId === 'manual-header-search') searchApi.setOpen(true, { reason: 'trigger-press' }); }} />
     <DocumentationLayout>
       <DocumentationNavigation route={page.url} pageTitle={page.title} sections={sections} activeSection={activeSection}
         requestedSection={requestedSection} groups={groups} sectionHref={sectionHref} label="Manual" />

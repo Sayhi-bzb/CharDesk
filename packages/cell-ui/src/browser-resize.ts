@@ -1,3 +1,4 @@
+import { clamp, stepFromKey } from "@ui-sdk/core/number";
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 export type CellResizeHandleOrientation = "horizontal" | "vertical";
@@ -33,8 +34,9 @@ export const useCellResizeHandle = (options: Readonly<{
   const [dragging, setDragging] = useState(false);
   const startRef = useRef<{ coordinate: number; value: number; pointerId: number } | null>(null);
   const axis = options.orientation === "vertical" ? "x" : "y";
-  const clamp = useCallback((value: number) => Math.max(options.min, Math.min(options.max, value)), [options.max, options.min]);
-  const update = useCallback((value: number) => options.onChange(clamp(Math.round(value))), [clamp, options]);
+  const update = useCallback((value: number) => {
+    options.onChange(clamp(Math.round(value), options.min, Math.max(options.min, options.max)));
+  }, [options]);
   const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -55,12 +57,17 @@ export const useCellResizeHandle = (options: Readonly<{
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }, []);
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
-    const positive = axis === "x" ? event.key === "ArrowRight" : event.key === "ArrowDown";
-    const negative = axis === "x" ? event.key === "ArrowLeft" : event.key === "ArrowUp";
-    const step = options.step ?? 1;
-    const next = event.key === "Home" ? options.min : event.key === "End" ? options.max
-      : positive ? options.value + step : negative ? options.value - step : null;
-    if (next === null) return;
+    if (event.key === "PageUp" || event.key === "PageDown") return;
+    const horizontal = axis === "x";
+    const move = stepFromKey({ key: event.key }, { arrows: horizontal ? "horizontal" : "vertical" });
+    if (!move) return;
+    let next: number;
+    if (move.bound) {
+      next = options[move.bound];
+    } else {
+      const step = (options.step ?? 1) * (horizontal ? 1 : -1);
+      next = options.value + move.direction * step;
+    }
     event.preventDefault();
     update(next);
   }, [axis, options.max, options.min, options.step, options.value, update]);

@@ -1,3 +1,4 @@
+import { clamp } from "@ui-sdk/core/number";
 import { thumbAxis, thumbCellSpan } from "./scrollbar.js";
 import type { CellPoint, CellRect, CellSize, FrameSnapshot, ScrollMetrics, WidgetId, WidgetNode } from "./types.js";
 import type { WidgetCommand } from "./interaction.js";
@@ -22,8 +23,8 @@ export const scrollOffsetFor = (node: WidgetNode): CellPoint => node.textEditor
   : node.scrollOffset;
 
 export const clampScrollOffset = (offset: CellPoint, metrics: ScrollMetrics): CellPoint => ({
-  x: Math.max(0, Math.min(metrics.maxOffset.x, Math.trunc(offset.x))),
-  y: Math.max(0, Math.min(metrics.maxOffset.y, Math.trunc(offset.y))),
+  x: clamp(Math.trunc(offset.x), 0, metrics.maxOffset.x),
+  y: clamp(Math.trunc(offset.y), 0, metrics.maxOffset.y),
 });
 
 export const scrollViewportCommands = (frame: FrameSnapshot): readonly WidgetCommand[] => {
@@ -65,8 +66,8 @@ export const computeScrollMetrics = (
     y: Math.max(0, (fitHeight ? viewport.height : extent.height) - viewport.height),
   };
   const effectiveOffset = {
-    x: Math.max(0, Math.min(maxOffset.x, offset.x)),
-    y: Math.max(0, Math.min(maxOffset.y, offset.y)),
+    x: clamp(offset.x, 0, maxOffset.x),
+    y: clamp(offset.y, 0, maxOffset.y),
   };
   const horizontalTrack = horizontal
     ? { x: railBounds.x, y: railBounds.y + railBounds.height - 1,

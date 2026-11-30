@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { CELL_SURFACE_GUARD_CELLS } from "@chardesk/cell-ui/browser";
-import { canvasFor, cellPoint, ownerBounds, ownerCells, readCellMetrics, readCellProbe } from "./helpers/cell-probe";
+import { canvasFor, cellPoint, clickCellTarget, ownerBounds, ownerCells, readCellMetrics, readCellProbe } from "./helpers/cell-probe";
 
 test("Menu page switches menubar categories, opens a submenu, and returns focus", async ({ page }) => {
   await page.goto("/#/components/menu");
@@ -282,6 +282,30 @@ test("Menu disabled configuration closes open menus and prevents activation", as
   await file.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu", { name: "File" })).toBeVisible();
+});
+
+test("Context Menu opens from the Canvas and closes through Escape, an item or an outside press", async ({ page }) => {
+  await page.goto("/#/components/context-menu");
+  const preview = page.locator('[data-cell-probe="component-context-menu"]');
+  const action = page.getByRole("menuitem", { name: "Context action" });
+  const open = async () => {
+    const point = await cellPoint(preview, 4, 3);
+    await page.mouse.click(point.x, point.y, { button: "right" });
+    await expect(action).toBeFocused();
+  };
+
+  await open();
+  await page.keyboard.press("Escape");
+  await expect(action).toHaveCount(0);
+
+  await open();
+  await clickCellTarget(action);
+  await expect(action).toHaveCount(0);
+
+  await open();
+  const viewport = page.viewportSize()!;
+  await page.mouse.click(viewport.width - 8, viewport.height - 8);
+  await expect(action).toHaveCount(0);
 });
 
 test("Toast page shows a timed notice without moving focus", async ({ page }) => {

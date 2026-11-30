@@ -3,6 +3,7 @@ import { isDescendantOf } from "./tree.js";
 import { accordionItem, accordionTriggers, accordionFocusCandidates } from "./accordion.js";
 import { isWidgetHidden } from "./widget-visibility.js";
 import { gridEntry, gridOwnerId, gridTarget } from "./grid-navigation.js";
+import { treeBranchFocus } from "./tree-navigation.js";
 import { commandForComboboxKey } from "./combobox.js";
 import { clampScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
 import type {
@@ -407,7 +408,7 @@ export const textEditorAtPoint = (
   frame: FrameSnapshot,
   point: CellPoint
 ): WidgetNode | undefined => {
-  let id = hitTest(frame.scene, point)[0];
+  let id: WidgetId | undefined = hitTest(frame.scene, point)[0];
   if (!id || !isInFocusScope(frame.tree, id)) return undefined;
   while (id) {
     const node = frame.tree.nodes.get(id);
@@ -726,22 +727,15 @@ export const commandForInput = (
   ) {
     return { type: "set-expanded", targetId: focused.id, expanded: true };
   }
-  if (focused?.kind === "tree-item" && input.key === "ArrowRight") {
-    if (focused.hasChildren && !focused.expanded) {
-      return { type: "set-expanded", targetId: focused.id, expanded: true };
+  if (focused?.kind === "tree-item" && (input.key === "ArrowRight" || input.key === "ArrowLeft")) {
+    const expand = input.key === "ArrowRight";
+    if (focused.hasChildren && focused.expanded !== expand) {
+      return { type: "set-expanded", targetId: focused.id, expanded: expand };
     }
-    const child = [...frame.tree.nodes.values()].find(
-      (node) => node.parentItemId === focused.id && !node.disabled
-    );
-    return child ? focusCommand(frame, child.id) : null;
-  }
-  if (focused?.kind === "tree-item" && input.key === "ArrowLeft") {
-    if (focused.hasChildren && focused.expanded) {
-      return { type: "set-expanded", targetId: focused.id, expanded: false };
-    }
-    return focused.parentItemId
-      ? focusCommand(frame, focused.parentItemId)
-      : null;
+    const items = [...frame.tree.nodes.values()].filter((node) => node.kind === "tree-item"
+      && collectionOwner(frame.tree, node.id)?.id === owner?.id);
+    const targetId = treeBranchFocus(items, focused, input.key);
+    return targetId ? focusCommand(frame, targetId) : null;
   }
   if (owner?.kind === "grid" && focused?.kind === "grid-cell" && (
     input.key === "ArrowUp"

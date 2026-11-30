@@ -457,22 +457,19 @@ export function AccordionExample() {
   {
     slug: "toggle", title: "Toggle",
     description: "Show a persistent mode with a status light, separate from interaction feedback.",
-    usage: `import { useState } from "react";
-import { Root, Toggle, Text } from "@chardesk/cell-ui";
-import { CellSurface } from "@chardesk/cell-ui/browser";
+    usage: `import { Root, Toggle, Text } from "@chardesk/cell-ui";
+import { CellSurface, useCellToggleState } from "@chardesk/cell-ui/browser";
 
 export function ToggleExample() {
-  const [pressed, setPressed] = useState(false);
+  const bold = useCellToggleState("bold");
   return (
     <CellSurface
       viewport={{ width: 12, height: 1 }}
-      onCommand={(command) => {
-        if (command.type === "activate" && command.targetId === "bold")
-          setPressed((value) => !value);
-      }}
+      onCommand={bold.dispatch}
+      renderSemanticNode={bold.renderSemanticNode}
     >
       <Root>
-        <Toggle id="bold" label="Bold" pressed={pressed}>
+        <Toggle id="bold" label="Bold" pressed={bold.pressed}>
           <Text>Bold</Text>
         </Toggle>
       </Root>
@@ -480,6 +477,7 @@ export function ToggleExample() {
   );
 }`,
     api: [
+      { name: "useCellToggleState", type: "(id, options?)", description: "Supplies SDK press state, Cell command dispatch, and a semantic host." },
       { name: "pressed?", type: "boolean", description: "Persistent pressed state; defaults to false." },
       { name: "disabled?", type: "boolean", description: "Prevents focus and activation." },
       { name: "children / label", type: "ReactNode / string", description: "Cell content and accessible name." },
@@ -934,36 +932,30 @@ export function ComboboxExample() {
     title: "Checkbox",
     description: "Toggle boolean or indeterminate state through one Cell command path.",
     usage: `import { useState } from "react";
-import {
-  Checkbox,
-  Root,
-  Text,
-  nextCellCheckboxState,
-  type CellCheckboxState,
-  type WidgetCommand,
-} from "@chardesk/cell-ui";
-import { CellSurface } from "@chardesk/cell-ui/browser";
+import { Checkbox, Root, Text, type WidgetCommand } from "@chardesk/cell-ui";
+import { CellSurface, useCellCheckboxState } from "@chardesk/cell-ui/browser";
 
 export function CheckboxExample() {
-  const [checked, setChecked] = useState<CellCheckboxState>("indeterminate");
+  const autosave = useCellCheckboxState("autosave", {
+    defaultChecked: "indeterminate",
+  });
   const [focusedId, setFocusedId] = useState("autosave");
   const dispatch = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
-    if (command.type === "activate" && command.targetId === "autosave") {
-      setChecked(nextCellCheckboxState);
-    }
+    autosave.dispatch(command);
   };
   return (
     <CellSurface
       focusedId={focusedId}
       onCommand={dispatch}
+      renderSemanticNode={autosave.renderSemanticNode}
       viewport={{ width: 24, height: 1 }}
     >
       <Root id="root">
         <Checkbox
           id="autosave"
           label="Autosave"
-          checked={checked}
+          checked={autosave.checked}
           focused={focusedId === "autosave"}
         >
           <Text>Autosave</Text>
@@ -979,7 +971,8 @@ export function CheckboxExample() {
       { name: "disabled?", type: "boolean", description: "Prevents focus, hover, and activation." },
       { name: "focused?", type: "boolean", description: "Controlled logical focus state." },
       { name: "children?", type: "ReactNode", description: "Cell-native label content." },
-      { name: "nextCellCheckboxState", type: "(CellCheckboxState) => CellCheckboxState", description: "Maps mixed to checked, then toggles the binary cycle." },
+      { name: "useCellCheckboxState", type: "(id, options?)", description: "Supplies SDK checked state, Cell command dispatch, and a semantic host." },
+      { name: "nextCellCheckboxState", type: "(CellCheckboxState) => CellCheckboxState", description: "Compatibility helper for Descriptor consumers that manage their own state." },
     ],
   },
   {
@@ -1049,18 +1042,29 @@ export function SliderExample() {
     composition: `Field (optional)
 └── TextInput | TextArea | Select | Combobox (exactly one)`,
     usage: `import { Field, Root, TextInput } from "@chardesk/cell-ui";
-import { CellSurface, useCellTextState } from "@chardesk/cell-ui/browser";
+import {
+  CellSurface,
+  useCellTextField,
+  useCellTextState,
+} from "@chardesk/cell-ui/browser";
 
 export function InputExample() {
   const input = useCellTextState("file-name", { value: "notes.txt" });
+  const field = useCellTextField({
+    fieldId: "file-name-field",
+    controlId: "file-name",
+    label: "File name",
+    error: input.snapshot.value ? undefined : "Required",
+  });
   return (
-    <CellSurface viewport={{ width: 36, height: 3 }} onCommand={input.dispatch}>
+    <CellSurface
+      viewport={{ width: 36, height: 3 }}
+      onCommand={input.dispatch}
+      renderSemanticNode={field.renderSemanticNode}
+      renderNativeTextarea={field.renderNativeTextarea}
+    >
       <Root id="root">
-        <Field
-          id="file-name-field"
-          label="File name"
-          error={input.snapshot.value ? undefined : "Required"}
-        >
+        <Field {...field.descriptor}>
           <TextInput id="file-name" state={input.snapshot} style={{ width: 36 }} />
         </Field>
       </Root>
@@ -1317,14 +1321,14 @@ export const guideContent: readonly GuideContent[] = [
     description: "Build Cell-native React interfaces for people and agents. People use the visible UI; agents inspect its editable source and committed frame to revise and verify it.",
     sections: [
       { id: "philosophy", title: "Why Cells?", body: "Try Theme and Sound below. Their labels, controls, and pointer targets share integer Cell geometry, so the interface a person uses can also be inspected in a committed frame. Cell UI ships as source you can change, with fewer built-in knobs to work around. Drag to select visible Unicode; hold Option (⌥) + Command (⌘) and drag on macOS, or Alt and drag on Windows/Linux, for a rectangular Cell Range.", link: { label: "Read the philosophy", href: "#/guides/philosophy" } },
-      { id: "settings", title: "Compose a settings panel", body: "Theme and Sound are ordinary app state. Select and Checkbox share the same Cell grid and input model; try the menu and the checkbox with pointer or keyboard.", demo: "settings", code: `const themeItems = [
+      { id: "settings", title: "Compose a settings panel", body: "Select and Checkbox share the same Cell grid and input model; try the menu and the checkbox with pointer or keyboard.", demo: "settings", code: `const themeItems = [
   { id: "light", label: "Light" },
   { id: "dark", label: "Dark" },
 ];
 const theme = useCellSelectState("theme", themeItems, { defaultSelectedId: "dark" });
-const [sound, setSound] = useState(true);
+const sound = useCellCheckboxState("sound", { defaultChecked: true });
 
-// Pass app-owned state into Select and Checkbox inside one Root.`, link: { label: "Select component", href: "#/components/select" } },
+// Project theme.selectedId and sound.checked inside one Root.`, link: { label: "Select component", href: "#/components/select" } },
       { id: "progress", title: "Show progress in text", body: "The outline, fill, and empty track are Unicode Cells, not a painted approximation. Start an upload and watch it advance in uneven steps.", demo: "progress", code: `const [progress, setProgress] = useState(0); // Your task updates this value.
 
 <Root>
@@ -1413,7 +1417,13 @@ export function MarkdownExample() {
     slug: "installation", title: "Installation",
     description: "Install the complete editable Cell UI source through the shadcn registry.",
     sections: [
-      { id: "configure", title: "Configure", body: "In your React project's components.json, add or merge these fields:", code: `{
+      {
+        id: "sdk-preview",
+        title: "UI SDK preview",
+        body: "UI SDK supplies shared interactions and Agent actions for the integrated controls. Cell UI owns the design and Canvas rendering. To install this preview, pass the linked Registry item URL to shadcn add. Shadcn installs the dependencies pinned in that item.",
+        link: { label: "Preview Registry item JSON", href: "/cell-ui.json" },
+      },
+      { id: "configure", title: "Configure", body: "For the published Cell UI registry, add or merge these fields in your React project's components.json:", code: `{
   "aliases": { "lib": "@/lib" },
   "registries": {
     "@chardesk": "https://sayhi-bzb.github.io/CharDesk/{name}.json"

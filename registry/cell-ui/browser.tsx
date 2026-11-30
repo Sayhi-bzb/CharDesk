@@ -1,5 +1,11 @@
+import { useSdkSingleSelection } from "./browser-single-selection.js";
 import { CELL_SURFACE_GUARD_CELLS, CellPresentationRegistry } from "./browser-presentation.js";
 import { CellSvgIconLayer, type CellSvgIcons } from "./browser-svg-icons.js";
+export { useCellTextField } from "./browser-field.js";
+export type { CellNativeTextareaRenderer } from "./browser-input.js";
+export { useCellAccordionState } from "./browser-accordion.js";
+export type { CellAccordionItem } from "./browser-accordion.js";
+export { useCellButtonAction, useCellCheckboxState, useCellToggleState } from "./browser-discrete-controls.js";
 export type { CellSvgIcons } from "./browser-svg-icons.js";
 import { createCellSurfaceGeometryTransform, registerCellSurfaceGeometry } from "./browser-surface-geometry.js";
 import type { CellSurfaceGeometryTransform } from "./browser-surface-geometry.js";
@@ -42,8 +48,10 @@ import {
   useMemo,
   useRef,
   useState,
+  isValidElement,
   useSyncExternalStore,
   type ClipboardEvent,
+  type ComponentProps,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
@@ -82,7 +90,8 @@ import {
   type CellDragState,
 } from "./drag.js";
 import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
-import { CellTextInputLayer } from "./browser-input.js";
+import { CellDefaultField, CellFieldControl, CellFieldErrorOutlet, CellFieldOutlets } from "./browser-field.js";
+import { CellTextInputLayer, type CellNativeTextareaRenderer } from "./browser-input.js";
 import { ariaDescribedBy } from "./browser-aria.js";
 import { keyInputFromKeyboardEvent } from "./keyboard/browser.js";
 import { isCellKeyPress } from "./keyboard.js";
@@ -156,6 +165,8 @@ export type { CellComboboxItem, CellComboboxState } from "./browser-combobox.js"
 export { keyInputFromKeyboardEvent } from "./keyboard/browser.js";
 export { useCellRangeState } from "./browser-range.js";
 export type { CellRangeState } from "./browser-range.js";
+export { useCellTabsState } from "./browser-tabs.js";
+export type { CellTabItem, CellTabsState } from "./browser-tabs.js";
 export { useCellScrollState } from "./browser-scroll.js";
 export type { CellScrollState } from "./browser-scroll.js";
 export {
@@ -163,7 +174,6 @@ export {
   useCellListState,
   useCellMenuState,
   useCellSelectState,
-  useCellTabsState,
   useCellTreeState,
 } from "./browser-collections.js";
 export type {
@@ -175,8 +185,6 @@ export type {
   CellMenuState,
   CellSelectItem,
   CellSelectState,
-  CellTabItem,
-  CellTabsState,
   CellTreeItem,
   CellTreeRow,
   CellTreeState,
@@ -248,8 +256,13 @@ export const useCellVirtualListState = <Item extends CellListItem>(
   const [focusedId, setFocusedId] = useState<WidgetId | null>(
     options.defaultFocusedId ?? options.defaultSelectedId ?? null
   );
-  const [selectedId, setSelectedId] = useState<WidgetId | null>(
-    options.defaultSelectedId ?? null
+  const selection = useSdkSingleSelection(
+    options.defaultSelectedId,
+    () => itemsRef.current.map(({ id }) => id),
+    (id) => {
+      const index = provider.indexOfRow(id);
+      return index !== undefined && !itemsRef.current[index]?.disabled;
+    },
   );
 
   useLayoutEffect(() => {
@@ -276,10 +289,8 @@ export const useCellVirtualListState = <Item extends CellListItem>(
   const dispatch = useCallback((command: WidgetCommand) => {
     if (command.type === "scroll" && command.targetId === options.scrollId) {
       const next = provider.scrollTo({ x: command.scrollX, y: command.scrollY });
-      const currentIndex = focusedId
-        ? itemsRef.current.findIndex((item) => item.id === focusedId)
-        : -1;
-      if (currentIndex < 0) return;
+      const currentIndex = focusedId === null ? undefined : provider.indexOfRow(focusedId);
+      if (currentIndex === undefined) return;
       const direction = command.page?.direction
         ?? (currentIndex < next.visibleRows.start ? 1 : -1);
       const desired = command.page
@@ -308,23 +319,24 @@ export const useCellVirtualListState = <Item extends CellListItem>(
       return;
     }
     if (command.type !== "focus" && command.type !== "activate") return;
-    if (!itemsRef.current.some((item) => item.id === command.targetId)) return;
+    const index = provider.indexOfRow(command.targetId);
+    if (index === undefined || itemsRef.current[index]?.disabled) return;
     setFocusedId(command.targetId);
     if (command.type === "focus" && command.reveal?.targetId === options.scrollId) {
       provider.scrollTo({ x: command.reveal.scrollX, y: command.reveal.scrollY });
     }
     if (command.type === "activate") {
-      setSelectedId(command.targetId);
+      selection.choose(command.targetId);
       options.onAction?.(command.targetId);
     }
-  }, [focusedId, options, provider, rowHeight]);
+  }, [focusedId, options, provider, rowHeight, selection]);
 
   return {
     rows: snapshot.cells
       .filter((cell) => cell.columnIndex === 0 && !cell.keptAlive)
       .map((cell) => ({ item: cell.row, index: cell.rowIndex })),
     focusedId,
-    selectedId,
+    selectedId: selection.selectedId,
     scrollY: snapshot.scrollOffset.y,
     totalHeight: snapshot.contentSize.height,
     paddingTop: snapshot.cacheRows.start * rowHeight,
@@ -473,13 +485,19 @@ const hiddenSemanticStyle: CSSProperties = {
   pointerEvents: "none",
 };
 
+export type CellSemanticRenderer = (node: SemanticNode, element: ReactElement<ComponentProps<"div">>) => ReactNode;
+
 export const SemanticDom = ({
+  renderSemanticNode,
+  fieldNodes,
   snapshot,
   onAction,
   showFocus,
   probeState,
 }: Readonly<{
   snapshot: SemanticSnapshot;
+  fieldNodes?: FrameSnapshot["tree"]["nodes"];
+  renderSemanticNode?: CellSemanticRenderer;
   onAction: (targetId: WidgetId, action: SemanticAction) => void;
   showFocus?: () => void;
   probeState?: Readonly<{
@@ -517,7 +535,7 @@ export const SemanticDom = ({
     const focusable = node.actions.includes("focus");
     const primaryAction = primarySemanticAction(node);
     const Element = node.role === "link" ? "a" : "div";
-    return (
+    const element = (
       <Element
         id={`cell-semantic-${node.id}`}
         key={node.id}
@@ -590,6 +608,18 @@ export const SemanticDom = ({
         {children.length > 0 ? children.map(renderNode) : node.label}
       </Element>
     );
+    const rendered = renderSemanticNode ? renderSemanticNode(node, element) : element;
+    if (node.role !== "alert" && node.role !== "button") return rendered;
+    const model = fieldNodes?.get(node.id);
+    if (!model?.field) return rendered;
+    if (model.kind === "text" && rendered === element) {
+      return <CellFieldErrorOutlet key={node.id} id={node.id} fieldId={model.field.id} fallback={element} />;
+    }
+    if (model.kind !== "select-trigger" || !isValidElement<ComponentProps<"div">>(rendered)) return rendered;
+    const native = rendered.type === "div" || rendered.type === "button";
+    return <CellDefaultField key={node.id} field={model.field}>
+      {native ? <CellFieldControl id={rendered.props.id ?? element.props.id} element={rendered} /> : rendered}
+    </CellDefaultField>;
   };
   const roots = snapshot.roots
     .map((id) => snapshot.nodes.get(id))
@@ -602,6 +632,8 @@ export const SemanticDom = ({
 };
 
 export type CellSurfaceProps = Readonly<{
+  renderSemanticNode?: CellSemanticRenderer;
+  renderNativeTextarea?: CellNativeTextareaRenderer;
   viewport: CellSize;
   overlayViewport?: CellSize;
   overlayPolicy?: CellOverlayViewportPolicy;
@@ -2237,9 +2269,11 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         pointerEvents: "auto",
         cursor: pointerAppearance.cursor,
       }} />}
-      {frame ? (
+      {frame && <CellFieldOutlets>
         <SemanticDom
           snapshot={frame.semantics}
+          fieldNodes={frame.tree.nodes}
+          renderSemanticNode={props.renderSemanticNode}
           probeState={{
             hoveredId,
             focusedId: frame.semantics.focusedId,
@@ -2263,13 +2297,12 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             setInputModality("keyboard");
           }}
         />
-      ) : null}
-      {frame ? (
         <CellTextInputLayer
           frame={frame}
           metrics={metrics}
           guardCells={guardCells}
           geometry={renderGeometry}
+          renderNativeTextarea={props.renderNativeTextarea}
           dispatch={dispatch}
           focusTarget={(targetId) => {
             if (focusRef.current.focusedId !== targetId) {
@@ -2277,7 +2310,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             }
           }}
         />
-      ) : null}
+      </CellFieldOutlets>}
     </div>
   );
 };

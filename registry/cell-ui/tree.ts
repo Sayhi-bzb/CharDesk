@@ -214,6 +214,7 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
       activeDescendantId: current.activeDescendantId,
       labelledById: current.labelledById,
       describedById: current.describedById,
+      ...(current.field ? { field: current.field } : {}),
       textEditor: current.textEditor,
       readOnly: current.readOnly,
       overlayPosition: current.overlayPosition,
@@ -284,7 +285,8 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
           throw new TypeError("Combobox must have at most one active Item matching Input.activeDescendantId.");
         }
         nodes.set(input.id, { ...input, controlsId: content.expanded ? content.id : null });
-        nodes.set(content.id, { ...content, labelledById: input.id });
+        const popupLabel = content.label?.trim() || input.label?.trim() || "Options";
+        nodes.set(content.id, { ...content, label: popupLabel });
       }
     }
     if (current.kind === "combobox-content" && childIds.some((child) => {

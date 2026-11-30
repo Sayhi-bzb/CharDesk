@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Box, Button, List, ListItem, Menu, MenuItem, Root, Text,
-  reorderCellItems, type WidgetCommand } from "@chardesk/cell-ui";
+  type WidgetCommand } from "@chardesk/cell-ui";
 import { CellAlertDialog, CellContextMenu, CellOverlayHost, CellPopover,
   CellToastViewport, useCellToastState } from "@chardesk/cell-ui/browser";
 import { GallerySurface } from "../appearance";
+import { reorderGalleryItemsWithSdk } from "../reorder-sdk";
 
 export function OverlayHostDemo() {
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
@@ -36,7 +37,7 @@ export function OverlayHostDemo() {
         <Root><Text>Saved to workspace</Text></Root>
       </GallerySurface>, durationMs: 3000 });
     }
-    if (event.type === "reorder") setLayers((current) => reorderCellItems(current, event.targetId, event.toIndex));
+    if (event.type === "reorder") setLayers((current) => reorderGalleryItemsWithSdk(current, event.targetId, event.toIndex));
   };
   return <CellOverlayHost>
     <div ref={setAnchor} data-testid="host-top-surface">

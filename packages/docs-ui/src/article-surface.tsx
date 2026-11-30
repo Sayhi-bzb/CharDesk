@@ -20,10 +20,12 @@ export type ArticleSurfaceProps = Readonly<{
   onHoverChange?: (targetId: string | null) => void;
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
   svgIcons?: CellSvgIcons;
+  renderSemanticNode?: CellSurfaceProps["renderSemanticNode"];
+  renderNativeTextarea?: CellSurfaceProps["renderNativeTextarea"];
 }>;
 
 export function ArticleSurface({ Surface, label, probeId, content, anchorIds, anchorTargets, regionIds = [],
-  regionsRef, onWidthChange, focusedId, onCommand, onHoverChange, onContextMenu, svgIcons }: ArticleSurfaceProps) {
+  regionsRef, onWidthChange, focusedId, onCommand, onHoverChange, onContextMenu, svgIcons, renderSemanticNode, renderNativeTextarea }: ArticleSurfaceProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(72);
   useLayoutEffect(() => {
@@ -63,7 +65,8 @@ export function ArticleSurface({ Surface, label, probeId, content, anchorIds, an
   return <div ref={hostRef} className="cell-article-block">
     {anchorIds.map((id) => <span key={id} id={id} className="cell-article-anchor" aria-hidden="true"
       style={{ top: (measured.anchors[id]! + CELL_SURFACE_GUARD_CELLS) * DEFAULT_CELL_UI_METRICS.cellHeight }} />)}
-    <Surface label={label} probeId={probeId} linearSelection svgIcons={svgIcons}
+    <Surface label={label} probeId={probeId} linearSelection svgIcons={svgIcons} renderSemanticNode={renderSemanticNode}
+      renderNativeTextarea={renderNativeTextarea}
       viewport={{ width, height: measured.height }} focusedId={focusedId}
       onCommand={onCommand} onHoverChange={onHoverChange} onContextMenu={onContextMenu}>
       {content}

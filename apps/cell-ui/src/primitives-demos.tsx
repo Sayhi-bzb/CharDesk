@@ -9,10 +9,10 @@ import {
   Split,
   Splitter,
   Text,
-  reorderCellItems,
   type WidgetCommand,
 } from "@chardesk/cell-ui";
 import { GallerySurface } from "./appearance";
+import { reorderGalleryItemsWithSdk } from "./reorder-sdk";
 import { ComponentPlayground } from "./component-playground";
 import { usePlaygroundFocus } from "./playground-controls";
 
@@ -60,7 +60,7 @@ export function ReorderingPrimitiveDemo({ probeId = "primitive-reordering" }: Re
   const dispatch = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
     if (command.type === "reorder") {
-      setItems((current) => [...reorderCellItems(current, command.targetId, command.toIndex)]);
+      setItems((current) => [...reorderGalleryItemsWithSdk(current, command.targetId, command.toIndex)]);
       setFocusedId(command.targetId);
     }
   };

@@ -60,6 +60,7 @@ export const ComplexWidgetsDemo = () => {
     defaultFocusedId: "menu-open",
   });
   const tree = useCellTreeState(treeItems, {
+    treeId: "file-tree",
     defaultExpandedIds: ["tree-src"],
   });
   const tabs = useCellTabsState(tabItems, {
@@ -84,6 +85,7 @@ export const ComplexWidgetsDemo = () => {
         onCommand={dispatch}
         label="Complex widget surface"
         probeId="complex"
+        renderSemanticNode={tree.renderSemanticNode}
       >
         <Root id="complex-root">
           <Menu id="file-menu" label="File menu" orientation="vertical">

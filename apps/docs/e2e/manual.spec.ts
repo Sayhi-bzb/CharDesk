@@ -221,13 +221,74 @@ test('search supports keyboard opening, network recovery and dismissal', async (
   await expect(page.getByRole('textbox', { name: 'Search the manual' })).toHaveCount(0);
 });
 
+test('search restores its opener after Escape, the Cell close button and the backdrop', async ({ page }) => {
+  await page.goto('/');
+  await ready(page);
+  const trigger = page.getByRole('button', { name: 'Search the manual' });
+  const search = page.getByRole('textbox', { name: 'Search the manual' });
+  const dialog = page.getByRole('dialog', { name: 'Search the manual' });
+  const expectClosed = async () => {
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  };
+
+  await trigger.press('Enter');
+  await expect(dialog).toHaveCount(1);
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(search).toBeFocused();
+  await search.press('Escape');
+  await expectClosed();
+
+  await trigger.press('Enter');
+  await clickCellTarget(page.getByRole('button', { name: 'Close search' }));
+  await expectClosed();
+
+  await trigger.press('Enter');
+  await page.locator('.manual-search-backdrop').click({ position: { x: 5, y: 5 } });
+  await expectClosed();
+});
+
 test('mobile uses the portal Accordion and persists its shared theme', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/editing/selection/'); await ready(page);
-  await clickCellTarget(page.getByRole('button', { name: /Browse documentation:/ }));
-  await clickCellTarget(page.getByRole('link', { name: 'Terminal canvas', exact: true }));
+  const nav = page.getByRole('navigation', { name: 'Manual' });
+  const trigger = nav.getByRole('button', { name: /Browse documentation:/ });
+  const terminal = nav.getByRole('link', { name: 'Terminal canvas', exact: true });
+  const panel = nav.getByRole('region', { name: /Browse documentation:/ });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(terminal).toHaveCount(0);
+
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible();
+  const panelId = await trigger.getAttribute('aria-controls');
+  expect(panelId).toBeTruthy();
+  await expect(panel).toHaveAttribute('id', panelId!);
+  const triggerId = await trigger.getAttribute('id');
+  expect(triggerId).toBeTruthy();
+  await expect(panel).toHaveAttribute('aria-labelledby', triggerId!);
+  await expect(trigger).toBeFocused();
+
+  await terminal.focus();
+  await expect(terminal).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toHaveCount(0);
+
+  await clickCellTarget(trigger);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await trigger.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
+  await clickCellTarget(trigger);
+  await clickCellTarget(terminal);
   await ready(page);
   await expect(page.getByRole('heading', { name: 'Terminal canvas', exact: true, level: 1 })).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await clickCellTarget(page.getByRole('button', { name: /^(Dark|Light)$/ }));
   const theme = await page.locator('html').getAttribute('data-gallery-theme');
   await page.reload(); await ready(page);

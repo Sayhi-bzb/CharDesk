@@ -1,3 +1,4 @@
+import { stepValue } from "@ui-sdk/core/number";
 import type { WidgetNode, WidgetTree } from "./types.js";
 
 type CellSliderRange = Readonly<{
@@ -58,7 +59,17 @@ export const stepCellSliderValue = (
   count = 1
 ): number => {
   let current = normalizeCellSliderValue(value, range);
-  for (let index = 0; index < Math.max(1, Math.trunc(count)); index += 1) {
+  const steps = Math.max(1, Math.trunc(count));
+  if (
+    Number.isInteger(range.min) && Number.isInteger(range.max) && Number.isInteger(range.step)
+    && !Object.is(range.min, -0) && !Object.is(range.max, -0)
+    && range.min >= -1e12 && range.max <= 1e12
+    && range.step > 0 && range.max > range.min && (range.max - range.min) % range.step === 0
+    && steps <= 10
+  ) {
+    return stepValue(current, direction * steps, range);
+  }
+  for (let index = 0; index < steps; index += 1) {
     if (direction > 0) {
       if (current >= range.max) return range.max;
       const nextIndex = Math.floor((current - range.min) / range.step + 1e-12) + 1;

@@ -10,7 +10,7 @@ Try Theme and Sound below. Their labels, controls, and pointer targets share int
 
 ## Compose a settings panel
 
-Theme and Sound are ordinary app state. Select and Checkbox share the same Cell grid and input model; try the menu and the checkbox with pointer or keyboard.
+Select and Checkbox share the same Cell grid and input model; try the menu and the checkbox with pointer or keyboard.
 
 ```tsx
 const themeItems = [
@@ -18,9 +18,9 @@ const themeItems = [
   { id: "dark", label: "Dark" },
 ];
 const theme = useCellSelectState("theme", themeItems, { defaultSelectedId: "dark" });
-const [sound, setSound] = useState(true);
+const sound = useCellCheckboxState("sound", { defaultChecked: true });
 
-// Pass app-owned state into Select and Checkbox inside one Root.
+// Project theme.selectedId and sound.checked inside one Root.
 ```
 
 [Select component](https://ui.chardesk.com/#/components/select)

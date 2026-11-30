@@ -5,9 +5,11 @@ import { DocumentationSurface } from '@chardesk/docs-ui/appearance';
 import { useDocumentationLink } from '@chardesk/docs-ui/links';
 import { searchManual, type SearchPage } from './search';
 
-export function SearchDialog({ onClose }: { onClose: () => void }) {
+export type SearchDismiss = (reason: 'close-press' | 'escape-key' | 'outside-press' | 'imperative', event?: Event) => boolean;
+
+export function SearchDialog({ onClose }: { onClose: SearchDismiss }) {
   const openLink = useDocumentationLink();
-  const openResult = (href: string, target?: '_blank') => { onClose(); openLink(href, target); };
+  const openResult = (href: string, target?: '_blank') => { if (onClose('imperative')) openLink(href, target); };
   const host = useRef<HTMLDivElement>(null);
   const text = useCellTextState('manual-search-input');
   const scroll = useCellScrollState();
@@ -40,14 +42,15 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   const onCommand = (command: WidgetCommand) => {
     text.dispatch(command); scroll.dispatch(command);
     if (command.type === 'focus') setFocusedId(command.targetId);
-    if (command.type === 'dismiss' || command.type === 'activate' && command.targetId === 'manual-search-close') onClose();
+    if (command.type === 'dismiss' && command.targetId === 'manual-search-dialog') onClose('imperative');
+    if (command.type === 'activate' && command.targetId === 'manual-search-close') onClose('close-press');
     if (command.type === 'open-link') openResult(command.href, command.target);
     if (command.type === 'activate' && command.targetId === 'manual-search-retry') setAttempt(value => value + 1);
   };
   const offset = scroll.offset('manual-search-scroll');
-  return <div className="manual-search-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }} onKeyDownCapture={event => {
+  return <div className="manual-search-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose('outside-press', event.nativeEvent); }} onKeyDownCapture={event => {
     if (event.nativeEvent.isComposing || text.snapshot.composition) return;
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose('escape-key', event.nativeEvent); }
     if (event.key === 'Enter' && event.target instanceof HTMLTextAreaElement && results[0]) {
       event.preventDefault(); event.stopPropagation(); openResult(results[0].url);
     }

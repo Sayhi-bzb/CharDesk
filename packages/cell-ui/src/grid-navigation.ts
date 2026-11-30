@@ -1,3 +1,4 @@
+import { nearestInDirection, type SpatialRect } from "@ui-sdk/core";
 import type { WidgetId, WidgetNode, WidgetTree } from "./types.js";
 
 export const gridOwnerId = (tree: WidgetTree, id: WidgetId): WidgetId | null => {
@@ -15,18 +16,31 @@ export const gridEntry = (items: readonly WidgetNode[], remembered?: WidgetId): 
   return cells.find((cell) => cell.id === remembered) ?? cells.find((cell) => cell.selected) ?? cells[0];
 };
 
+const gridPosition = (row: number, column: number): SpatialRect => ({
+  left: column, right: column, top: row, bottom: row,
+});
+
 export const gridTarget = (items: readonly WidgetNode[], current: WidgetNode, key: string): WidgetId => {
   const row = current.rowIndex ?? 1;
   const column = current.columnIndex ?? 1;
-  const cells = orderedGridCells(items);
   if (key === "Home" || key === "End") {
-    const line = cells.filter((cell) => cell.rowIndex === row);
+    const line = orderedGridCells(items).filter((cell) => cell.rowIndex === row);
     return (key === "Home" ? line[0] : line.at(-1))?.id ?? current.id;
   }
+
   const horizontal = key === "ArrowLeft" || key === "ArrowRight";
-  const forward = key === "ArrowRight" || key === "ArrowDown";
-  const candidates = cells.filter((cell) => horizontal
-    ? cell.rowIndex === row && (forward ? cell.columnIndex! > column : cell.columnIndex! < column)
-    : cell.columnIndex === column && (forward ? cell.rowIndex! > row : cell.rowIndex! < row));
-  return (forward ? candidates[0] : candidates.at(-1))?.id ?? current.id;
+  const direction = key === "ArrowRight" || key === "ArrowDown" ? 1 : -1;
+  const candidates: { key: WidgetId; rect: SpatialRect }[] = [];
+  for (const cell of items) {
+    const { rowIndex, columnIndex } = cell;
+    if (cell.kind !== "grid-cell" || cell.disabled || rowIndex == null || columnIndex == null) continue;
+    if (horizontal ? rowIndex !== row : columnIndex !== column) continue;
+    candidates.push({ key: cell.id, rect: gridPosition(rowIndex, columnIndex) });
+  }
+  if (direction < 0) candidates.reverse();
+  return nearestInDirection(
+    gridPosition(row, column),
+    candidates,
+    horizontal ? [direction, 0] : [0, direction],
+  ) ?? current.id;
 };

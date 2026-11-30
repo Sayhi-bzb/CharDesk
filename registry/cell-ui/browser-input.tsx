@@ -1,5 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
+import { input, textarea } from "@ui-sdk/core/input";
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import {
+  cloneElement,
+  isValidElement,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,7 +14,11 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type ComponentPropsWithRef,
+  type ReactElement,
+  type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import type { CharDeskCellMetrics } from "@chardesk/rendering";
 import type { WidgetCommand } from "./interaction.js";
 import { keyInputFromKeyboardEvent } from "./keyboard/browser.js";
@@ -18,13 +26,15 @@ import { isCellKeyPress, textCommandForKeyInput } from "./keyboard.js";
 import {
   CellTextEditor,
   getCellTextPresentation,
+  normalizeCellTextValue,
   type CellTextCommand,
   type CellTextEditorOptions,
   type CellTextSnapshot,
 } from "./text.js";
-import type { FrameSnapshot, WidgetId, WidgetNode } from "./types.js";
+import type { FrameSnapshot, SemanticNode, WidgetId, WidgetNode } from "./types.js";
 import { commandForComboboxKey } from "./combobox.js";
 import { ariaDescribedBy } from "./browser-aria.js";
+import { CellDefaultField, CellFieldControl } from "./browser-field.js";
 import type { CellSurfaceGeometryTransform } from "./browser-surface-geometry.js";
 
 export type CellTextState = Readonly<{
@@ -108,15 +118,50 @@ const baseTextareaStyle: CSSProperties = {
   whiteSpace: "pre",
 };
 
+type NativeTextarea = ReactElement<ComponentPropsWithRef<"textarea">>;
+type NativeTextareaWrapperProps = Readonly<{
+  element: NativeTextarea;
+  render: (element: NativeTextarea) => ReactElement | null;
+}>;
+
+export function CellOwnedNativeTextarea({ element, render }: NativeTextareaWrapperProps) {
+  return render(element);
+}
+
+export type CellNativeTextareaRenderer = (node: SemanticNode, textarea: NativeTextarea) => ReactElement | null;
+
 type ManagedCellTextareaProps = Readonly<{
   node: WidgetNode;
   frame: FrameSnapshot;
   metrics: CharDeskCellMetrics;
   guardCells?: number;
   geometry?: CellSurfaceGeometryTransform | null;
+  renderNativeTextarea?: CellNativeTextareaRenderer;
   dispatch: (command: WidgetCommand) => void;
   focusTarget: (id: WidgetId) => void;
 }>;
+
+function CellEditorSdkPart({ element, elementRef, multiline, value, disabled, readOnly, write, decorate }: {
+  element: ReactElement<ComponentPropsWithRef<"textarea">>;
+  elementRef: RefObject<HTMLTextAreaElement | null>;
+  multiline: boolean;
+  value: string;
+  disabled?: boolean;
+  readOnly?: boolean;
+  write: (value: string) => boolean;
+  decorate: (element: ReactElement<ComponentPropsWithRef<"textarea">>) => ReactElement | null;
+}) {
+  const sdk = usePrimitive(multiline ? textarea : input, {
+    value,
+    onValueChange(next, details) {
+      if (details.source === "agent" ? !write(next) : details.reason !== "input-change") details.cancel();
+    },
+  });
+  return usePart(sdk, "root", { disabled, readOnly }, {
+    ref: elementRef,
+    render: ({ ref }) => decorate(cloneElement(element, { ref })) ?? <></>,
+  }, "textarea");
+}
 
 const ManagedCellTextarea = ({
   node,
@@ -124,6 +169,7 @@ const ManagedCellTextarea = ({
   metrics,
   guardCells = 0,
   geometry,
+  renderNativeTextarea,
   dispatch,
   focusTarget,
 }: ManagedCellTextareaProps) => {
@@ -138,6 +184,7 @@ const ManagedCellTextarea = ({
   const selectionAnchor = snapshot.selection.anchor;
   const selectionHead = snapshot.selection.head;
   const value = snapshot.value;
+  const committedValue = useRef(value);
   const caretCell = {
     x: Math.max(inputBounds.x, Math.min(layout.caret.x, inputBounds.x + inputBounds.width - 1)),
     y: Math.max(inputBounds.y, Math.min(layout.caret.y, inputBounds.y + inputBounds.height - 1)),
@@ -145,6 +192,7 @@ const ManagedCellTextarea = ({
   const caretRect = geometry?.sceneToSurfaceRect({ ...caretCell, width: 1, height: 1 });
 
   useLayoutEffect(() => {
+    committedValue.current = value;
     const textarea = ref.current;
     if (!textarea || composing.current) return;
     if (textarea.value !== value) textarea.value = value;
@@ -155,6 +203,14 @@ const ManagedCellTextarea = ({
   const send = (command: CellTextCommand) => {
     if (node.disabled || (node.readOnly && changesDocument(command))) return;
     dispatch({ type: "text", targetId: node.id, command });
+  };
+
+  const write = (next: string) => {
+    if (node.disabled || node.readOnly || composing.current || snapshot.composition !== null) return false;
+    if (typeof next !== "string" || normalizeCellTextValue(next, multiline) !== next) return false;
+    if (next === value) return true;
+    flushSync(() => send({ type: "replace-range", from: 0, to: value.length, text: next }));
+    return committedValue.current === next && ref.current?.value === next;
   };
 
   const onBeforeInput = (event: FormEvent<HTMLTextAreaElement>) => {
@@ -241,7 +297,7 @@ const ManagedCellTextarea = ({
     send({ type: "insert", text: event.clipboardData.getData("text/plain"), source: "paste" });
   };
 
-  return (
+  const element = (
     <textarea
       ref={ref}
       id={node.kind === "combobox-input" ? `cell-semantic-${node.id}` : undefined}
@@ -295,6 +351,28 @@ const ManagedCellTextarea = ({
       }}
     />
   );
+  const semantic = frame.semantics.nodes.get(node.id);
+  const decorate = (native: ReactElement<ComponentPropsWithRef<"textarea">>) => {
+    const rendered = semantic && renderNativeTextarea ? renderNativeTextarea(semantic, native) : native;
+    if (node.field && isValidElement<NativeTextareaWrapperProps>(rendered)
+      && rendered.type === CellOwnedNativeTextarea) {
+      return <CellDefaultField field={node.field}>
+        <CellFieldControl id={rendered.props.element.props.id ?? `cell-semantic-${node.id}`}
+          element={rendered.props.element}
+          decorate={(element) => isValidElement<ComponentPropsWithRef<"textarea">>(element)
+            && element.type === "textarea" ? cloneElement(rendered, { element }) : element} />
+      </CellDefaultField>;
+    }
+    if (!node.field || !isValidElement<ComponentPropsWithRef<"textarea">>(rendered)
+      || rendered.type !== "textarea") return rendered;
+    return <CellDefaultField field={node.field}>
+      <CellFieldControl id={rendered.props.id ?? `cell-semantic-${node.id}`} element={rendered} />
+    </CellDefaultField>;
+  };
+  return node.kind === "combobox-input"
+    ? decorate(element)
+    : <CellEditorSdkPart element={element} elementRef={ref} multiline={multiline}
+        value={value} disabled={node.disabled} readOnly={node.readOnly} write={write} decorate={decorate} />;
 };
 
 export const CellTextInputLayer = ({
@@ -302,6 +380,7 @@ export const CellTextInputLayer = ({
   metrics,
   guardCells,
   geometry,
+  renderNativeTextarea,
   dispatch,
   focusTarget,
 }: Readonly<{
@@ -309,6 +388,7 @@ export const CellTextInputLayer = ({
   metrics: CharDeskCellMetrics;
   guardCells?: number;
   geometry?: CellSurfaceGeometryTransform | null;
+  renderNativeTextarea?: CellNativeTextareaRenderer;
   dispatch: (command: WidgetCommand) => void;
   focusTarget: (id: WidgetId) => void;
 }>) => (
@@ -327,6 +407,7 @@ export const CellTextInputLayer = ({
           metrics={metrics}
           guardCells={guardCells}
           geometry={geometry}
+          renderNativeTextarea={renderNativeTextarea}
           dispatch={dispatch}
           focusTarget={focusTarget}
         />

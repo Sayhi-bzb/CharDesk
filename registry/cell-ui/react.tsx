@@ -8,6 +8,7 @@ import {
 } from "react";
 import type {
   CellCheckboxState,
+  CellFieldProjection,
   CellLayoutStyle,
   CellPoint,
   CellSingleLineInputStyle,
@@ -16,6 +17,7 @@ import type {
 } from "./types.js";
 import type { CellTextSnapshot } from "./text.js";
 import { getTextCellWidth } from "@chardesk/protocol";
+import { clamp } from "@ui-sdk/core/number";
 import { marked, type Token, type Tokens } from "marked";
 import { normalizeCellSliderValue, resolveCellSliderRange } from "./slider.js";
 import {
@@ -607,6 +609,7 @@ export type WidgetDescriptor = Readonly<{
   badgeTone: BadgeTone;
   invalid: boolean;
   describedById?: string;
+  field?: CellFieldProjection;
   sliderValue: number;
   sliderMin: number;
   sliderMax: number;
@@ -1011,12 +1014,13 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
     if (!expected) throw new TypeError("Field accepts TextInput, TextArea, Select, or Combobox.");
     const error = field.error?.trim() ? field.error : "";
     const errorId = `${field.id}-error`;
+    const projection = { id: field.id, label: field.label, error: error || undefined };
     const input = describe(field.children, recipe, presentation, false, cache);
     let matched = 0;
     const mark = (node: WidgetDescriptor): WidgetDescriptor => {
       if (node.kind === expected) {
         matched += 1;
-        return { ...node, label: field.label, invalid: !!error,
+        return { ...node, field: projection, label: field.label, invalid: !!error,
           ...(error ? { describedById: errorId } : {}) };
       }
       return { ...node, children: node.children.map(mark) };
@@ -1027,7 +1031,7 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
       <Text>{field.label}</Text>
     </Box>, recipe, presentation, false, cache);
     const errorNode = error ? describe(<Text id={errorId}>{`! ${error}`}</Text>, recipe, presentation, false, cache)
-      .map((node) => ({ ...node, invalid: true })) : [];
+      .map((node) => ({ ...node, field: projection, invalid: true })) : [];
     return [{ ...box!, children: [...box!.children, ...marked, ...errorNode] }];
   }
   if (element.type === Table) {
@@ -1328,7 +1332,7 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
       max: progressMax,
       value: props.value === null
         ? null
-        : Number.isFinite(props.value) ? Math.max(0, Math.min(props.value as number, progressMax)) : 0,
+        : Number.isFinite(props.value) ? clamp(props.value as number, 0, progressMax) : 0,
       valueText: typeof props.valueText === "string" ? props.valueText : undefined,
       number: props.number === true,
     } : null,

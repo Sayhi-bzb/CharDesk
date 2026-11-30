@@ -1,6 +1,10 @@
-import { useMemo, useState } from "react";
+import { combobox as sdkCombobox } from "@ui-sdk/core/combobox";
+import { usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive";
+import { cloneElement, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { CellOwnedNativeTextarea, type CellNativeTextareaRenderer } from "./browser-input.js";
 import type { WidgetCommand } from "./interaction.js";
-import { CellTextEditor, type CellTextSnapshot } from "./text.js";
+import { CellTextEditor, normalizeCellTextValue, type CellTextSnapshot } from "./text.js";
 import type { CellListItem } from "./browser-collections.js";
 import type { WidgetId } from "./types.js";
 
@@ -20,8 +24,20 @@ export type CellComboboxState = Readonly<{
   selectedItem: CellComboboxItem | null;
   query: string;
   scrollY: number;
+  renderNativeTextarea: CellNativeTextareaRenderer;
   dispatch: (command: WidgetCommand) => void;
 }>;
+
+function ComboboxRootPart({ sdk, element }: {
+  sdk: PrimitiveHandle<typeof sdkCombobox>;
+  element: Parameters<CellNativeTextareaRenderer>[1];
+}) {
+  return usePart(sdk, "root", {}, {
+    id: element.props.id,
+    ref: element.props.ref,
+    render: ({ ref }) => cloneElement(element, { ref }),
+  }, "textarea");
+}
 
 export const filterCellComboboxItems = (
   items: readonly CellComboboxItem[],
@@ -41,6 +57,7 @@ export const useCellComboboxState = (
     defaultQuery?: string;
     open?: boolean;
     defaultOpen?: boolean;
+    disabled?: boolean;
     onSelectionChange?: (id: WidgetId) => void;
     onQueryChange?: (query: string) => void;
     onOpenChange?: (open: boolean) => void;
@@ -51,15 +68,92 @@ export const useCellComboboxState = (
   const selectedControlled = Object.prototype.hasOwnProperty.call(options, "selectedId");
   const queryControlled = Object.prototype.hasOwnProperty.call(options, "query");
   const openControlled = Object.prototype.hasOwnProperty.call(options, "open");
-  const { onOpenChange, onQueryChange, onSelectionChange } = options;
-  const [internalSelectedId, setInternalSelectedId] = useState<WidgetId | null>(options.defaultSelectedId ?? null);
-  const [internalQuery, setInternalQuery] = useState(options.defaultQuery ?? "");
-  const [internalOpen, setInternalOpen] = useState(options.defaultOpen ?? false);
-  const selectedCandidate = selectedControlled ? options.selectedId ?? null : internalSelectedId;
-  const selectedId = items.some(({ id }) => id === selectedCandidate) ? selectedCandidate : null;
-  const selectedItem = items.find(({ id }) => id === selectedId) ?? null;
-  const query = queryControlled ? options.query ?? "" : internalQuery;
-  const open = openControlled ? options.open === true : internalOpen;
+  const liveEditor = useRef<CellTextEditor | null>(null);
+  const confirmingAgentClose = useRef(false);
+  const acceptsAgentChange = () => liveEditor.current !== null
+    && liveEditor.current.snapshot().composition === null && !options.disabled;
+  const sdkItems = useMemo(() => items.map(({ id, label, disabled }) => ({ value: id, label, disabled })), [items]);
+  const sdk = usePrimitive(sdkCombobox, {
+    items: sdkItems,
+    disabled: options.disabled,
+    ...(selectedControlled ? { value: options.selectedId ?? null } : { defaultValue: options.defaultSelectedId }),
+    ...(openControlled ? { open: options.open === true } : { defaultOpen: options.defaultOpen }),
+    ...(queryControlled ? { query: options.query ?? "" } : { defaultQuery: options.defaultQuery }),
+    onOpenChange(next, details): void {
+      if (details.source !== "agent") {
+        options.onOpenChange?.(next);
+        return;
+      }
+      if (!acceptsAgentChange()) {
+        details.cancel();
+        return;
+      }
+      if (openControlled) {
+        confirmingAgentClose.current = !next;
+        try {
+          flushSync(() => options.onOpenChange?.(next));
+        } finally {
+          confirmingAgentClose.current = false;
+        }
+        if (sdk.instance.get().open !== next) {
+          details.cancel();
+          return;
+        }
+      }
+      setDrafting(false);
+      sdk.api.setQuery("");
+      if (!openControlled) options.onOpenChange?.(next);
+    },
+    onQueryChange(next, details): void {
+      if (confirmingAgentClose.current && details.source === "programmatic" && details.reason === "imperative"
+        && next === (items.find(({ id }) => id === sdk.api.getValue())?.label ?? "")) {
+        details.cancel();
+        return;
+      }
+      if (details.source === "agent" && (!acceptsAgentChange()
+        || normalizeCellTextValue(next, false) !== next
+        || (next !== "" && !sdk.instance.get().open))) {
+        details.cancel();
+        return;
+      }
+      options.onQueryChange?.(next);
+    },
+    onValueChange(value, details): void {
+      const item = items.find(({ id }) => id === value);
+      if (!item || item.disabled || (details.source === "agent" && !acceptsAgentChange())) {
+        details.cancel();
+        return;
+      }
+      if (details.source !== "agent") {
+        options.onSelectionChange?.(item.id);
+        return;
+      }
+      if (selectedControlled) {
+        flushSync(() => options.onSelectionChange?.(item.id));
+        if (sdk.api.getValue() !== item.id) {
+          details.cancel();
+          return;
+        }
+      } else {
+        options.onSelectionChange?.(item.id);
+      }
+      sdk.api.setOpen(false);
+    },
+  });
+  const readOpen = () => sdk.instance.get().open;
+  const readValue = () => {
+    const value = sdk.instance.get().value;
+    return typeof value === "string" ? value : null;
+  };
+  const sdkOpen = useSyncExternalStore(sdk.instance.subscribe, readOpen, readOpen);
+  const sdkValue = useSyncExternalStore(sdk.instance.subscribe, readValue, readValue);
+  const readQuery = () => sdk.instance.get().query;
+  const sdkQuery = useSyncExternalStore(sdk.instance.subscribe, readQuery, readQuery);
+  const selectedCandidate = selectedControlled ? options.selectedId : sdkValue;
+  const selectedItem = items.find(({ id }) => id === selectedCandidate) ?? null;
+  const selectedId = selectedItem?.id ?? null;
+  const query = queryControlled ? options.query ?? "" : sdkQuery;
+  const open = openControlled ? options.open === true : sdkOpen;
   const [drafting, setDrafting] = useState(!!options.defaultOpen && !!options.defaultQuery);
   const filterQuery = drafting || query.length > 0 ? query : "";
   const filteredItems = useMemo(() => filterCellComboboxItems(items, filterQuery), [filterQuery, items]);
@@ -70,6 +164,10 @@ export const useCellComboboxState = (
     if (!open && selectedItem?.label) instance.dispatch({ type: "select-all" });
     return instance;
   });
+  useLayoutEffect(() => {
+    liveEditor.current = editor;
+    return () => { liveEditor.current = null; };
+  }, [editor]);
   const [inputSnapshot, setInputSnapshot] = useState(() => editor.snapshot());
   const [focusedId, setFocusedId] = useState<WidgetId | null>(inputId);
   const [activeId, setActiveId] = useState<WidgetId | null>(open ? preferredId : null);
@@ -81,12 +179,10 @@ export const useCellComboboxState = (
     setInputSnapshot(next);
   };
   const updateQuery = (next: string) => {
-    if (!queryControlled) setInternalQuery(next);
-    if (next !== query) onQueryChange?.(next);
+    if (next !== query) sdk.api.setQuery(next);
   };
   const updateOpen = (next: boolean) => {
-    if (!openControlled) setInternalOpen(next);
-    if (next !== open) onOpenChange?.(next);
+    if (next !== open && !sdk.api.setOpen(next)) return;
     setScrollY(0);
     if (next) {
       setDrafting(false);
@@ -129,10 +225,7 @@ export const useCellComboboxState = (
       if (next.value !== before.value) {
         setDrafting(true);
         updateQuery(next.value);
-        if (!open) {
-          if (!openControlled) setInternalOpen(true);
-          onOpenChange?.(true);
-        }
+        if (!open) sdk.api.setOpen(true, { reason: "input-change" });
       }
       return;
     }
@@ -155,8 +248,8 @@ export const useCellComboboxState = (
       return;
     }
     if (command.type === "activate" && enabled.some(({ id }) => id === command.targetId)) {
-      if (!selectedControlled) setInternalSelectedId(command.targetId);
-      if (command.targetId !== selectedId) onSelectionChange?.(command.targetId);
+      if (options.disabled) return;
+      if (command.targetId !== selectedId && !sdk.api.setValue(command.targetId)) return;
       const item = items.find(({ id }) => id === command.targetId)!;
       setDrafting(false);
       updateQuery("");
@@ -172,6 +265,10 @@ export const useCellComboboxState = (
     if (command.type === "scroll" && command.targetId === contentId) setScrollY(command.scrollY);
   };
 
-  return { id, inputId, contentId, items, filteredItems, inputSnapshot, open, focusedId, activeId,
+  const renderNativeTextarea: CellNativeTextareaRenderer = (node, element) => node.id === inputId
+    ? <CellOwnedNativeTextarea element={element} render={(native) => <ComboboxRootPart sdk={sdk} element={native} />} />
+    : element;
+
+  return { id, inputId, contentId, items, filteredItems, inputSnapshot, open, focusedId, activeId, renderNativeTextarea,
     selectedId, selectedItem, query, scrollY, dispatch };
 };
