@@ -30,10 +30,13 @@ export const scrollOffsetFor = (node: WidgetNode): CellPoint => node.textEditor
   ? { x: node.textEditor.scrollX, y: node.textEditor.scrollY }
   : node.scrollOffset;
 
-export const clampScrollOffset = (offset: CellPoint, metrics: ScrollMetrics): CellPoint => ({
-  x: clamp(Math.trunc(offset.x), 0, metrics.maxOffset.x),
-  y: clamp(Math.trunc(offset.y), 0, metrics.maxOffset.y),
+export const boundScrollOffset = (offset: CellPoint, maximum: CellPoint = { x: 0, y: 0 }): CellPoint => ({
+  x: clamp(offset.x, 0, maximum.x),
+  y: clamp(offset.y, 0, maximum.y),
 });
+
+export const clampScrollOffset = (offset: CellPoint, metrics: ScrollMetrics): CellPoint =>
+  boundScrollOffset({ x: Math.trunc(offset.x), y: Math.trunc(offset.y) }, metrics.maxOffset);
 
 export const scrollViewportCommands = (frame: FrameSnapshot): readonly WidgetCommand[] => {
   const commands: WidgetCommand[] = [];
@@ -73,10 +76,7 @@ export const computeScrollMetrics = (
     x: Math.max(0, (fitWidth ? viewport.width : extent.width) - viewport.width),
     y: Math.max(0, (fitHeight ? viewport.height : extent.height) - viewport.height),
   };
-  const effectiveOffset = {
-    x: clamp(offset.x, 0, maxOffset.x),
-    y: clamp(offset.y, 0, maxOffset.y),
-  };
+  const effectiveOffset = boundScrollOffset(offset, maxOffset);
   const horizontalTrack = horizontal
     ? { x: railBounds.x, y: railBounds.y + railBounds.height - 1,
         width: Math.max(0, railBounds.width - (vertical ? 1 : 0)), height: 1 }

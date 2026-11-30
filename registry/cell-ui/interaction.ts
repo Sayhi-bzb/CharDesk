@@ -6,7 +6,7 @@ import { isWidgetHidden } from "./widget-visibility.js";
 import { gridEntry, gridOwnerId, gridTarget } from "./grid-navigation.js";
 import { treeBranchFocus } from "./tree-navigation.js";
 import { commandForComboboxKey } from "./combobox.js";
-import { clampScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
+import { boundScrollOffset, clampScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
 import type {
   CellPoint,
   FrameSnapshot,
@@ -471,9 +471,10 @@ const scrollCommand = (
 ): WidgetCommand | null => {
   const scroll = scrollAncestor(frame, targetId);
   if (!scroll) return null;
-  const range = getScrollRange(frame, scroll.id);
-  const scrollX = Math.max(range.x.min, Math.min(range.x.max, scroll.scrollOffset.x + delta.x));
-  const scrollY = Math.max(range.y.min, Math.min(range.y.max, scroll.scrollOffset.y + delta.y));
+  const { x: scrollX, y: scrollY } = boundScrollOffset({
+    x: scroll.scrollOffset.x + delta.x,
+    y: scroll.scrollOffset.y + delta.y,
+  }, frame.scene.entries.get(scroll.id)?.scrollMetrics?.maxOffset);
   return scrollX === scroll.scrollOffset.x && scrollY === scroll.scrollOffset.y && !page
     ? null
     : {
@@ -497,8 +498,9 @@ const focusCommand = (
   while (id) {
     const scroll = frame.tree.nodes.get(id);
     if (!scroll) break;
-    const viewport = frame.scene.entries.get(id)?.scrollMetrics?.viewport;
-    if (viewport) {
+    const metrics = frame.scene.entries.get(id)?.scrollMetrics;
+    if (metrics) {
+      const { viewport, maxOffset } = metrics;
       const deltaX = bounds.x < viewport.x
         ? bounds.x - viewport.x
         : bounds.x + bounds.width > viewport.x + viewport.width
@@ -509,9 +511,10 @@ const focusCommand = (
         : bounds.y + bounds.height > viewport.y + viewport.height
           ? bounds.y + bounds.height - viewport.y - viewport.height
           : 0;
-      const range = getScrollRange(frame, id);
-      const scrollX = Math.max(range.x.min, Math.min(range.x.max, scroll.scrollOffset.x + deltaX));
-      const scrollY = Math.max(range.y.min, Math.min(range.y.max, scroll.scrollOffset.y + deltaY));
+      const { x: scrollX, y: scrollY } = boundScrollOffset({
+        x: scroll.scrollOffset.x + deltaX,
+        y: scroll.scrollOffset.y + deltaY,
+      }, maxOffset);
       if (scrollX !== scroll.scrollOffset.x || scrollY !== scroll.scrollOffset.y) {
         reveals.push({ targetId: id, scrollX, scrollY });
         bounds = {

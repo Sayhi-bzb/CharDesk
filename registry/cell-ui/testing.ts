@@ -28,6 +28,7 @@ import { textViewportCommands } from "./text-viewport.js";
 import { TestPilotTooltip } from "./testing-tooltip.js";
 import { scrollCommandForOffset, scrollOffsetFor, scrollViewportCommands } from "./scroll.js";
 import { getEventPath, hitTest } from "./scene.js";
+import { sceneDragAutoScrollRequest } from "./scene-drag.js";
 import { type CellUiThemeInput } from "./theme.js";
 import type { CellUiRecipe } from "./recipe.js";
 import type {
@@ -44,6 +45,7 @@ import type {
   WidgetTree,
 } from "./types.js";
 import type { CellInspection, CellProbeSnapshot } from "./probe.js";
+import type { CellAutoScrollRequest } from "./viewport.js";
 
 export type SemanticQuery = Readonly<{
   name?: string | RegExp;
@@ -54,6 +56,7 @@ export type TestPilotOptions = Readonly<{
   render: () => ReactElement<RootProps> | null;
   onCommand?: (command: WidgetCommand) => void;
   onDragStateChange?: (event: CellDragEvent) => void;
+  onAutoScrollRequest?: (request: CellAutoScrollRequest) => void;
   theme?: CellUiThemeInput;
   recipe?: CellUiRecipe;
   feedback?: Partial<CellFeedbackConfig>;
@@ -75,6 +78,7 @@ export class TestPilot {
   readonly #gestures = this.#controller.gestures;
   readonly #render: () => ReactElement<RootProps> | null;
   readonly #onDragStateChange: TestPilotOptions["onDragStateChange"];
+  readonly #onAutoScrollRequest: TestPilotOptions["onAutoScrollRequest"];
   readonly #onCommand: (command: WidgetCommand) => void;
   readonly #runtime: CellUiRuntime;
   readonly #tooltip: TestPilotTooltip | null;
@@ -87,6 +91,7 @@ export class TestPilot {
   constructor(options: TestPilotOptions) {
     this.#render = options.render;
     this.#onDragStateChange = options.onDragStateChange;
+    this.#onAutoScrollRequest = options.onAutoScrollRequest;
     this.#onCommand = options.onCommand ?? (() => undefined);
     const tooltip = options.tooltipClock ? new TestPilotTooltip(options.tooltipClock, () => this.#renderFrame()) : null;
     this.#tooltip = tooltip;
@@ -349,7 +354,13 @@ export class TestPilot {
 
   #applyGestureSignals(signals: readonly GestureSignal[]): void {
     for (const signal of signals) {
-      this.#emitSceneDrag(this.#controller.updateSceneDrag(this.#frame, signal));
+      const frame = this.#frame;
+      const drag = this.#controller.updateSceneDrag(frame, signal);
+      this.#emitSceneDrag(drag);
+      if (this.#onAutoScrollRequest) {
+        const request = sceneDragAutoScrollRequest(frame, drag);
+        if (request) this.#onAutoScrollRequest(request);
+      }
       this.#commit(commandForGestureSignal(this.#frame, signal, this.#focus));
     }
   }

@@ -1,12 +1,12 @@
 import { cellRectContainsPoint } from "@chardesk/cell-core";
 import { clamp } from "@ui-sdk/core/number";
 import type { FocusManager, WidgetCommand } from "./interaction.js";
-import { commandForInput, getScrollRange, topFocusScopeId, isInFocusScope } from "./interaction.js";
+import { commandForInput, topFocusScopeId, isInFocusScope } from "./interaction.js";
 import type { GestureCandidate, GestureSignal } from "./gestures.js";
 import { getEventPath, hitTestCell } from "./scene.js";
 import type { CellPoint, FrameSnapshot, WidgetId } from "./types.js";
 import { cellCenter } from "./scrollbar.js";
-import { scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
+import { boundScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
 import { isActionableKind, isPortalKind, supportsPressFeedback } from "./widget-capabilities.js";
 import { isMountedDragSource, isWidgetHidden } from "./widget-visibility.js";
 import {
@@ -380,9 +380,10 @@ export const commandForGestureSignal = (
   ) return null;
   const node = frame.tree.nodes.get(signal.targetId);
   if (!node || node.kind !== "scroll-area") return null;
-  const range = getScrollRange(frame, signal.targetId);
-  const scrollX = clamp(node.scrollOffset.x - signal.delta.x, range.x.min, range.x.max);
-  const scrollY = clamp(node.scrollOffset.y - signal.delta.y, range.y.min, range.y.max);
+  const { x: scrollX, y: scrollY } = boundScrollOffset({
+    x: node.scrollOffset.x - signal.delta.x,
+    y: node.scrollOffset.y - signal.delta.y,
+  }, frame.scene.entries.get(signal.targetId)?.scrollMetrics?.maxOffset);
   return scrollX === node.scrollOffset.x && scrollY === node.scrollOffset.y
     ? null
     : { type: "scroll", targetId: signal.targetId, scrollX, scrollY };
