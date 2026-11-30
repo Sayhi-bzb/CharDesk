@@ -1,3 +1,4 @@
+import { stepFromKey } from "@ui-sdk/core/number";
 import { hitTest } from "./scene.js";
 import { isDescendantOf } from "./tree.js";
 import { accordionItem, accordionTriggers, accordionFocusCandidates } from "./accordion.js";
@@ -670,15 +671,21 @@ export const commandForInput = (
     const targetId = focus.tab(frame.tree, input.modifiers.shift ? -1 : 1);
     return targetId ? focusCommand(frame, targetId) : null;
   }
-  if (focused?.kind === "resize-handle") {
-    const positive = focused.orientation === "vertical" ? input.key === "ArrowRight" : input.key === "ArrowDown";
-    const negative = focused.orientation === "vertical" ? input.key === "ArrowLeft" : input.key === "ArrowUp";
-    const resize = focused.resize;
-    const reverse = resize?.direction === "reverse";
-    const value = resize && (input.key === "Home" ? resize.min : input.key === "End" ? resize.max
-      : positive ? Math.min(resize.max, resize.value + (reverse ? -1 : 1))
-        : negative ? Math.max(resize.min, resize.value + (reverse ? 1 : -1)) : null);
-    if (value !== null && value !== undefined && value !== resize?.value) return { type: "set-value", targetId: focused.id, value };
+  if (focused?.kind === "resize-handle" && focused.resize) {
+    const { resize } = focused;
+    const horizontal = focused.orientation === "vertical";
+    const move = stepFromKey({ key: input.key }, { arrows: horizontal ? "horizontal" : "vertical" });
+    if (move?.bound || move?.size === "step") {
+      let value: number;
+      if (move.bound) {
+        value = resize[move.bound];
+      } else {
+        const direction = move.direction * (horizontal ? 1 : -1);
+        const next = resize.value + direction * (resize.direction === "reverse" ? -1 : 1);
+        value = direction > 0 ? Math.min(resize.max, next) : Math.max(resize.min, next);
+      }
+      if (value !== resize.value) return { type: "set-value", targetId: focused.id, value };
+    }
   }
   if (focused?.kind === "slider" || focused?.kind === "range-slider-thumb") {
     const context = focused.kind === "range-slider-thumb"
