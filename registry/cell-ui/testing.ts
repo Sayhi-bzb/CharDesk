@@ -154,6 +154,15 @@ export class TestPilot {
     await this.pause();
   }
 
+  async pointerCancel(pointerId = 1): Promise<void> {
+    this.#assertActive();
+    this.#controller.cancelSliderPointer(pointerId);
+    this.#gestures.cancel(pointerId);
+    this.#press.cancelPointer(pointerId);
+    this.#renderFrame();
+    await this.pause();
+  }
+
   async semanticAction(targetId: WidgetId, action: SemanticAction): Promise<void> {
     await this.input({ type: "semantic", targetId, action });
   }
@@ -257,6 +266,7 @@ export class TestPilot {
   dispose(): void {
     if (this.#disposed) return;
     this.#cancelActivationFeedback();
+    this.#controller.cancelSliderPointers();
     this.#gestures.sync(() => false);
     this.#runtime.dispose();
     this.#disposed = true;
@@ -303,8 +313,12 @@ export class TestPilot {
       },
     });
     const manipulatingBefore = this.#gestures.manipulatingIds;
-    const cancelledPointers = this.#gestures.sync((candidate) => validGestureCandidate(this.#frame, candidate));
+    const cancelledPointers = this.#gestures.sync((candidate, active) => {
+      const transactionalSlider = candidate.slider && this.#frame.tree.nodes.get(candidate.targetId)?.sliderTransactional;
+      return validGestureCandidate(this.#frame, candidate, active && transactionalSlider === true);
+    });
     const pressChanged = this.#controller.syncPress(this.#frame, cancelledPointers);
+    for (const pointerId of cancelledPointers) this.#controller.cancelSliderPointer(pointerId);
     const activationFeedbackChanged = this.#controller.sync(this.#frame);
     const manipulationChanged = !sameWidgetIdSet(manipulatingBefore, this.#gestures.manipulatingIds);
     if (pressChanged || activationFeedbackChanged || manipulationChanged) {
