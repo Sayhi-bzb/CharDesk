@@ -1,7 +1,9 @@
 import { ActivationFeedbackManager } from "./activation-feedback.js";
 import { CELL_ACTIVATION_BLINK_PHASE_MS, type ActivationBlinkCount } from "./activation-feedback-config.js";
 import { FocusManager, commandForInput, type WidgetCommand } from "./interaction.js";
-import { GestureManager, type GestureCandidate } from "./gestures.js";
+import { GestureManager, type GestureCandidate, type GestureSignal } from "./gestures.js";
+import { cancelCellDrag, type CellDragEvent, type CellDragState } from "./drag.js";
+import { sceneDragForSignal } from "./scene-drag.js";
 import { PressManager } from "./press.js";
 import { isCellKeyPress } from "./keyboard.js";
 import type { KeyInput } from "@chardesk/keyboard";
@@ -37,6 +39,7 @@ export class CellInteractionController {
   readonly press = new PressManager();
   readonly feedback = new ActivationFeedbackManager();
   readonly #sliderPointers = new Map<number, Readonly<{ targetId: WidgetId; value: number }>>();
+  #sceneDrag: CellDragState | null = null;
   #cancelTimer: (() => void) | null = null;
   #inputSource: "keyboard" | "pointer" = "keyboard";
   #hoveredId: WidgetId | null = null;
@@ -132,12 +135,35 @@ export class CellInteractionController {
     return !!command;
   }
 
-  beginPointer(frame: FrameSnapshot, pointerId: number, point: CellPoint, candidates: readonly GestureCandidate[], precisePoint?: CellPoint): void {
+  beginPointer(frame: FrameSnapshot, pointerId: number, point: CellPoint, candidates: readonly GestureCandidate[], precisePoint?: CellPoint): CellDragEvent | null {
+    const cancelledDrag = this.cancelSceneDrag(pointerId);
     this.hover(frame, point);
     this.cancelSliderPointer(pointerId);
     this.gestures.begin(pointerId, point, candidates, precisePoint);
     this.press.beginPointer(frame, pointerId, point);
     this.notify();
+    return cancelledDrag;
+  }
+
+  updateSceneDrag(frame: FrameSnapshot, signal: GestureSignal): CellDragEvent | null {
+    const event = sceneDragForSignal(frame, this.#sceneDrag, signal);
+    if (event) {
+      this.#sceneDrag = event.state.active ? event.state : null;
+      if (event.type === "cancel") this.gestures.cancel(signal.pointerId);
+    }
+    return event;
+  }
+
+  cancelSceneDrag(pointerId?: number): CellDragEvent | null {
+    const active = this.#sceneDrag;
+    if (!active || active.pointerId === null || (pointerId !== undefined && pointerId !== active.pointerId)) return null;
+    this.#sceneDrag = null;
+    this.gestures.cancel(active.pointerId);
+    return { type: "cancel", state: cancelCellDrag(active) };
+  }
+
+  cancelSceneDragFromKey(input: KeyInput): CellDragEvent | null {
+    return isCellKeyPress(input, "Escape") ? this.cancelSceneDrag() : null;
   }
 
   interceptPointer(frame: FrameSnapshot, point: CellPoint): boolean {

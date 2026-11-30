@@ -2,6 +2,7 @@ import type { CellFeedbackConfig } from "./feedback.js";
 import { isPrimitiveControlKind } from "./widget-capabilities.js";
 import type { ReactElement } from "react";
 import { CellBuffer } from "./buffer.js";
+import type { CellDragEvent } from "./drag.js";
 import { type GestureSignal } from "./gestures.js";
 import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
 import {
@@ -48,6 +49,7 @@ export type TestPilotOptions = Readonly<{
   viewport: CellSize;
   render: () => ReactElement<RootProps> | null;
   onCommand?: (command: WidgetCommand) => void;
+  onDragStateChange?: (event: CellDragEvent) => void;
   theme?: CellUiThemeInput;
   recipe?: CellUiRecipe;
   feedback?: Partial<CellFeedbackConfig>;
@@ -70,6 +72,7 @@ export class TestPilot {
   readonly #focus = this.#controller.focus;
   readonly #gestures = this.#controller.gestures;
   readonly #render: () => ReactElement<RootProps> | null;
+  readonly #onDragStateChange: TestPilotOptions["onDragStateChange"];
   readonly #onCommand: (command: WidgetCommand) => void;
   readonly #runtime: CellUiRuntime;
   #frame: FrameSnapshot;
@@ -77,6 +80,7 @@ export class TestPilot {
 
   constructor(options: TestPilotOptions) {
     this.#render = options.render;
+    this.#onDragStateChange = options.onDragStateChange;
     this.#onCommand = options.onCommand ?? (() => undefined);
     this.#runtime = new CellUiRuntime({
       viewport: options.viewport,
@@ -136,7 +140,8 @@ export class TestPilot {
     }
     const targetId = hitTest(this.#frame.scene, point)[0];
     const path = targetId ? getEventPath(this.#frame.scene, targetId) : [];
-    this.#controller.beginPointer(this.#frame, pointerId, point, gestureCandidatesForFrame(this.#frame, path, point, precisePoint), precisePoint);
+    const candidates = gestureCandidatesForFrame(this.#frame, path, point, precisePoint);
+    this.#emitSceneDrag(this.#controller.beginPointer(this.#frame, pointerId, point, candidates, precisePoint));
     await this.pause();
   }
 
@@ -157,6 +162,7 @@ export class TestPilot {
   async pointerCancel(pointerId = 1): Promise<void> {
     this.#assertActive();
     this.#controller.cancelSliderPointer(pointerId);
+    this.#emitSceneDrag(this.#controller.cancelSceneDrag(pointerId));
     this.#gestures.cancel(pointerId);
     this.#controller.syncPress(this.#frame, [pointerId]);
     this.#renderFrame();
@@ -169,8 +175,13 @@ export class TestPilot {
 
   async input(input: EngineInput): Promise<void> {
     this.#assertActive();
-    if (input.type === "key") this.#controller.key(this.#frame, input, this.#runtime.feedback.activationBlinkCount);
-    else this.#commit(commandForInput(input, this.#frame, this.#focus));
+    if (input.type === "key") {
+      const drag = this.#controller.cancelSceneDragFromKey(input);
+      if (drag) {
+        this.#emitSceneDrag(drag);
+        this.#renderFrame();
+      } else this.#controller.key(this.#frame, input, this.#runtime.feedback.activationBlinkCount);
+    } else this.#commit(commandForInput(input, this.#frame, this.#focus));
     await this.pause();
   }
 
@@ -267,6 +278,7 @@ export class TestPilot {
     if (this.#disposed) return;
     this.#cancelActivationFeedback();
     this.#controller.cancelSliderPointers();
+    this.#emitSceneDrag(this.#controller.cancelSceneDrag());
     this.#gestures.sync(() => false);
     this.#runtime.dispose();
     this.#disposed = true;
@@ -284,8 +296,13 @@ export class TestPilot {
     return this.#controller.cancel();
   }
 
+  #emitSceneDrag(event: CellDragEvent | null): void {
+    if (event) this.#onDragStateChange?.(event);
+  }
+
   #applyGestureSignals(signals: readonly GestureSignal[]): void {
     for (const signal of signals) {
+      this.#emitSceneDrag(this.#controller.updateSceneDrag(this.#frame, signal));
       this.#commit(commandForGestureSignal(this.#frame, signal, this.#focus));
     }
   }
@@ -314,11 +331,16 @@ export class TestPilot {
     });
     const manipulatingBefore = this.#gestures.manipulatingIds;
     const cancelledPointers = this.#gestures.sync((candidate, active) => {
-      const transactionalSlider = candidate.slider && this.#frame.tree.nodes.get(candidate.targetId)?.sliderTransactional;
-      return validGestureCandidate(this.#frame, candidate, active && transactionalSlider === true);
+      const node = this.#frame.tree.nodes.get(candidate.targetId);
+      const transactionalSlider = candidate.slider && node?.sliderTransactional;
+      const sceneDrag = candidate.kind === "drag" && node?.drag;
+      return validGestureCandidate(this.#frame, candidate, active && (transactionalSlider === true || !!sceneDrag));
     });
     const pressChanged = this.#controller.syncPress(this.#frame, cancelledPointers);
-    for (const pointerId of cancelledPointers) this.#controller.cancelSliderPointer(pointerId);
+    for (const pointerId of cancelledPointers) {
+      this.#controller.cancelSliderPointer(pointerId);
+      this.#emitSceneDrag(this.#controller.cancelSceneDrag(pointerId));
+    }
     const activationFeedbackChanged = this.#controller.sync(this.#frame);
     const manipulationChanged = !sameWidgetIdSet(manipulatingBefore, this.#gestures.manipulatingIds);
     if (pressChanged || activationFeedbackChanged || manipulationChanged) {
