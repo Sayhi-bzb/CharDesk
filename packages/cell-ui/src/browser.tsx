@@ -88,7 +88,8 @@ import { CellTextInputLayer, type CellNativeTextareaRenderer } from "./browser-i
 import { ariaDescribedBy } from "./browser-aria.js";
 import { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
 import { isCellKeyPress } from "./keyboard.js";
-import { cellAutoScrollRequest, type CellAutoScrollRequest } from "./viewport.js";
+import type { CellAutoScrollRequest } from "./viewport.js";
+import { sceneDragAutoScrollRequest } from "./scene-drag.js";
 import { useCellRangeState } from "./browser-range.js";
 import { offsetAtCellPoint } from "./text.js";
 import {
@@ -1875,10 +1876,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         eventsRef.current.captureDrag(current, signal.pointerId, signal.targetId, signal.point);
       }
       emitSceneDrag(drag);
-      if (drag?.type === "preview") {
-        const scrollViewport = getEventPath(current.scene, signal.targetId)
-          .map((id) => current.scene.entries.get(id)?.scrollMetrics?.viewport).find((rect) => !!rect);
-        const request = cellAutoScrollRequest(scrollViewport ?? current.scene.viewport, signal.point);
+      if (onAutoScrollRequestRef.current) {
+        const request = sceneDragAutoScrollRequest(current, drag);
         if (request) onAutoScrollRequestRef.current?.(request);
       }
       if (signal.kind === "drag" && current.tree.nodes.get(signal.targetId)?.kind === "list-item"

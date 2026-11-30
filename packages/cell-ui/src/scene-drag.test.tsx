@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import {
-  Box, DragSource, DropTarget, List, ListItem, Root, TestPilot, Text,
+  Box, DragSource, DropTarget, List, ListItem, Root, ScrollArea, TestPilot, Text,
   type WidgetCommand,
 } from "./index.js";
-import type { CellDragEvent } from "./editor.js";
+import type { CellAutoScrollRequest, CellDragEvent } from "./editor.js";
 
 const payload = { type: "asset", data: { value: 7 } };
 const point = (x: number, y = 1) => ({ x, y });
@@ -101,6 +101,64 @@ it("keeps one Scene drag owner and releases with a null target outside", async (
     await pilot.pointerUp(point(22), 1);
     expect(events.map(({ type }) => type)).toEqual(["start", "commit"]);
     expect(events.at(-1)!.state.targetId).toBeNull();
+  } finally { pilot.dispose(); }
+});
+
+it.each(["local", "scene"] as const)("observes edge requests in the %s viewport without scrolling", async (scope) => {
+  const events: (CellDragEvent | CellAutoScrollRequest)[] = [];
+  const commands: WidgetCommand[] = [];
+  const source = <DragSource id="source" payload={payload}
+    style={{ position: "absolute", left: 2, top: 1, width: 4, height: 2 }}><Text>Item</Text></DragSource>;
+  const pilot = new TestPilot({
+    viewport: { width: 26, height: 16 },
+    render: () => <Root><Box style={{ width: 26, height: 16 }}>
+      {scope === "scene" ? source
+        : <ScrollArea id="local" axis="y" style={{ position: "absolute", left: 4, top: 3, width: 12, height: 9 }}>
+          <Box style={{ height: 14 }}>{source}</Box>
+        </ScrollArea>}
+    </Box></Root>,
+    onDragStateChange: (event) => events.push(event),
+    onAutoScrollRequest: (request) => events.push(request),
+    onCommand: (command) => commands.push(command),
+  });
+  try {
+    const { x, y } = pilot.scene("source").layoutBounds;
+    const anchor = point(x + 0.25, y + 0.75);
+    const viewport = scope === "local"
+      ? pilot.scene("local").scrollMetrics!.viewport : pilot.scene().viewport;
+    const corner = point(viewport.x + viewport.width - 1, viewport.y);
+    const center = point(viewport.x + 4, viewport.y + 4);
+    const preciseCorner = point(corner.x + 0.75, corner.y + 0.5);
+    const down = (id: number) => pilot.pointerDown(point(x, y), id, anchor);
+    const edge = {
+      axis: "both", direction: "positive", velocity: 3,
+      pointer: corner, velocityX: 3, velocityY: -3,
+    };
+
+    await down(71);
+    await pilot.pointerMove(corner, 71, preciseCorner);
+    expect(events.map((event) => "type" in event ? event.type : event)).toEqual(["start"]);
+    await pilot.pointerMove(center, 71);
+    expect(events.map((event) => "type" in event ? event.type : event)).toEqual(["start", "preview"]);
+    await pilot.pointerMove(corner, 71, preciseCorner);
+    await pilot.pointerUp(corner, 71, preciseCorner);
+    await pilot.pointerUp(corner, 71);
+
+    await down(72);
+    await pilot.pointerMove(center, 72);
+    await pilot.pointerMove(corner, 72, preciseCorner);
+    await pilot.pointerCancel(72);
+    await pilot.pointerMove(corner, 72);
+    await pilot.pointerUp(corner, 72);
+
+    expect(events.map((event) => "type" in event ? event.type : event)).toEqual([
+      "start", "preview", "preview", edge, "commit", "start", "preview", edge, "cancel",
+    ]);
+    for (const index of [2, 4, 6, 8]) {
+      expect(events[index]).toMatchObject({ state: { origin: anchor, point: corner, precisePoint: preciseCorner,
+        delta: point(preciseCorner.x - anchor.x, preciseCorner.y - anchor.y) } });
+    }
+    expect(commands).toEqual([]);
   } finally { pilot.dispose(); }
 });
 

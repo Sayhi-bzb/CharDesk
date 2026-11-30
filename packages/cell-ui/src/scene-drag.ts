@@ -1,7 +1,19 @@
 import { beginCellDrag, cancelCellDrag, cellDropTargetAtPoint, commitCellDrag, updateCellDrag } from "./drag.js";
 import type { CellDragEvent, CellDragState } from "./drag.js";
 import type { GestureSignal } from "./gestures.js";
+import { getEventPath } from "./scene.js";
 import type { FrameSnapshot } from "./types.js";
+import { cellAutoScrollRequest, type CellAutoScrollRequest } from "./viewport.js";
+
+export function sceneDragAutoScrollRequest(
+  frame: FrameSnapshot,
+  drag: CellDragEvent | null,
+): CellAutoScrollRequest | null {
+  if (drag?.type !== "preview" || drag.state.sourceId === null || drag.state.point === null) return null;
+  const viewport = getEventPath(frame.scene, drag.state.sourceId)
+    .map((id) => frame.scene.entries.get(id)?.scrollMetrics?.viewport).find((rect) => !!rect);
+  return cellAutoScrollRequest(viewport ?? frame.scene.viewport, drag.state.point);
+}
 
 export function sceneDragForSignal(
   frame: FrameSnapshot,
