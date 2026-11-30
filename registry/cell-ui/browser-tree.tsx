@@ -4,7 +4,7 @@ import { cloneElement, type ComponentProps, type ReactElement } from "react";
 import type { CellTreeRow } from "./browser-collections.js";
 import type { CellSemanticRenderer } from "./browser.js";
 
-export function CellTreePart({ handle, element, row }: {
+function CellTreePart({ handle, element, row }: {
   handle: PrimitiveHandle<typeof tree>;
   element: ReactElement<ComponentProps<"div">>;
   row?: CellTreeRow;

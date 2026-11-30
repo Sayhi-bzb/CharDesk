@@ -3,6 +3,12 @@ title: UI SDK Maintenance for Cell UI
 description: Approved runtime, upgrade checks, and evidence for the Cell UI migration candidate.
 ---
 
+| Read this page when | Evaluating or preparing a UI SDK dependency upgrade for Cell UI. |
+| --- | --- |
+| First answer | Use the exact published Core and React version pair approved in the Cell UI manifest. |
+| Boundary | This page owns the upgrade process. [Widget evidence](/development/cell-ui/widget-evidence) owns the consumer contracts. |
+| Follow-up | Check the official release against the affected consumer before opening an upgrade PR. |
+
 ## Approved candidate
 
 The maintenance baseline is `f6bec9b34f1b38bf874c9e96bf7770dc3edef1b3`, the independently signed UI SDK beta.19 and Progress combination. Use the exact same published `@ui-sdk/core` and `@ui-sdk/react` release. The Cell UI package manifest owns the approved pins. Gallery and Docs mirror them, and Registry generation copies the package pins into the install item. The upstream React package's own peer range remains part of its published metadata.
