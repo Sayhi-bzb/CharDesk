@@ -546,6 +546,11 @@
           "target": "@lib/cell-ui/tabs.ts"
         },
         {
+          "path": "registry/cell-ui/testing-tooltip.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/testing-tooltip.ts"
+        },
+        {
           "path": "registry/cell-ui/testing.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/testing.ts"

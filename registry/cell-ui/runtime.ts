@@ -135,6 +135,7 @@ export class CellUiRuntime {
       animationTimeMs?: number;
       tooltipTargetId?: string | null;
       resolveFocusedId?: (tree: WidgetTree) => string | null;
+      resolveTooltipTargetId?: (tree: WidgetTree, visibleFocusedId: WidgetId | null) => WidgetId | null;
     }> = {}
   ): FrameSnapshot {
     if (this.#disposed) throw new Error("CellUiRuntime has been disposed.");
@@ -160,8 +161,11 @@ export class CellUiRuntime {
       ? Math.max(0, state.animationTimeMs)
       : 0;
     const activationFlashGroupId = state.activationFlashGroupId ?? null;
-    const tooltipTarget = state.tooltipTargetId
-      ? reconciliation.tree.nodes.get(state.tooltipTargetId)
+    const tooltipTargetId = state.tooltipTargetId === undefined
+      ? state.resolveTooltipTargetId?.(reconciliation.tree, focusVisible ? focusedId : null)
+      : state.tooltipTargetId;
+    const tooltipTarget = tooltipTargetId
+      ? reconciliation.tree.nodes.get(tooltipTargetId)
       : undefined;
     const activeTooltipTargetId = tooltipTarget && isFocusableKind(tooltipTarget.kind) && !tooltipTarget.disabled
       ? tooltipTarget.id : null;
