@@ -1688,6 +1688,51 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     }
   }, [cellRange, dispatchCellRange, frame, rangeEditable]);
 
+  const outsideComboboxPressRef = useRef<{
+    event: MouseEvent;
+    input: HTMLElement;
+    inputId: WidgetId;
+    contentId: WidgetId;
+  } | null>(null);
+  const pendingComboboxExitRef = useRef<typeof outsideComboboxPressRef.current>(null);
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    const document = surface?.ownerDocument;
+    const view = document?.defaultView;
+    if (!surface || !document || !view) return;
+    let expiration: number | undefined;
+    const captureOutsidePress = (event: MouseEvent) => {
+      outsideComboboxPressRef.current = null;
+      view.clearTimeout(expiration);
+      if (!event.isTrusted || event.button !== 0 || !document.hasFocus()) return;
+      const input = document.activeElement;
+      const current = frameRef.current;
+      if (!(input instanceof view.HTMLElement) || !surface.contains(input) || !current) return;
+      const inputId = input.dataset.cellTextEditor;
+      const inputNode = inputId ? current.tree.nodes.get(inputId) : undefined;
+      if (!inputId || inputNode?.kind !== "combobox-input") return;
+      const command = dismissCommandForFocusExit(current);
+      const content = command ? current.tree.nodes.get(command.targetId) : undefined;
+      if (content?.kind !== "combobox-content" || content.parentId !== inputNode.parentId) return;
+      const path = event.composedPath();
+      const target = path[0];
+      if (!(target instanceof view.Element) || target.ownerDocument !== document || path.includes(surface)) return;
+      const interactive = "a,area,button,input,select,textarea,label,summary,iframe,frame,object,embed,"
+        + "audio[controls],video[controls],[tabindex],[contenteditable]:not([contenteditable=false]),"
+        + "[data-cell-surface]";
+      if (path.some((part) => canvasRef.owns(part)
+        || (part instanceof view.Element && part.matches(interactive)))) return;
+      outsideComboboxPressRef.current = { event, input, inputId, contentId: content.id };
+      expiration = view.setTimeout(() => { outsideComboboxPressRef.current = null; }, 0);
+    };
+    document.addEventListener("mousedown", captureOutsidePress, true);
+    return () => {
+      document.removeEventListener("mousedown", captureOutsidePress, true);
+      view.clearTimeout(expiration);
+      outsideComboboxPressRef.current = null;
+    };
+  }, [canvasRef]);
+
   const syncDomFocus = useCallback(() => {
     const surface = surfaceRef.current;
     const targetId = frame?.semantics.focusedId;
@@ -1695,7 +1740,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     const pointerFocus = inputModalityRef.current === "pointer";
     const targetNode = frame.tree.nodes.get(targetId);
     if (pointerFocus && (!targetNode || !isVirtualMultiListItem(targetNode))) return;
-    if (!ownsFocus()) return;
+    if (!ownsFocus() || pendingComboboxExitRef.current?.inputId === targetId) return;
     const active = document.activeElement;
     const semanticTarget = [...surface.querySelectorAll<HTMLElement>("[data-cell-semantic-id]")]
       .find((element) => element.dataset.cellSemanticId === targetId);
@@ -1919,6 +1964,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     surfaceFocus.leave(event);
     const surface = event.currentTarget;
     const relatedTarget = event.relatedTarget;
+    const outsidePress = outsideComboboxPressRef.current;
+    outsideComboboxPressRef.current = null;
     if (relatedTarget instanceof Node && surface.contains(relatedTarget)) return;
     const cancelTransientFeedback = () => {
       const drag = controller.cancelSceneDrag();
@@ -1940,12 +1987,18 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       if (pressRef.current.cancel()) setPressActiveId(null);
       cancelActivationFeedback();
     };
-    const confirmExit = () => {
+    const confirmExit = (outsideComboboxContentId?: WidgetId) => {
       tooltip.dismiss();
       setActiveFocusId(null);
       cancelTransientFeedback();
       const current = frameRef.current;
-      if (current) dispatch(dismissCommandForFocusExit(current));
+      if (current) {
+        const command = dismissCommandForFocusExit(current);
+        if (outsideComboboxContentId === undefined) dispatch(command);
+        else if (command?.type === "dismiss" && command.targetId === outsideComboboxContentId) {
+          dispatch({ ...command, source: "outside-combobox-blank" });
+        }
+      }
       if (cellRange && rangeEditable) dispatchCellRange({ type: "clear" });
     };
     if (relatedTarget) {
@@ -1956,13 +2009,19 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       cancelTransientFeedback();
       return;
     }
+    const outsideCombobox = outsidePress?.input === event.target && !outsidePress.event.defaultPrevented
+      ? outsidePress : null;
+    if (outsideCombobox) pendingComboboxExitRef.current = outsideCombobox;
     queueMicrotask(() => {
+      if (outsideCombobox && pendingComboboxExitRef.current !== outsideCombobox) return;
+      if (outsideCombobox) pendingComboboxExitRef.current = null;
       const document = surface.ownerDocument;
-      if (
-        surface.isConnected
-        && document.hasFocus()
-        && !surface.contains(document.activeElement)
-      ) confirmExit();
+      if (!surface.isConnected || !document.hasFocus() || surface.contains(document.activeElement)) return;
+      if (outsideCombobox) {
+        const current = frameRef.current;
+        if (!current || dismissCommandForFocusExit(current)?.targetId !== outsideCombobox.contentId) return;
+      }
+      confirmExit(outsideCombobox?.contentId);
     });
   };
 
