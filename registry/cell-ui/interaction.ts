@@ -1,4 +1,4 @@
-import { stepFromKey } from "@ui-sdk/core/number";
+import { clamp, stepFromKey, wrap } from "@ui-sdk/core/number";
 import { hitTest } from "./scene.js";
 import { isDescendantOf } from "./tree.js";
 import { accordionItem, accordionTriggers, accordionFocusCandidates } from "./accordion.js";
@@ -229,14 +229,14 @@ const moveInCollection = (
   items: readonly WidgetNode[],
   focusedId: WidgetId | null,
   delta: -1 | 1,
-  wrap = false
+  loop = false
 ) => {
   if (items.length === 0) return null;
   const current = items.findIndex(({ id }) => id === focusedId);
   if (current < 0) return delta > 0 ? items[0]!.id : items.at(-1)!.id;
   const candidate = current + delta;
-  if (wrap) return items[(candidate + items.length) % items.length]!.id;
-  return items[Math.max(0, Math.min(items.length - 1, candidate))]!.id;
+  const index = loop ? wrap(candidate, 0, items.length) : clamp(candidate, 0, items.length - 1);
+  return items[index]!.id;
 };
 
 export class FocusManager {
@@ -360,7 +360,7 @@ export class FocusManager {
       || (current?.kind === "radio-item" && item.kind === "radio-item" && item.parentId === current.parentId));
     let next = index < 0 ? delta > 0 ? 0 : stops.length - 1 : index + delta;
     const scope = tree.nodes.get(this.#scopes.at(-1)?.id ?? "");
-    if (scope?.dialog && scope.modal && stops.length) next = (next + stops.length) % stops.length;
+    if (scope?.dialog && scope.modal && stops.length) next = wrap(next, 0, stops.length);
     return stops[next]?.id ?? null;
   }
 
@@ -370,7 +370,7 @@ export class FocusManager {
     const index = items.findIndex(({ id }) => id === this.#focusedId);
     const next = index < 0
       ? (delta > 0 ? 0 : items.length - 1)
-      : Math.max(0, Math.min(items.length - 1, index + delta));
+      : clamp(index + delta, 0, items.length - 1);
     return items[next]?.id ?? null;
   }
 
