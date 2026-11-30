@@ -1694,15 +1694,23 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     inputId: WidgetId;
     contentId: WidgetId;
   } | null>(null);
-  const pendingComboboxExitRef = useRef<typeof outsideComboboxPressRef.current>(null);
+  const pendingComboboxExitRef = useRef<{
+    focusout: globalThis.FocusEvent;
+    inputId: WidgetId;
+    contentId: WidgetId;
+  } | null>(null);
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     const document = surface?.ownerDocument;
     const view = document?.defaultView;
     if (!surface || !document || !view) return;
     let expiration: number | undefined;
-    const captureOutsidePress = (event: MouseEvent) => {
+    const clearOutsideExit = () => {
       outsideComboboxPressRef.current = null;
+      pendingComboboxExitRef.current = null;
+    };
+    const captureOutsidePress = (event: MouseEvent) => {
+      clearOutsideExit();
       view.clearTimeout(expiration);
       if (!event.isTrusted || event.button !== 0 || !document.hasFocus()) return;
       const input = document.activeElement;
@@ -1723,13 +1731,23 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       if (path.some((part) => canvasRef.owns(part)
         || (part instanceof view.Element && part.matches(interactive)))) return;
       outsideComboboxPressRef.current = { event, input, inputId, contentId: content.id };
-      expiration = view.setTimeout(() => { outsideComboboxPressRef.current = null; }, 0);
+      expiration = view.setTimeout(clearOutsideExit, 0);
+    };
+    const captureFocusout = (event: globalThis.FocusEvent) => {
+      const press = outsideComboboxPressRef.current;
+      if (!event.isTrusted || !press || press.input !== event.target) return;
+      outsideComboboxPressRef.current = null;
+      if (event.relatedTarget !== null || press.event.defaultPrevented || !document.hasFocus()
+        || !surface.contains(press.input)) return;
+      pendingComboboxExitRef.current = { focusout: event, inputId: press.inputId, contentId: press.contentId };
     };
     document.addEventListener("mousedown", captureOutsidePress, true);
+    view.addEventListener("focusout", captureFocusout, true);
     return () => {
       document.removeEventListener("mousedown", captureOutsidePress, true);
+      view.removeEventListener("focusout", captureFocusout, true);
       view.clearTimeout(expiration);
-      outsideComboboxPressRef.current = null;
+      clearOutsideExit();
     };
   }, [canvasRef]);
 
@@ -1964,8 +1982,6 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     surfaceFocus.leave(event);
     const surface = event.currentTarget;
     const relatedTarget = event.relatedTarget;
-    const outsidePress = outsideComboboxPressRef.current;
-    outsideComboboxPressRef.current = null;
     if (relatedTarget instanceof Node && surface.contains(relatedTarget)) return;
     const cancelTransientFeedback = () => {
       const drag = controller.cancelSceneDrag();
@@ -2009,9 +2025,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       cancelTransientFeedback();
       return;
     }
-    const outsideCombobox = outsidePress?.input === event.target && !outsidePress.event.defaultPrevented
-      ? outsidePress : null;
-    if (outsideCombobox) pendingComboboxExitRef.current = outsideCombobox;
+    const pendingExit = pendingComboboxExitRef.current;
+    const outsideCombobox = pendingExit?.focusout === event.nativeEvent ? pendingExit : null;
     queueMicrotask(() => {
       if (outsideCombobox && pendingComboboxExitRef.current !== outsideCombobox) return;
       if (outsideCombobox) pendingComboboxExitRef.current = null;

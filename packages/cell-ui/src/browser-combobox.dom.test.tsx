@@ -229,6 +229,9 @@ it.each([
   ["blank first", "reject"],
   ["projection first", "reject"],
   ["copied command", "reject"],
+  ["native focusout projection", "accept"],
+  ["native focusout projection", "reject"],
+  ["native focusout without press", "reject"],
   ["projection without press", "reject"],
   ["settled blur without press", "accept"],
   ["settled blur without press", "reject"],
@@ -273,10 +276,12 @@ it.each([
   const refocus = vi.spyOn(input, "focus");
 
   const settledBlur = ordering === "settled blur without press";
+  const nativeProjection = ordering === "native focusout projection" || ordering === "native focusout without press";
+  const noPress = settledBlur || ordering === "projection without press" || ordering === "native focusout without press";
   const projectAfterExit = settledBlur || ordering === "blank first";
   if (ordering === "external focus") outside.focus();
   else {
-    if (!settledBlur && ordering !== "projection without press") {
+    if (!noPress) {
       const capture = listeners.mock.calls.find(([name, , options]) => name === "mousedown" && options === true)?.[1];
       const target = ordering === "focusable press target" ? outside : document.documentElement;
       (capture as EventListener | undefined)?.({
@@ -286,13 +291,19 @@ it.each([
         composedPath: () => [target, document.documentElement, document, window],
       } as unknown as MouseEvent);
     }
+    if (nativeProjection) {
+      document.addEventListener("focusout", () => view.rerender(<Host revision={1} />), {
+        capture: true, once: true,
+      });
+    }
     input.blur();
-    if (!projectAfterExit) view.rerender(<Host revision={1} />);
+    if (!nativeProjection && !projectAfterExit) view.rerender(<Host revision={1} />);
   }
   await act(async () => {});
   if (projectAfterExit) view.rerender(<Host revision={1} />);
 
-  const trustedBlank = ordering === "blank first" || ordering === "projection first" || ordering === "copied command";
+  const trustedBlank = ordering === "blank first" || ordering === "projection first"
+    || ordering === "copied command" || ordering === "native focusout projection";
   const ordinaryExit = ordering === "external focus" || settledBlur;
   const confirmsExit = ordinaryExit || trustedBlank;
   const closes = confirmsExit && response === "accept";
