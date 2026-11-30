@@ -14,6 +14,13 @@ describe("Cell architecture rules", () => {
     expect(messages('onCommand(command);', "packages/cell-ui/src/paint.ts")[0]).toContain("must not own");
     expect(messages('import type { CellUiTheme } from "./theme.js";', "packages/cell-ui/src/primitive-appearance.ts")).toEqual([]);
   });
+  it.each(["slider.ts", "selection.ts", "reorder.ts"])("keeps %s shared across hosts", (file) => {
+    const source = `packages/cell-ui/src/${file}`;
+    expect(messages('import { useState } from "react";', source)[0]).toContain("must not depend on React");
+    expect(messages('import { usePrimitive } from "@ui-sdk/react/primitive";', source)[0]).toContain("must not depend on React");
+    expect(messages('import { clamp } from "@ui-sdk/core/number";', source)).toEqual([]);
+    expect(messages("document.activeElement;", source)[0]).toContain("must not use DOM globals");
+  });
   it("keeps Cell Core free of runtime and source dependencies", () => {
     expect(messages(JSON.stringify({ dependencies: { react: "latest" } }),
       "packages/cell-core/package.json")[0]).toContain("dependency react");
