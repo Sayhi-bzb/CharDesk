@@ -1417,7 +1417,13 @@ export function MarkdownExample() {
     slug: "installation", title: "Installation",
     description: "Install the complete editable Cell UI source through the shadcn registry.",
     sections: [
-      { id: "configure", title: "Configure", body: "In your React project's components.json, add or merge these fields:", code: `{
+      {
+        id: "sdk-preview",
+        title: "UI SDK preview",
+        body: "UI SDK supplies shared interactions and Agent actions for the integrated controls. Cell UI owns the design and Canvas rendering. To install this preview, pass the linked Registry item URL to shadcn add. Shadcn installs the dependencies pinned in that item.",
+        link: { label: "Preview Registry item JSON", href: "/cell-ui.json" },
+      },
+      { id: "configure", title: "Configure", body: "For the published Cell UI registry, add or merge these fields in your React project's components.json:", code: `{
   "aliases": { "lib": "@/lib" },
   "registries": {
     "@chardesk": "https://sayhi-bzb.github.io/CharDesk/{name}.json"

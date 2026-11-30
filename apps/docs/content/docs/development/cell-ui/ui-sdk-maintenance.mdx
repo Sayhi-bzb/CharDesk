@@ -1,0 +1,41 @@
+---
+title: UI SDK Maintenance for Cell UI
+description: Approved runtime, upgrade checks, and evidence for the Cell UI migration candidate.
+---
+
+## Approved candidate
+
+The maintenance baseline is `f6bec9b34f1b38bf874c9e96bf7770dc3edef1b3`, the independently signed UI SDK beta.19 and Progress combination. Use the exact same published `@ui-sdk/core` and `@ui-sdk/react` release. The Cell UI package manifest owns the approved pins. Gallery and Docs mirror them, and Registry generation copies the package pins into the install item. The upstream React package's own peer range remains part of its published metadata.
+
+CharDesk `v0.7.0` at `dbf843ecb6a870ace19b4fd8970b333b082442ad` is the separate public release boundary. Its published Registry consumes the public CharDesk `0.7.0` packages. The frozen migration candidate still declares its original CharDesk ranges. Verify the candidate against those declared dependencies or record the public resolution failure. [Public release](https://github.com/Sayhi-bzb/CharDesk/releases/tag/v0.7.0)
+
+## Start an upgrade
+
+Open an upgrade PR when an official release addresses a recorded blocker, compatibility or security need, or a concrete benefit with a reproduction and acceptance target. A prerelease qualifies when its published Core and React pair matches that target and both packages are available at the same exact version. Link the official release and the affected consumer or regression.
+
+1. Start from the accepted candidate. Update both pins together in the Cell UI, Gallery and Docs manifests. Update the root lock from the public npm release and regenerate Registry output with `npm run cell-ui:registry:generate`.
+2. Keep the upgrade PR to dependency declarations, lock, and generated Registry metadata. Put adapter changes, upstream fixes and performance optimizations in separate PRs with their own evidence.
+3. Run `npm run cell-ui:registry:verify` and `npm run cell-ui:registry:typecheck`. PR Verify checks the manifest pins, workspace and resolved lock entries, and generated Registry item on every PR. The Registry Verify step also checks the generated source mirror when its lane runs.
+4. Freeze one SHA and attach before/after consumer evidence. The behavior Owner signs behavior, semantic DOM, Agent and performance, and the design Owner signs visual state and focus on the same SHA. Merge manually after Verify and both applicable sign-offs. The PR records reused evidence and why it applies.
+
+## Acceptance and retired logic
+
+Use signed results for the scope and SHA in which they were collected. The migration handoff records the original reports under FULL-09A2, FULL-10H and FULL-10E. The [widget evidence](/development/cell-ui/widget-evidence), [semantics](/development/cell-ui/semantics) and [design](/development/cell-ui/design) contracts still apply.
+
+| Consumer | Behavior, semantics and visual baseline | Retired logic in the adopted path |
+| --- | --- | --- |
+| Gallery and Docs Select, Gallery Combobox and shared Field | Real trigger and native textarea Agent actions, permissions, menu or list semantics, focus, controlled updates and IME boundaries. Beta.19 Gallery Chromium and WebKit 28/28 combined and the Registry consumer passed in the signed scope. | Local Select open/value state, Combobox query/value/open state and the adopted Field label/error binding. Cell owns editing, focus projection and layout. |
+| Gallery Command Palette, Menu and Dialog; Docs Search and Site controls | Verify keyboard, disabled behavior and restored focus on the actual host. Keep the signed Command `press` menu path. | Adopted local Command menu state, Dialog open state and host-local button actions. |
+| Gallery List, including 100k virtual rows | The adopted single-select integration `3a2c64ab` mounted at most 13 rows. Across six same-host browser/scenario pairs, p50 changed by −1.50 to +0.50 ms and p95 varied. Recheck the mounted-window bound, exact change count and p50/p95 on new releases. | Local single-selection update at the adopted entries. Cell owns the window, scroll and projection. |
+| Gallery Progress | The signed beta.19 comparison matched 24/24 pairs of Canvas and semantic states. Recheck native value boundaries and determinate/indeterminate changes. | Local finite-value clamp. Cell owns progress semantics, animation and Canvas paint. |
+
+For each upgrade, compare actual behavior and semantics in Chromium and WebKit, relevant themes and Rich/Text presentation, screenshots or Probe state, and same-machine performance of affected routes. Record dependency and bundle changes with the data. The beta.18 to beta.19 Gallery upgrade added 2,277 bytes of gzip-compressed JavaScript. Slider single-thumb continuous commit, generic reorder, scoped Command `run` and virtual multi-select range performance retain their prior acceptance boundaries.
+
+## Prepare the candidate installation preview
+
+Build the Gallery and generate a shadcn item from the same checkout into the preview output directory. Serve both at the preview origin root so Installation's `/cell-ui.json` opens that exact item. Use the direct preview item URL for the candidate smoke. The existing public namespace and GitHub default-branch command refer to the published line.
+
+```sh
+npm run build -w @chardesk/cell-ui-site
+npx --yes shadcn@4.21.0 build registry.json --output apps/cell-ui/dist
+```
