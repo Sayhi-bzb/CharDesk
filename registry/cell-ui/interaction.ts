@@ -45,6 +45,7 @@ export type EngineInput =
   | Readonly<{
       type: "pointer";
       phase: "down" | "move" | "up" | "cancel";
+      shift?: boolean;
       point: CellPoint;
       button: number;
     }>
@@ -55,10 +56,11 @@ export type WidgetCommand =
   | Readonly<{
       type: "focus";
       targetId: WidgetId;
+      selectionAnchorId?: WidgetId | null;
       reveal?: Readonly<{ targetId: WidgetId; scrollX: number; scrollY: number }>;
       reveals?: readonly Readonly<{ targetId: WidgetId; scrollX: number; scrollY: number }>[];
     }>
-  | Readonly<{ type: "activate"; targetId: WidgetId }>
+  | Readonly<{ type: "activate"; targetId: WidgetId; selectionAnchorId?: WidgetId | null }>
   | Readonly<{ type: "open-link"; targetId: WidgetId; href: string; target?: "_blank" }>
   | Readonly<{ type: "select-radio"; targetId: WidgetId }>
   | Readonly<{ type: "set-active"; targetId: WidgetId }>
@@ -530,6 +532,10 @@ export const revealCommandForTarget = (
   return command.type === "focus" && command.reveal ? command : null;
 };
 
+export const isVirtualMultiListItem = (node: WidgetNode): boolean =>
+  node.kind === "list-item" && node.multipleSelection === true
+  && node.positionInSet !== null && node.setSize !== null;
+
 export const commandForInput = (
   input: EngineInput,
   frame: FrameSnapshot,
@@ -604,12 +610,18 @@ export const commandForInput = (
     }
     const item = interactiveItem(frame.tree, hit);
     if (!item || item.disabled) return null;
-    if (input.phase === "down") return item.kind === "combobox-item"
-      ? { type: "set-active", targetId: item.id }
-      : focusCommand(frame, item.id);
+    if (input.phase === "down") {
+      if (isVirtualMultiListItem(item)) return null;
+      return item.kind === "combobox-item"
+        ? { type: "set-active", targetId: item.id }
+        : focusCommand(frame, item.id);
+    }
     const semantic = frame.semantics.nodes.get(item.id);
     const action = semantic ? primarySemanticAction(semantic) : null;
-    return action ? commandForSemanticAction(frame, item.id, action, focusScopeId) : null;
+    const command = action ? commandForSemanticAction(frame, item.id, action, focusScopeId) : null;
+    return command?.type === "activate" && isVirtualMultiListItem(item) && input.shift
+      ? { ...command, selectionAnchorId: focus.focusedId }
+      : command;
   }
 
   if (input.type === "wheel") {
@@ -780,7 +792,12 @@ export const commandForInput = (
           input.key === "ArrowUp" ? -1 : 1
         )
       : focus.move(frame.tree, input.key === "ArrowUp" ? -1 : 1);
-    return targetId ? focusCommand(frame, targetId) : null;
+    if (!targetId) return null;
+    const command = focusCommand(frame, targetId);
+    return command.type === "focus" && focused && isVirtualMultiListItem(focused)
+      && input.modifiers.shift && targetId !== focused.id
+      ? { ...command, selectionAnchorId: focused.id }
+      : command;
   }
   if ((input.key === "Enter" || input.key === " ") && focus.focusedId) {
     const semantic = frame.semantics.nodes.get(focus.focusedId);

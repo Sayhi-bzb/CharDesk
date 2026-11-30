@@ -42,6 +42,7 @@ const sameChildContext = (left: WidgetNode | undefined, right: WidgetNode | unde
     && left.kind === right.kind
     && left.disabled === right.disabled
     && left.reorderable === right.reorderable
+    && left.multipleSelection === right.multipleSelection
     && left.radioValue === right.radioValue
     && left.tabsVariant === right.tabsVariant
     && left.presentation === right.presentation
@@ -178,6 +179,8 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
       ...(current.drag ? { drag: current.drag } : {}),
       ...(current.drop ? { drop: current.drop } : {}),
       reorderable: current.reorderable || (current.kind === "list-item" && parent?.kind === "list" && parent.reorderable),
+      multipleSelection: current.multipleSelection
+        || (current.kind === "list-item" && parent?.kind === "list" && parent.multipleSelection === true),
       active: current.active,
       checked: current.kind === "radio-item" ? current.radioValue === parent?.radioValue : current.checked,
       pressed: current.pressed,
