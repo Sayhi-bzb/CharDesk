@@ -1,7 +1,7 @@
 export const cellBrowserStartupMessage = "chardesk-cell-browser-startup-error";
 
 export function reportCellBrowserStartupError(errors, send = process.send?.bind(process)) {
-  const failure = errors.find(error => /^browserType\.(?:connect|launch):/mu.test(error.message ?? ""));
+  const failure = errors.find(error => /^(?:\w*Error: )?browserType\.(?:connect|launch):/u.test(error.message ?? ""));
   if (failure) send?.({ type: cellBrowserStartupMessage, message: failure.message });
 }
 

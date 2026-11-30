@@ -15,7 +15,7 @@ describe("Cell browser batch", () => {
     const send = vi.fn();
     reportCellBrowserStartupError([{ message: "expect(locator).toHaveText failed" }], send);
     expect(send).not.toHaveBeenCalled();
-    const message = "browserType.connect: WebSocket closed";
+    const message = "Error: browserType.connect: WebSocket closed";
     reportCellBrowserStartupError([{ message }], send);
     expect(send).toHaveBeenCalledExactlyOnceWith({ type: cellBrowserStartupMessage, message });
   });
