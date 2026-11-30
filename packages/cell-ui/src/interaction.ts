@@ -65,7 +65,7 @@ export type WidgetCommand =
   | Readonly<{ type: "open-link"; targetId: WidgetId; href: string; target?: "_blank" }>
   | Readonly<{ type: "select-radio"; targetId: WidgetId }>
   | Readonly<{ type: "set-active"; targetId: WidgetId }>
-  | Readonly<{ type: "dismiss"; targetId: WidgetId }>
+  | Readonly<{ type: "dismiss"; targetId: WidgetId; source?: "outside-combobox-blank" }>
   | Readonly<{ type: "set-expanded"; targetId: WidgetId; expanded: boolean }>
   | Readonly<{
       type: "set-value";

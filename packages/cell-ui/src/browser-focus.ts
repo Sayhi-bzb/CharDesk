@@ -1,7 +1,4 @@
 import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
-import type { WidgetCommand } from "./interaction.js";
-
-export const outsideComboboxDismissCommands = new WeakSet<WidgetCommand>();
 
 export const useSurfaceFocus = (ref: RefObject<HTMLElement | null>) => {
   const [active, setActive] = useState(false);

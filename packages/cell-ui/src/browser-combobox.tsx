@@ -2,7 +2,6 @@ import { combobox as sdkCombobox } from "@ui-sdk/core/combobox";
 import { usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive";
 import { cloneElement, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { outsideComboboxDismissCommands } from "./browser-focus.js";
 import { CellOwnedNativeTextarea, type CellNativeTextareaRenderer } from "./browser-input.js";
 import type { WidgetCommand } from "./interaction.js";
 import { CellTextEditor, normalizeCellTextValue, type CellTextSnapshot } from "./text.js";
@@ -262,7 +261,7 @@ export const useCellComboboxState = (
       return;
     }
     if (command.type === "dismiss" && command.targetId === contentId) {
-      requestingOutsideDismiss.current = openControlled && open && outsideComboboxDismissCommands.has(command);
+      requestingOutsideDismiss.current = openControlled && open && command.source === "outside-combobox-blank";
       try {
         updateOpen(false);
       } finally {

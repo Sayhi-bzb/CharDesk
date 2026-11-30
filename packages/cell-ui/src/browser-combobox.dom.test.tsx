@@ -32,10 +32,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const ComboProduct = ({ options, onCommand, revision }: {
+const ComboProduct = ({ options, onCommand, revision, copyCommand = false }: {
   options?: Parameters<typeof useCellComboboxState>[2];
   onCommand?: (command: WidgetCommand) => void;
   revision?: number;
+  copyCommand?: boolean;
 }) => {
   const combo = useCellComboboxState("font", [
     { id: "maple", label: "Maple Mono" },
@@ -45,7 +46,10 @@ const ComboProduct = ({ options, onCommand, revision }: {
   ], { defaultSelectedId: "maple", ...options });
   return <CellSurface label="Combobox surface" probeId="combobox" viewport={{ width: 24, height: 8 }}
     overlayViewport={{ width: 24, height: 12 }} focusedId={combo.focusedId}
-    onCommand={(command) => { onCommand?.(command); combo.dispatch(command); }}
+    onCommand={(command) => {
+      onCommand?.(command);
+      combo.dispatch(copyCommand ? { ...command } : command);
+    }}
     renderNativeTextarea={options ? combo.renderNativeTextarea : undefined}
     feedback={{ activationBlinkCount: 0 }} metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 15, fontFamily: "monospace" }}>
     <Root><Combobox id={combo.id} style={{ width: 22 }}>
@@ -224,6 +228,7 @@ it.each([
   ["projection first", "accept"],
   ["blank first", "reject"],
   ["projection first", "reject"],
+  ["copied command", "reject"],
   ["projection without press", "reject"],
   ["settled blur without press", "accept"],
   ["settled blur without press", "reject"],
@@ -243,7 +248,7 @@ it.each([
   function Host({ revision }: { revision: number }) {
     const [open, setOpen] = useState(true);
     const [query, setQuery] = useState("");
-    return <><ComboProduct revision={revision} onCommand={onCommand} options={{
+    return <><ComboProduct revision={revision} onCommand={onCommand} copyCommand={ordering === "copied command"} options={{
       open, query, selectedId: "maple",
       onOpenChange(next) {
         onOpen(next);
@@ -287,13 +292,19 @@ it.each([
   await act(async () => {});
   if (projectAfterExit) view.rerender(<Host revision={1} />);
 
-  const trustedBlank = ordering === "blank first" || ordering === "projection first";
+  const trustedBlank = ordering === "blank first" || ordering === "projection first" || ordering === "copied command";
   const ordinaryExit = ordering === "external focus" || settledBlur;
   const confirmsExit = ordinaryExit || trustedBlank;
   const closes = confirmsExit && response === "accept";
   const dismissals = onCommand.mock.calls.flatMap(([command]) => command.type === "dismiss" ? [command] : []);
-  expect(dismissals).toStrictEqual(confirmsExit ? [{ type: "dismiss", targetId: "font-content" }] : []);
-  if (confirmsExit) expect(Reflect.ownKeys(dismissals[0]!)).toEqual(["type", "targetId"]);
+  expect(dismissals).toStrictEqual(confirmsExit ? [{
+    type: "dismiss", targetId: "font-content",
+    ...(trustedBlank ? { source: "outside-combobox-blank" } : {}),
+  }] : []);
+  if (confirmsExit) {
+    expect(Reflect.ownKeys(dismissals[0]!)).toEqual(trustedBlank
+      ? ["type", "targetId", "source"] : ["type", "targetId"]);
+  }
   expect(onOpen.mock.calls).toEqual(confirmsExit ? [[false]] : []);
   expect(onSelection).not.toHaveBeenCalled();
   if (ordinaryExit) expect(onQuery.mock.calls).toEqual(closes ? [[""], ["Maple Mono"]] : [[""]]);
