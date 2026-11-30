@@ -42,8 +42,14 @@ export type CellListSelectionState = Readonly<{
 }>;
 
 type ListSelectionRow = Readonly<{ id: WidgetId; disabled?: boolean }>;
+type ListRowPositions = Readonly<{
+  keys: readonly WidgetId[];
+  indexOf: (id: WidgetId) => number | undefined;
+}>;
+
 type ListSelectionOrder = Readonly<{
   items: readonly ListSelectionRow[];
+  positions?: ListRowPositions;
   indexOf: (id: WidgetId) => number | undefined;
 }>;
 
@@ -53,8 +59,83 @@ export const createCellListSelection = (ids: Iterable<WidgetId> = []): CellListS
   commits: 0,
 });
 
+class CellListRange implements ReadonlySet<WidgetId> {
+  readonly size: number;
+  readonly [Symbol.toStringTag] = "Set";
+  #excluded: Uint8Array | undefined;
+  #materialized: Set<WidgetId> | undefined;
+
+  constructor(
+    private readonly base: ReadonlySet<WidgetId>,
+    private readonly positions: ListRowPositions,
+    items: readonly ListSelectionRow[],
+    private readonly first: number,
+    private readonly last: number,
+  ) {
+    const baseSize = base.size;
+    const singleton = baseSize === 1 ? base.values().next().value : undefined;
+    let size = baseSize;
+    for (let index = first; index <= last; index += 1) {
+      if (items[index]!.disabled) {
+        (this.#excluded ??= new Uint8Array(last - first + 1))[index - first] = 1;
+      } else if (baseSize > 1 ? !base.has(positions.keys[index]!) : positions.keys[index] !== singleton) {
+        size += 1;
+      }
+    }
+    this.size = size;
+  }
+
+  has(id: WidgetId): boolean {
+    if (this.base.has(id)) return true;
+    const index = this.positions.indexOf(id);
+    return index !== undefined && index >= this.first && index <= this.last
+      && !this.#excluded?.[index - this.first];
+  }
+
+  sameRange(other: CellListRange): boolean {
+    return this.base === other.base && this.positions.keys === other.positions.keys
+      && this.first === other.first && this.last === other.last
+      && (this.#excluded
+        ? !!other.#excluded && this.#excluded.every((value, index) => value === other.#excluded![index])
+        : !other.#excluded);
+  }
+
+  isSubsetOfSnapshot(other: ReadonlySet<WidgetId>): boolean {
+    for (const id of this.base) if (!other.has(id)) return false;
+    for (let index = this.first; index <= this.last; index += 1) {
+      if (!this.#excluded?.[index - this.first] && !other.has(this.positions.keys[index]!)) return false;
+    }
+    return true;
+  }
+
+  copy(): Set<WidgetId> {
+    if (this.#materialized) return new Set(this.#materialized);
+    const selected = new Set(this.base);
+    for (let index = this.first; index <= this.last; index += 1) {
+      if (!this.#excluded?.[index - this.first]) selected.add(this.positions.keys[index]!);
+    }
+    return selected;
+  }
+
+  #set(): Set<WidgetId> {
+    return (this.#materialized ??= this.copy());
+  }
+
+  entries() { return this.#set().entries(); }
+  keys() { return this.#set().keys(); }
+  values() { return this.#set().values(); }
+  [Symbol.iterator]() { return this.values(); }
+  forEach(callback: (value: WidgetId, key: WidgetId, set: ReadonlySet<WidgetId>) => void, thisArg?: unknown) {
+    this.#set().forEach((id) => callback.call(thisArg, id, id, this));
+  }
+}
+
 const sameSelection = (left: ReadonlySet<WidgetId>, right: ReadonlySet<WidgetId>): boolean => {
+  if (left === right) return true;
   if (left.size !== right.size) return false;
+  if (left instanceof CellListRange) {
+    return (right instanceof CellListRange && left.sameRange(right)) || left.isSubsetOfSnapshot(right);
+  }
   for (const id of left) if (!right.has(id)) return false;
   return true;
 };
@@ -73,7 +154,7 @@ export const replaceCellListSelection = (
 export const applyCellListSelectionCommand = (
   state: CellListSelectionState,
   command: WidgetCommand,
-  { items, indexOf }: ListSelectionOrder,
+  { items, indexOf, positions }: ListSelectionOrder,
 ): CellListSelectionState => {
   if (command.type !== "activate" && command.type !== "focus") return state;
   if (command.type === "focus" && command.selectionAnchorId === undefined) return state;
@@ -88,7 +169,9 @@ export const applyCellListSelectionCommand = (
   if (target === undefined) return state;
 
   if (command.selectionAnchorId === undefined) {
-    const selectedIds = new Set(state.selectedIds);
+    const selectedIds = state.selectedIds instanceof CellListRange
+      ? state.selectedIds.copy()
+      : new Set(state.selectedIds);
     if (!selectedIds.delete(command.targetId)) selectedIds.add(command.targetId);
     return { selectedIds, anchor: { id: command.targetId, base: selectedIds }, commits: state.commits + 1 };
   }
@@ -98,11 +181,18 @@ export const applyCellListSelectionCommand = (
   const anchor = previous === undefined
     ? { id: items[start]!.id, base: state.selectedIds }
     : state.anchor!;
-  const selectedIds = new Set(anchor.base);
-  const end = Math.max(start, target);
-  for (let index = Math.min(start, target); index <= end; index += 1) {
-    const item = items[index]!;
-    if (!item.disabled) selectedIds.add(item.id);
+  const first = Math.min(start, target);
+  const last = Math.max(start, target);
+  let selectedIds: ReadonlySet<WidgetId>;
+  if (positions) {
+    selectedIds = new CellListRange(anchor.base, positions, items, first, last);
+  } else {
+    const selected = new Set(anchor.base);
+    for (let index = first; index <= last; index += 1) {
+      const item = items[index]!;
+      if (!item.disabled) selected.add(item.id);
+    }
+    selectedIds = selected;
   }
   if (sameSelection(selectedIds, state.selectedIds)) {
     return anchor === state.anchor ? state : { ...state, anchor };

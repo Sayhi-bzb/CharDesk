@@ -295,7 +295,6 @@ export const useCellVirtualListState = <Item extends CellListItem>(
   ) => {
     provider.reveal(id, 0, align);
   }, [provider]);
-  const indexOf = useCallback((id: WidgetId) => provider.indexOfRow(id), [provider]);
   const replaceSelection = useCallback((ids: Iterable<WidgetId>) => {
     if (!multiple) return;
     const replacement = [...ids];
@@ -340,14 +339,17 @@ export const useCellVirtualListState = <Item extends CellListItem>(
     if (command.type === "focus" && command.reveal?.targetId === options.scrollId) {
       provider.scrollTo({ x: command.reveal.scrollX, y: command.reveal.scrollY });
     }
-    if (multiple) {
+    if (multiple && (command.type === "activate" || command.selectionAnchorId !== undefined)) {
       const items = itemsRef.current;
-      setMultiSelection((state) => applyCellListSelectionCommand(state, command, { items, indexOf }));
-    } else if (command.type === "activate") {
+      const positions = provider.rowPositionSnapshot();
+      setMultiSelection((state) => applyCellListSelectionCommand(state, command, {
+        items, indexOf: positions.indexOf, positions,
+      }));
+    } else if (!multiple && command.type === "activate") {
       choose(command.targetId);
       options.onAction?.(command.targetId);
     }
-  }, [choose, focusedId, indexOf, multiple, options, provider, rowHeight]);
+  }, [choose, focusedId, multiple, options, provider, rowHeight]);
 
   const rows = useMemo(() => snapshot.cells
     .filter((cell) => cell.columnIndex === 0 && !cell.keptAlive)
@@ -954,6 +956,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     onDebugTraceRef.current?.(event);
   };
   const pointerFocusRequestRef = useRef(false);
+  const pointerRangeDispatchRef = useRef(false);
   const [activeFocusId, setActiveFocusId] = useState<WidgetId | null>(null);
   const scenePointForClient = useCallback((point: Readonly<{ clientX: number; clientY: number }>) => {
     const surface = surfaceRef.current;
@@ -1056,7 +1059,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         return;
       }
       onCommandRef.current(command);
-      if (!focusMountedRangeTargetRef.current || inputModalityRef.current !== "pointer"
+      if (!focusMountedRangeTargetRef.current || !pointerRangeDispatchRef.current
         || (command.type !== "focus" && command.type !== "activate")
         || command.selectionAnchorId === undefined) return;
       const surface = surfaceRef.current;
@@ -1848,7 +1851,13 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           }
         } else setReorderDrag(null);
       }
-      dispatch(commandForGestureSignal(current, signal, focusRef.current, shift));
+      const command = commandForGestureSignal(current, signal, focusRef.current, shift);
+      if (shift && signal.kind === "tap" && signal.phase === "end") {
+        const previous = pointerRangeDispatchRef.current;
+        pointerRangeDispatchRef.current = true;
+        try { dispatch(command); }
+        finally { pointerRangeDispatchRef.current = previous; }
+      } else dispatch(command);
     }
   };
 

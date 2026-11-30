@@ -140,6 +140,14 @@ export class FixedVirtualGrid<Row> {
     return this.#rowIndex.get(id);
   }
 
+  rowPositionSnapshot(): Readonly<{
+    keys: readonly string[];
+    indexOf: (id: string) => number | undefined;
+  }> {
+    const index = this.#rowIndex;
+    return { keys: this.#rowKeys, indexOf: (id) => index.get(id) };
+  }
+
   setRows(rows: readonly Row[]): void {
     this.#assertActive();
     const anchor = this.#anchor();
