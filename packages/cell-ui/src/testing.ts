@@ -1,7 +1,7 @@
 import type { CellFeedbackConfig } from "./feedback.js";
 import { isPrimitiveControlKind } from "./widget-capabilities.js";
 import type { ReactElement } from "react";
-import { CellBuffer } from "./buffer.js";
+import { CellBuffer, clipCellBufferEdges } from "./buffer.js";
 import type { CellDragEvent } from "./drag.js";
 import { type GestureSignal } from "./gestures.js";
 import { CellInteractionController, sameWidgetIdSet, type InteractionClock } from "./interaction-controller.js";
@@ -64,9 +64,6 @@ export type TestKeyOptions = Omit<KeyInputInit, "key" | "phase">;
 
 const matchesName = (label: string, name: string | RegExp | undefined) =>
   name === undefined || (typeof name === "string" ? label === name : name.test(label));
-
-const clamp = (value: number, min: number, max: number) =>
-  Math.max(min, Math.min(max, value));
 
 export class TestPilot {
   readonly #controller = new CellInteractionController(() => this.#renderFrame(), (command) => {
@@ -253,10 +250,13 @@ export class TestPilot {
   }
 
   cells(region: CellRect = this.#frame.scene.viewport): CellBuffer {
-    const left = clamp(region.x, 0, this.#frame.buffer.width);
-    const top = clamp(region.y, 0, this.#frame.buffer.height);
-    const right = clamp(region.x + region.width, left, this.#frame.buffer.width);
-    const bottom = clamp(region.y + region.height, top, this.#frame.buffer.height);
+    const { left, top, right, bottom } = clipCellBufferEdges(
+      this.#frame.buffer,
+      region.x,
+      region.y,
+      region.x + region.width,
+      region.y + region.height,
+    );
     const result = new CellBuffer({ width: right - left, height: bottom - top });
     for (let y = top; y < bottom; y += 1) {
       for (let x = left; x < right; x += 1) {

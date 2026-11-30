@@ -401,6 +401,33 @@ describe("TestPilot", () => {
     await expect(pilot.press("Enter")).rejects.toThrow("disposed");
   });
 
+  it("clips requested cell rows and columns while retaining each projection's input handling", () => {
+    const pilot = createTestPilot({
+      viewport: { width: 6, height: 3 },
+      render: () => <Root><Text id="label">abcdef</Text><Text>second</Text></Root>,
+    });
+    try {
+      const request = { x: 3, y: -1, width: 5, height: 2 };
+      const captured = pilot.probe(request);
+      const cells = pilot.cells(request);
+      expect(captured.region).toEqual({ x: 3, y: 0, width: 3, height: 1 });
+      expect(captured.text).toBe("def");
+      expect(cells.toText()).toBe(captured.text);
+      expect(cells.get(0, 0)?.ownerId).toBe("label");
+      expect(pilot.cells().toText()).toBe("abcdef\nsecond\n      ");
+
+      const empty = { x: 7, y: 4, width: -1, height: -1 };
+      expect(pilot.probe(empty).region).toEqual({ x: 6, y: 3, width: 0, height: 0 });
+      expect(pilot.cells(empty)).toMatchObject({ width: 0, height: 0 });
+
+      const fractional = { x: 0, y: 0, width: 1.5, height: 1 };
+      expect(pilot.probe(fractional).text).toBe("a");
+      expect(() => pilot.cells(fractional)).toThrow(RangeError);
+    } finally {
+      pilot.dispose();
+    }
+  });
+
   it("fails ambiguous semantic queries instead of choosing an arbitrary node", () => {
     const pilot = createTestPilot({
       viewport: { width: 10, height: 2 },
