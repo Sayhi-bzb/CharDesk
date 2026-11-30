@@ -201,6 +201,7 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
       sliderMin: current.sliderMin,
       sliderMax: current.sliderMax,
       sliderStep: current.sliderStep,
+      ...(current.sliderTransactional ? { sliderTransactional: true } : {}),
       sliderValueText: current.sliderValueText,
       expanded: current.expanded,
       hasChildren: current.hasChildren,
@@ -262,6 +263,7 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
           sliderMin: range.min,
           sliderMax: range.max,
           sliderStep: range.step,
+          ...(parentNode.sliderTransactional ? { sliderTransactional: true } : {}),
         });
       });
     }

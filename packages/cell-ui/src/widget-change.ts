@@ -60,6 +60,7 @@ export const sameNodeContent = (left: WidgetNode, right: WidgetNode) =>
   && left.sliderMin === right.sliderMin
   && left.sliderMax === right.sliderMax
   && left.sliderStep === right.sliderStep
+  && left.sliderTransactional === right.sliderTransactional
   && left.sliderValueText === right.sliderValueText
   && left.expanded === right.expanded
   && left.hidden === right.hidden

@@ -258,8 +258,9 @@ export const commandForGestureSignal = (
             context.range,
           )
         : candidate;
-      return value === node.sliderValue
-        ? null
+      if (value === node.sliderValue) return null;
+      return node.sliderTransactional
+        ? { type: "set-value", targetId: node.id, value, slider: { pointerId: signal.pointerId, phase: "tap" } }
         : { type: "set-value", targetId: node.id, value };
     }
     if (node && entry?.scrollMetrics && signal.part) {
@@ -337,6 +338,17 @@ export const commandForGestureSignal = (
           context.range,
         )
       : candidate;
+    if (node.sliderTransactional) {
+      return {
+        type: "set-value",
+        targetId: node.id,
+        value,
+        slider: {
+          pointerId: signal.pointerId,
+          phase: signal.phase === "start" ? "begin" : signal.phase === "end" ? "commit" : "preview",
+        },
+      };
+    }
     return value === node.sliderValue
       ? null
       : { type: "set-value", targetId: node.id, value };

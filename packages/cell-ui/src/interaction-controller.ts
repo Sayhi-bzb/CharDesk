@@ -36,6 +36,7 @@ export class CellInteractionController {
   readonly gestures = new GestureManager();
   readonly press = new PressManager();
   readonly feedback = new ActivationFeedbackManager();
+  readonly #sliderPointers = new Map<number, Readonly<{ targetId: WidgetId; value: number }>>();
   #cancelTimer: (() => void) | null = null;
   #inputSource: "keyboard" | "pointer" = "keyboard";
   #hoveredId: WidgetId | null = null;
@@ -94,6 +95,10 @@ export class CellInteractionController {
   key(frame: FrameSnapshot, input: KeyInput, count: ActivationBlinkCount): boolean {
     const sourceChanged = this.#inputSource !== "keyboard";
     this.#inputSource = "keyboard";
+    if (isCellKeyPress(input, "Escape") && this.cancelSliderPointers()) {
+      this.notify();
+      return true;
+    }
     if (this.feedback.settling && input.phase === "down") {
       if (this.feedback.defersActivation && isCellKeyPress(input, "Escape")) {
         this.cancel();
@@ -129,6 +134,7 @@ export class CellInteractionController {
 
   beginPointer(frame: FrameSnapshot, pointerId: number, point: CellPoint, candidates: readonly GestureCandidate[], precisePoint?: CellPoint): void {
     this.hover(frame, point);
+    this.cancelSliderPointer(pointerId);
     this.gestures.begin(pointerId, point, candidates, precisePoint);
     this.press.beginPointer(frame, pointerId, point);
     this.notify();
@@ -170,9 +176,46 @@ export class CellInteractionController {
     return signals;
   }
 
+  cancelSliderPointer(pointerId: number): boolean {
+    const active = this.#sliderPointers.get(pointerId);
+    if (!active) return false;
+    this.#sliderPointers.delete(pointerId);
+    this.gestures.cancel(pointerId);
+    this.press.cancelPointer(pointerId);
+    this.emit({
+      type: "set-value",
+      targetId: active.targetId,
+      value: this.#frame?.tree.nodes.get(active.targetId)?.sliderValue ?? active.value,
+      slider: { pointerId, phase: "cancel" },
+    });
+    return true;
+  }
+
+  cancelSliderPointers(): boolean {
+    const hadSlider = this.#sliderPointers.size > 0;
+    for (const pointerId of this.#sliderPointers.keys()) this.cancelSliderPointer(pointerId);
+    return hadSlider;
+  }
+
   commit(command: WidgetCommand | null, frame: FrameSnapshot, count: ActivationBlinkCount): void {
     this.#frame = frame;
     if (!command) return;
+    if (command.type === "set-value" && command.slider) {
+      const { targetId, value } = command;
+      const { pointerId, phase } = command.slider;
+      if (phase === "cancel") {
+        if (this.cancelSliderPointer(pointerId)) this.notify();
+        return;
+      }
+      if (phase === "begin") this.#sliderPointers.set(pointerId, {
+        targetId, value: frame.tree.nodes.get(targetId)?.sliderValue ?? value,
+      });
+      else if (phase !== "tap" && this.#sliderPointers.get(pointerId)?.targetId !== targetId) return;
+      if (phase === "commit") this.#sliderPointers.delete(pointerId);
+      this.emit(command);
+      this.notify();
+      return;
+    }
     if (this.feedback.settling) {
       if (command.type === "scroll" || command.type === "text-preview-scroll"
         || (command.type === "text" && command.command.type === "set-scroll")) {
@@ -245,9 +288,10 @@ export class CellInteractionController {
   }
 
   deactivate(): void {
+    const hadSlider = this.cancelSliderPointers();
     const pressed = this.press.cancel();
     this.settle();
-    if (pressed) this.notify();
+    if (pressed || hadSlider) this.notify();
   }
 
   syncPress(frame: FrameSnapshot, cancelledPointers: readonly number[]): boolean {
@@ -259,6 +303,10 @@ export class CellInteractionController {
 
   sync(frame: FrameSnapshot): boolean {
     this.#frame = frame;
+    for (const [pointerId, { targetId }] of this.#sliderPointers) {
+      const slider = frame.tree.nodes.get(targetId);
+      if (!slider?.sliderTransactional || slider.disabled) this.cancelSliderPointer(pointerId);
+    }
     const changed = this.feedback.sync(frame)
       || (this.feedback.waiting && this.press.activeId !== this.feedback.targetId && this.feedback.settle());
     if (changed) this.stopClock();

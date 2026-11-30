@@ -194,6 +194,7 @@ export type WidgetNode = Readonly<{
   sliderMin: number;
   sliderMax: number;
   sliderStep: number;
+  sliderTransactional?: boolean;
   sliderValueText: string | null;
   expanded: boolean;
   hidden: boolean;

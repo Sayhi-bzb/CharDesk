@@ -114,6 +114,9 @@ export {
   normalizeCellRange,
 } from "./range.js";
 export type { CellRangeCommand, CellRangeSnapshot } from "./range.js";
+export { cellSliderBehavior as createCellSliderBehavior } from "./slider-behavior.js";
+export type { CellSliderOptions } from "./slider-behavior.js";
+export type { CellSliderValue } from "./slider.js";
 export { composeScene, getEventPath, hitTest, hitTestCell } from "./scene.js";
 export { CellUiRuntime } from "./runtime.js";
 export { cellDebugReference, cellDebugRefFor, inspectCellFrame, inspectCellWidget, verifyCellFrame } from "./debug.js";

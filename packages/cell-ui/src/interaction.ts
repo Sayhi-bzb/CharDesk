@@ -66,7 +66,15 @@ export type WidgetCommand =
   | Readonly<{ type: "set-active"; targetId: WidgetId }>
   | Readonly<{ type: "dismiss"; targetId: WidgetId }>
   | Readonly<{ type: "set-expanded"; targetId: WidgetId; expanded: boolean }>
-  | Readonly<{ type: "set-value"; targetId: WidgetId; value: number }>
+  | Readonly<{
+      type: "set-value";
+      targetId: WidgetId;
+      value: number;
+      slider?: Readonly<{
+        pointerId: number;
+        phase: "tap" | "begin" | "preview" | "commit" | "cancel";
+      }>;
+    }>
   | Readonly<{ type: "reorder"; targetId: WidgetId; toIndex: number }>
   | Readonly<{ type: "text"; targetId: WidgetId; command: CellTextCommand }>
   | Readonly<{ type: "text-preview-scroll"; targetId: WidgetId; scrollX: number; scrollY: number }>

@@ -166,6 +166,8 @@ export { filterCellComboboxItems, useCellComboboxState } from "./browser-combobo
 export type { CellComboboxItem, CellComboboxState } from "./browser-combobox.js";
 export { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
 export { useCellRangeState } from "./browser-range.js";
+export { useCellSliderState } from "./browser-slider.js";
+export type { CellSliderOptions } from "./slider-behavior.js";
 export type { CellRangeState } from "./browser-range.js";
 export { useCellTabsState } from "./browser-tabs.js";
 export type { CellTabItem, CellTabsState } from "./browser-tabs.js";
@@ -1292,6 +1294,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   useEffect(() => () => {
     cursorPresenterRef.current?.dispose();
     cursorPresenterRef.current = null;
+    controller.cancelSliderPointers();
     controller.cancel();
   }, [controller]);
 
@@ -1358,6 +1361,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     const cancelledPointers = invalidCaptures.length ? [...invalidCaptures, ...invalidGestures] : invalidGestures;
     if (controller.syncPress(next, cancelledPointers)) setPressActiveId(pressRef.current.activeId);
     for (const pointerId of cancelledPointers) {
+      controller.cancelSliderPointer(pointerId);
       eventsRef.current.cancel(pointerId);
       if (dragStateRef.current.pointerId === pointerId) cancelDrag();
       const surface = surfaceRef.current;
@@ -1423,6 +1427,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       stopLinearScroll();
       textDragRef.current = null;
       for (const id of pointerIds) {
+        controller.cancelSliderPointer(id);
         eventsRef.current.cancel(id);
         pressRef.current.cancelPointer(id);
         if (surfaceRef.current?.hasPointerCapture(id)) surfaceRef.current.releasePointerCapture(id);
@@ -1863,6 +1868,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
 
   const finishPointer = (event: PointerEvent<HTMLDivElement>) => {
     const { pointerId, currentTarget } = event;
+    controller.cancelSliderPointer(pointerId);
     eventsRef.current.cancel(pointerId);
     gesturesRef.current.cancel(pointerId);
     if (dragStateRef.current.pointerId === pointerId) cancelDrag();
@@ -1942,6 +1948,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       cancelDrag();
       const pointerIds = gesturesRef.current.sync(() => false);
       for (const pointerId of pointerIds) {
+        controller.cancelSliderPointer(pointerId);
         eventsRef.current.cancel(pointerId);
         if (surface.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
       }

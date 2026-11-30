@@ -1,7 +1,6 @@
-import { cloneElement, Fragment, useEffect, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { dialog } from "@ui-sdk/core/dialog";
-import { slider } from "@ui-sdk/core/slider";
-import { usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive";
+import { usePrimitive } from "@ui-sdk/react/primitive";
 import {
   Box,
   Alert,
@@ -60,6 +59,7 @@ import {
   useCellComboboxState,
   useCellRadioState,
   useCellSelectState,
+  useCellSliderState,
   useCellTabsState,
   useCellTextState,
   useCellToggleState,
@@ -853,50 +853,37 @@ export const CheckboxComponentDemo = () => {
   />;
 };
 
-function GallerySliderSemanticPart({ handle, element }: {
-  handle: PrimitiveHandle<typeof slider>;
-  element: ReactElement<ComponentProps<"div">>;
-}) {
-  return usePart(handle, "root", {}, {
-    id: element.props.id,
-    render: ({ ref }) => cloneElement(element, { ref }),
-  });
-}
+const gallerySliderBounds = { min: 0, max: 100, step: 1 };
 
 export const SliderComponentDemo = () => {
   const [range, setRange] = useState(false);
   const [disabled, setDisabled] = useState(false);
-  const volumeHandle = usePrimitive(slider, {
-    defaultValue: 50,
-    disabled,
+  const [volumeValue, setVolumeValue] = useState(50);
+  const [intervalValue, setIntervalValue] = useState<readonly [number, number]>([30, 70]);
+  const volume = useCellSliderState("component-slider-volume", {
+    ...gallerySliderBounds,
+    value: volumeValue,
+    disabled: disabled || range,
     onValueChange(next, details) {
-      if (typeof next !== "number" || !Number.isFinite(next)) details.cancel();
+      if (typeof next === "number") setVolumeValue(next);
+      else details.cancel();
     },
   });
-  const intervalHandle = usePrimitive(slider, {
-    defaultValue: [30, 70],
-    disabled,
+  const interval = useCellSliderState("component-slider-range-control", {
+    ...gallerySliderBounds,
+    value: intervalValue,
+    disabled: disabled || !range,
     onValueChange(next, details) {
-      if (!Array.isArray(next) || next.length !== 2 || !next.every(Number.isFinite)) details.cancel();
+      if (typeof next !== "number") setIntervalValue(next);
+      else details.cancel();
     },
-  });
-  const { api: volumeApi, instance: volume } = volumeHandle;
-  const { api: intervalApi, instance: interval } = intervalHandle;
-  const value = useSyncExternalStore(volume.subscribe, volume.get, volume.get).value as number;
-  const rangeValues = useSyncExternalStore(interval.subscribe, interval.get, interval.get).value as [number, number];
+  }, ["component-slider-start", "component-slider-end"]);
+  const value = volume.value;
+  const rangeValues = interval.value;
   const focus = usePlaygroundFocus("component-slider-volume", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "set-value") {
-      if (command.targetId === "component-slider-volume") {
-        volumeApi.setValue(command.value);
-      } else if (command.targetId === "component-slider-start" || command.targetId === "component-slider-end") {
-        const [start, end] = intervalApi.getValue() as [number, number];
-        intervalApi.setValue(command.targetId === "component-slider-start"
-          ? [command.value, end]
-          : [start, command.value]);
-      }
-    }
+    (range ? interval : volume).dispatch(command);
     if (command.type === "activate" && command.targetId === "component-slider-range") {
       setRange((current) => !current);
     }
@@ -908,15 +895,7 @@ export const SliderComponentDemo = () => {
     id="component-slider-playground"
     focusedId={focus.focusedId}
     onCommand={dispatch}
-    renderSemanticNode={(node, element) => {
-      if (node.id === "component-slider-volume") {
-        return <GallerySliderSemanticPart key={node.id} handle={volumeHandle} element={element} />;
-      }
-      if (node.id === "component-slider-range-control") {
-        return <GallerySliderSemanticPart key={node.id} handle={intervalHandle} element={element} />;
-      }
-      return element;
-    }}
+    renderSemanticNode={range ? interval.renderSemanticNode : volume.renderSemanticNode}
     label="Slider component"
     probeId="component-slider"
     previewMinColumns={26}
@@ -936,9 +915,8 @@ export const SliderComponentDemo = () => {
                 { id: "component-slider-start", label: "Minimum volume", valueText: `${rangeValues[0]} percent`, focused: focus.focusedId === "component-slider-start" },
                 { id: "component-slider-end", label: "Maximum volume", valueText: `${rangeValues[1]} percent`, focused: focus.focusedId === "component-slider-end" },
               ]}
-              min={0}
-              max={100}
-              step={1}
+              {...gallerySliderBounds}
+              transactional
               disabled={disabled}
               style={{ width: 26 }}
             />
@@ -947,9 +925,8 @@ export const SliderComponentDemo = () => {
               label="Volume"
               value={value}
               valueText={`${value} percent`}
-              min={0}
-              max={100}
-              step={1}
+              {...gallerySliderBounds}
+              transactional
               disabled={disabled}
               focused={focus.focusedId === "component-slider-volume"}
               style={{ width: 26 }}

@@ -206,6 +206,7 @@ export type CheckboxProps = NamedContainerProps & Readonly<{
   textStyle?: CellTextStyle;
 }>;
 type SliderBaseProps = NamedLeafProps & Readonly<{
+  transactional?: boolean;
   min?: number;
   max?: number;
   step?: number;
@@ -289,6 +290,7 @@ export type RadioItemProps = NamedContainerProps & Readonly<{
   textStyle?: CellTextStyle;
 }>;
 export type RangeSliderProps = DisableableProps & Readonly<{
+  transactional?: boolean;
   id: string;
   label: string;
   min?: number;
@@ -615,6 +617,7 @@ export type WidgetDescriptor = Readonly<{
   sliderMin: number;
   sliderMax: number;
   sliderStep: number;
+  sliderTransactional?: boolean;
   sliderValueText: string | null;
   expanded: boolean;
   hidden: boolean;
@@ -1106,6 +1109,7 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
       min={props.min as number | undefined}
       max={props.max as number | undefined}
       step={props.step as number | undefined}
+      transactional={props.transactional === true}
       disabled={props.disabled === true}
       style={props.style as CellLayoutStyle | undefined}
       textStyle={props.textStyle as CellTextStyle | undefined}
@@ -1361,6 +1365,8 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
     sliderMin: sliderRange.min,
     sliderMax: sliderRange.max,
     sliderStep: sliderRange.step,
+    ...((kind === "slider" || kind === "range-slider") && props.transactional === true
+      ? { sliderTransactional: true } : {}),
     sliderValueText: typeof props.valueText === "string" ? props.valueText : null,
     expanded: kind === "select-content" || kind === "combobox-content"
       ? props.open !== false : props.expanded === true,
