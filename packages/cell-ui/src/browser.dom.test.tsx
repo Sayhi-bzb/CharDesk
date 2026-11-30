@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent as rawFireEvent, render, screen, waitFor } from
 import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  Badge,
   Box,
   Button,
   DragSource,
@@ -2383,6 +2384,36 @@ describe("CellSurface", () => {
   });
 });
 
+
+it("does not restore an invalidated Badge press when the target is enabled again", () => {
+  const commands: WidgetCommand[] = [];
+  const view = (disabled: boolean) => (
+    <CellSurface viewport={{ width: 12, height: 3 }} metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 16 }}
+      feedback={{ activationBlinkCount: 0 }} onCommand={(command) => commands.push(command)} label="Badge action">
+      <Root><Badge id="retry" interactive disabled={disabled}><Text>Retry</Text></Badge></Root>
+    </CellSurface>
+  );
+  const { container, rerender } = render(view(false));
+  const surface = screen.getByLabelText("Badge action");
+  const canvas = container.querySelector("canvas")!;
+  const pointer = { pointerId: 41, clientX: 5, clientY: 10, button: 0 };
+  fireEvent.pointerDown(canvas, pointer);
+  expect(surface).toHaveAttribute("data-cell-press-active", "retry");
+  rerender(view(true));
+  expect(surface).not.toHaveAttribute("data-cell-press-active");
+  rerender(view(false));
+  expect(surface).not.toHaveAttribute("data-cell-press-active");
+  fireEvent.pointerUp(surface, pointer);
+  expect(commands.filter(({ type }) => type === "activate")).toHaveLength(0);
+
+  fireEvent.pointerDown(canvas, pointer);
+  fireEvent.pointerUp(surface, pointer);
+  fireEvent.keyDown(surface, { key: "Enter" });
+  fireEvent.keyUp(surface, { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(commands.filter(({ type }) => type === "activate"))
+    .toEqual(Array.from({ length: 3 }, () => ({ type: "activate", targetId: "retry" })));
+});
 
 describe("generic drag capture across clipped owners", () => {
   const Fixture = ({ left = 1, hidden = false, disabled = false, present = true, events }: { left?: number; hidden?: boolean; disabled?: boolean; present?: boolean; events: CellDragEvent[] }) =>

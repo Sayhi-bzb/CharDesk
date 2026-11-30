@@ -250,6 +250,13 @@ export class CellInteractionController {
     if (pressed) this.notify();
   }
 
+  syncPress(frame: FrameSnapshot, cancelledPointers: readonly number[]): boolean {
+    const activeBefore = this.press.activeId;
+    for (const pointerId of cancelledPointers) this.press.cancelPointer(pointerId);
+    this.press.sync(frame);
+    return activeBefore !== this.press.activeId;
+  }
+
   sync(frame: FrameSnapshot): boolean {
     this.#frame = frame;
     const changed = this.feedback.sync(frame)
