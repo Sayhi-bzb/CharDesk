@@ -1,7 +1,9 @@
 import { ActivationFeedbackManager } from "./activation-feedback.js";
 import { CELL_ACTIVATION_BLINK_PHASE_MS, type ActivationBlinkCount } from "./activation-feedback-config.js";
 import { FocusManager, commandForInput, type WidgetCommand } from "./interaction.js";
-import { GestureManager, type GestureCandidate } from "./gestures.js";
+import { GestureManager, type GestureCandidate, type GestureSignal } from "./gestures.js";
+import { cancelCellDrag, type CellDragEvent, type CellDragState } from "./drag.js";
+import { sceneDragForSignal } from "./scene-drag.js";
 import { PressManager } from "./press.js";
 import { isCellKeyPress } from "./keyboard.js";
 import type { KeyInput } from "./keyboard/index.js";
@@ -17,6 +19,8 @@ const confirmationScopeId = (frame: FrameSnapshot, targetId: WidgetId): WidgetId
   }
   return null;
 };
+
+export type CellCommandOptions = Readonly<{ preserveFocus?: boolean }>;
 
 export type InteractionClock = Readonly<{
   schedule: (callback: () => void, delay: number) => () => void;
@@ -36,6 +40,8 @@ export class CellInteractionController {
   readonly gestures = new GestureManager();
   readonly press = new PressManager();
   readonly feedback = new ActivationFeedbackManager();
+  readonly #sliderPointers = new Map<number, Readonly<{ targetId: WidgetId; value: number }>>();
+  #sceneDrag: CellDragState | null = null;
   #cancelTimer: (() => void) | null = null;
   #inputSource: "keyboard" | "pointer" = "keyboard";
   #hoveredId: WidgetId | null = null;
@@ -94,6 +100,10 @@ export class CellInteractionController {
   key(frame: FrameSnapshot, input: KeyInput, count: ActivationBlinkCount): boolean {
     const sourceChanged = this.#inputSource !== "keyboard";
     this.#inputSource = "keyboard";
+    if (isCellKeyPress(input, "Escape") && this.cancelSliderPointers()) {
+      this.notify();
+      return true;
+    }
     if (this.feedback.settling && input.phase === "down") {
       if (this.feedback.defersActivation && isCellKeyPress(input, "Escape")) {
         this.cancel();
@@ -127,11 +137,35 @@ export class CellInteractionController {
     return !!command;
   }
 
-  beginPointer(frame: FrameSnapshot, pointerId: number, point: CellPoint, candidates: readonly GestureCandidate[], precisePoint?: CellPoint): void {
+  beginPointer(frame: FrameSnapshot, pointerId: number, point: CellPoint, candidates: readonly GestureCandidate[], precisePoint?: CellPoint): CellDragEvent | null {
+    const cancelledDrag = this.cancelSceneDrag(pointerId);
     this.hover(frame, point);
+    this.cancelSliderPointer(pointerId);
     this.gestures.begin(pointerId, point, candidates, precisePoint);
     this.press.beginPointer(frame, pointerId, point);
     this.notify();
+    return cancelledDrag;
+  }
+
+  updateSceneDrag(frame: FrameSnapshot, signal: GestureSignal): CellDragEvent | null {
+    const event = sceneDragForSignal(frame, this.#sceneDrag, signal);
+    if (event) {
+      this.#sceneDrag = event.state.active ? event.state : null;
+      if (event.type === "cancel") this.gestures.cancel(signal.pointerId);
+    }
+    return event;
+  }
+
+  cancelSceneDrag(pointerId?: number): CellDragEvent | null {
+    const active = this.#sceneDrag;
+    if (!active || active.pointerId === null || (pointerId !== undefined && pointerId !== active.pointerId)) return null;
+    this.#sceneDrag = null;
+    this.gestures.cancel(active.pointerId);
+    return { type: "cancel", state: cancelCellDrag(active) };
+  }
+
+  cancelSceneDragFromKey(input: KeyInput): CellDragEvent | null {
+    return isCellKeyPress(input, "Escape") ? this.cancelSceneDrag() : null;
   }
 
   interceptPointer(frame: FrameSnapshot, point: CellPoint): boolean {
@@ -170,9 +204,51 @@ export class CellInteractionController {
     return signals;
   }
 
-  commit(command: WidgetCommand | null, frame: FrameSnapshot, count: ActivationBlinkCount): void {
+  cancelSliderPointer(pointerId: number): boolean {
+    const active = this.#sliderPointers.get(pointerId);
+    if (!active) return false;
+    this.#sliderPointers.delete(pointerId);
+    this.gestures.cancel(pointerId);
+    this.press.cancelPointer(pointerId);
+    this.emit({
+      type: "set-value",
+      targetId: active.targetId,
+      value: this.#frame?.tree.nodes.get(active.targetId)?.sliderValue ?? active.value,
+      slider: { pointerId, phase: "cancel" },
+    });
+    return true;
+  }
+
+  cancelSliderPointers(): boolean {
+    const hadSlider = this.#sliderPointers.size > 0;
+    for (const pointerId of this.#sliderPointers.keys()) this.cancelSliderPointer(pointerId);
+    return hadSlider;
+  }
+
+  commit(
+    command: WidgetCommand | null,
+    frame: FrameSnapshot,
+    count: ActivationBlinkCount,
+    options?: CellCommandOptions,
+  ): void {
     this.#frame = frame;
     if (!command) return;
+    if (command.type === "set-value" && command.slider) {
+      const { targetId, value } = command;
+      const { pointerId, phase } = command.slider;
+      if (phase === "cancel") {
+        if (this.cancelSliderPointer(pointerId)) this.notify();
+        return;
+      }
+      if (phase === "begin") this.#sliderPointers.set(pointerId, {
+        targetId, value: frame.tree.nodes.get(targetId)?.sliderValue ?? value,
+      });
+      else if (phase !== "tap" && this.#sliderPointers.get(pointerId)?.targetId !== targetId) return;
+      if (phase === "commit") this.#sliderPointers.delete(pointerId);
+      this.emit(command);
+      this.notify();
+      return;
+    }
     if (this.feedback.settling) {
       if (command.type === "scroll" || command.type === "text-preview-scroll"
         || (command.type === "text" && command.command.type === "set-scroll")) {
@@ -193,7 +269,7 @@ export class CellInteractionController {
       reference,
       waitForRelease: this.press.activeId === command.targetId,
     });
-    this.focus.apply(command);
+    if (!options?.preserveFocus) this.focus.apply(command);
     if (!this.feedback.defersActivation) this.emit(command);
     this.notify();
     if (!this.feedback.running) this.flush();
@@ -245,13 +321,25 @@ export class CellInteractionController {
   }
 
   deactivate(): void {
+    const hadSlider = this.cancelSliderPointers();
     const pressed = this.press.cancel();
     this.settle();
-    if (pressed) this.notify();
+    if (pressed || hadSlider) this.notify();
+  }
+
+  syncPress(frame: FrameSnapshot, cancelledPointers: readonly number[]): boolean {
+    const activeBefore = this.press.activeId;
+    for (const pointerId of cancelledPointers) this.press.cancelPointer(pointerId);
+    this.press.sync(frame);
+    return activeBefore !== this.press.activeId;
   }
 
   sync(frame: FrameSnapshot): boolean {
     this.#frame = frame;
+    for (const [pointerId, { targetId }] of this.#sliderPointers) {
+      const slider = frame.tree.nodes.get(targetId);
+      if (!slider?.sliderTransactional || slider.disabled) this.cancelSliderPointer(pointerId);
+    }
     const changed = this.feedback.sync(frame)
       || (this.feedback.waiting && this.press.activeId !== this.feedback.targetId && this.feedback.settle());
     if (changed) this.stopClock();

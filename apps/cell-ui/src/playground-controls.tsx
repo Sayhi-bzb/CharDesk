@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { cellTextWidth, type WidgetCommand } from "@chardesk/cell-ui";
-import { type CellSelectState } from "@chardesk/cell-ui/browser";
+import { type CellSelectState, type CellSurfaceProps } from "@chardesk/cell-ui/browser";
 import { richOnly } from "./component-playground";
 import { PLAYGROUND_CONTROL_COLUMNS } from "./component-playground-layout";
 import { renderGalleryCheckbox, renderGallerySelect } from "./gallery-component-recipes";
@@ -20,6 +20,11 @@ export const usePlaygroundFocus = (
 ) => {
   const [focusedId, setFocusedId] = useState(initialFocusedId);
   const activeSelect = selects.find(({ open }) => open) ?? null;
+  const renderSemanticNode: NonNullable<CellSurfaceProps["renderSemanticNode"]> = (node, element) => {
+    const select = selects.find(({ triggerId, items }) =>
+      triggerId === node.id || items.some(({ id }) => id === node.id));
+    return select?.renderSemanticNode?.(node, element) ?? element;
+  };
   const dispatch = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
     selects.forEach((select) => {
@@ -36,6 +41,7 @@ export const usePlaygroundFocus = (
     activeSelect,
     dispatch,
     focusedId: activeSelect?.focusedId ?? focusedId,
+    renderSemanticNode,
   };
 };
 

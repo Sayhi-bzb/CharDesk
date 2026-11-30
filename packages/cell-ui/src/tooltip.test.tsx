@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { Box, Button, CellUiRuntime, Dialog, DialogTitle, Root, Text, Tooltip, auditSemanticSnapshot, extractCellRange } from "./index.js";
 import { hitTestCell } from "./scene.js";
-import { fitTooltipText, tooltipTextWidth } from "./tooltip.js";
+import {
+  emptyTooltipTarget, finishTooltipHoverWait, fitTooltipText, syncTooltipTarget,
+  tooltipHoverWait, tooltipTargetFor, tooltipTextWidth,
+} from "./tooltip.js";
 import { CLASSIC_MAC_DARK_THEME, CLASSIC_MAC_LIGHT_THEME } from "./theme.js";
 
 const view = (target = true, text = "Save document") => <Root id="root">
@@ -10,6 +13,21 @@ const view = (target = true, text = "Save document") => <Root id="root">
 </Root>;
 
 describe("Tooltip", () => {
+  it("projects an explicitly elapsed hover wait without owning the clock", () => {
+    const runtime = new CellUiRuntime({ viewport: { width: 24, height: 10 } });
+    const initial = syncTooltipTarget(emptyTooltipTarget, "before", null, null);
+    const waiting = syncTooltipTarget(initial, "save", null, null);
+    expect(tooltipHoverWait(waiting)).toBe("save");
+    expect(finishTooltipHoverWait(waiting, "before")).toBe(waiting);
+    const beforeElapsed = runtime.render(view(), { tooltipTargetId: tooltipTargetFor(waiting, null) });
+    expect(beforeElapsed.semantics.nodes.get("save")?.describedById).toBeUndefined();
+
+    const ready = finishTooltipHoverWait(waiting, "save");
+    const afterElapsed = runtime.render(view(), { tooltipTargetId: tooltipTargetFor(ready, null) });
+    expect(afterElapsed.semantics.nodes.get("save")?.describedById).toBe("save-tip");
+    runtime.dispose();
+  });
+
   it.each([CLASSIC_MAC_LIGHT_THEME, CLASSIC_MAC_DARK_THEME])(
     "keeps both variants opaque independently of border shape",
     (theme) => {

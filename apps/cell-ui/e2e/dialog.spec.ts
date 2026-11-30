@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { canvasFor, cellPoint, readCellProbe } from "./helpers/cell-probe";
+import { canvasFor, cellPoint, clickCellTarget, readCellProbe } from "./helpers/cell-probe";
 
 test("Dialog uses Canvas input, named semantics and focus restoration", async ({ page }) => {
   await page.goto("/#/components/dialog");
@@ -15,9 +15,11 @@ test("Dialog uses Canvas input, named semantics and focus restoration", async ({
   await expect(dialog).toHaveAttribute("aria-modal", "true");
   await expect(dialog).toHaveAccessibleDescription("This is a preview confirmation.");
   const cancel = surface.getByRole("button", { name: "Cancel", exact: true });
+  const confirm = surface.getByRole("button", { name: "Continue", exact: true });
+  const opener = surface.getByRole("button", { name: "Open dialog", exact: true });
   await expect(surface).toHaveAttribute("data-cell-focused", "dialog-cancel");
   await page.keyboard.press("Tab");
-  await expect(surface.getByRole("button", { name: "Continue", exact: true })).toBeFocused();
+  await expect(confirm).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(cancel).toBeFocused();
   expect((await readCellProbe(surface)).text).toContain("Continue?");
@@ -26,11 +28,20 @@ test("Dialog uses Canvas input, named semantics and focus restoration", async ({
     .toContain("└──────────────────────────────────┘");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(surface.getByRole("button", { name: "Open dialog", exact: true })).toBeFocused();
+  await expect(opener).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(cancel).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await clickCellTarget(confirm);
+  await expect(dialog).toHaveCount(0);
+  await expect(surface).toHaveAttribute("data-cell-focused", "dialog-open");
+  await expect.poll(async () => (await readCellProbe(surface)).overlays
+    .some(({ rootId }) => rootId === "demo-dialog")).toBe(false);
 });
 
 test("Dialog config changes its opaque variant and border", async ({ page }) => {

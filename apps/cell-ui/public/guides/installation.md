@@ -2,9 +2,15 @@
 
 Install the complete editable Cell UI source through the shadcn registry.
 
+## UI SDK preview
+
+UI SDK supplies shared interactions and Agent actions for the integrated controls. Cell UI owns the design and Canvas rendering. To install this preview, pass the linked Registry item URL to shadcn add. Shadcn installs the dependencies pinned in that item.
+
+[Preview Registry item JSON](/cell-ui.json)
+
 ## Configure
 
-In your React project's components.json, add or merge these fields:
+For the published Cell UI registry, add or merge these fields in your React project's components.json:
 
 ```json
 {

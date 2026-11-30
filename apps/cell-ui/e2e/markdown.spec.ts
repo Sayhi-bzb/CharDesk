@@ -74,6 +74,8 @@ test("Markdown guide renders Cell typography and activates a link through the sh
   await expect.poll(async () => (await readCellProbe(surface)).text).toContain("Opened 1: #/guides/philosophy");
 
   await link.focus();
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await readCellProbe(surface)).text).toContain("Opened 1: #/guides/philosophy");
   await page.keyboard.press("Enter");
   await expect(link).toBeFocused();
   await expect.poll(async () => (await readCellProbe(surface)).text).toContain("Opened 2: #/guides/philosophy");

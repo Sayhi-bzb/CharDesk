@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
+import { dialog } from "@ui-sdk/core/dialog";
+import { usePrimitive } from "@ui-sdk/react/primitive";
 import {
   Box,
   Alert,
@@ -51,11 +53,16 @@ import {
   type WidgetCommand,
 } from "@chardesk/cell-ui";
 import {
+  useCellAccordionState,
+  useCellButtonAction,
+  useCellCheckboxState,
   useCellComboboxState,
   useCellRadioState,
   useCellSelectState,
+  useCellSliderState,
   useCellTabsState,
   useCellTextState,
+  useCellToggleState,
 } from "@chardesk/cell-ui/browser";
 import { ComponentPlayground } from "../component-playground";
 import {
@@ -106,7 +113,8 @@ const separatorVariantItems = [
 ] satisfies readonly Readonly<{ id: SeparatorVariant; label: string }>[];
 
 export const DialogComponentDemo = () => {
-  const [open, setOpen] = useState(false);
+  const { api, instance } = usePrimitive(dialog, {});
+  const { open } = useSyncExternalStore(instance.subscribe, instance.get, instance.get);
   const variant = useCellSelectState("component-dialog-variant", dialogVariantItems, {
     defaultSelectedId: "surface",
   });
@@ -116,10 +124,10 @@ export const DialogComponentDemo = () => {
   const focus = usePlaygroundFocus("dialog-open", [variant, border]);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "dismiss" && command.targetId === "demo-dialog") setOpen(false);
+    if (command.type === "dismiss" && command.targetId === "demo-dialog") api.close({ reason: "imperative" });
     if (command.type !== "activate") return;
-    if (command.targetId === "dialog-open") setOpen(true);
-    if (command.targetId === "dialog-cancel" || command.targetId === "dialog-confirm") setOpen(false);
+    if (command.targetId === "dialog-open") api.setOpen(true, { reason: "trigger-press" });
+    if (command.targetId === "dialog-cancel" || command.targetId === "dialog-confirm") api.close({ reason: "close-press" });
   };
   return <ComponentPlayground id="component-dialog-playground" label="Dialog component" probeId="component-dialog"
     focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={36} controlsColumns={29} rows={12} modalScope
@@ -142,39 +150,42 @@ export const DialogComponentDemo = () => {
     ]} />;
 };
 
+const accordionNames = ["general", "appearance", "advanced"] as const;
+const accordionItems = accordionNames.map((name) => ({
+  id: `accordion-${name}`, triggerId: `accordion-${name}-trigger`,
+}));
+
 export const AccordionComponentDemo = () => {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [disabled, setDisabled] = useState(false);
   const [separated, setSeparated] = useState(false);
-  const [sound, setSound] = useState(true);
+  const accordion = useCellAccordionState(accordionItems, { disabled });
+  const sound = useCellCheckboxState("accordion-sound", { defaultChecked: true, disabled });
   const theme = useCellSelectState("accordion-theme", [
     { id: "accordion-dark", label: "Dark" }, { id: "accordion-light", label: "Light" },
   ], { defaultSelectedId: "accordion-dark" });
   const focus = usePlaygroundFocus("accordion-general-trigger", [theme]);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "set-expanded" && ["accordion-general", "accordion-appearance", "accordion-advanced"].includes(command.targetId)) {
-      setExpanded((current) => {
-        const next = new Set(current);
-        if (command.expanded) next.add(command.targetId); else next.delete(command.targetId);
-        return next;
-      });
-    }
-    if (command.type === "activate" && command.targetId === "accordion-sound") setSound((current) => !current);
+    accordion.dispatch(command);
+    sound.dispatch(command);
     if (command.type === "activate" && command.targetId === "accordion-disabled") setDisabled((current) => !current);
     if (command.type === "activate" && command.targetId === "accordion-separator") setSeparated((current) => !current);
   };
   return <ComponentPlayground id="component-accordion-playground" label="Accordion component" probeId="component-accordion"
-    focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={30} controlsColumns={25}
+    focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={(node, element) => node.id === "accordion-sound"
+      ? sound.renderSemanticNode(node, element)
+      : accordion.renderSemanticNode(node, element)}
+    previewMinColumns={30} controlsColumns={25}
     preview={<Accordion id="accordion-settings" disabled={disabled} style={{ width: 30 }}>
-      {["general", "appearance", "advanced"].map((name, index) => <Fragment key={name}>
+      {accordionNames.map((name, index) => <Fragment key={name}>
         {separated && index > 0 ? <Separator id={`accordion-${name}-separator`} /> : null}
-        <AccordionItem id={`accordion-${name}`} expanded={expanded.has(`accordion-${name}`)}>
+        <AccordionItem id={`accordion-${name}`} expanded={accordion.value.includes(`accordion-${name}`)}>
         <AccordionTrigger id={`accordion-${name}-trigger`}><Text>{name.charAt(0).toUpperCase() + name.slice(1)}</Text></AccordionTrigger>
         <AccordionContent style={{ paddingLeft: 4 }}>
           {name === "appearance" ? <Box style={{ width: playgroundControlWidth }}>
             {renderPlaygroundSelectControl("Theme", theme, focus.focusedId)}
-            <Checkbox id="accordion-sound" label="Sound" checked={sound}><Text>Sound</Text></Checkbox>
+            <Checkbox id="accordion-sound" label="Sound" checked={sound.checked}><Text>Sound</Text></Checkbox>
           </Box> : <Text>{name === "general" ? "Project settings" : "Advanced settings"}</Text>}
         </AccordionContent>
         </AccordionItem>
@@ -187,20 +198,22 @@ export const AccordionComponentDemo = () => {
 };
 
 export const ToggleComponentDemo = () => {
-  const [pressed, setPressed] = useState(false);
-  const [disabled, setDisabled] = useState(false);
+  const disabledControl = useCellCheckboxState("component-toggle-disabled");
+  const disabled = disabledControl.checked === true;
+  const bold = useCellToggleState("component-toggle-bold", { disabled });
   const focus = usePlaygroundFocus("component-toggle-bold", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type !== "activate") return;
-    if (command.targetId === "component-toggle-bold") {
-      setPressed((value) => !value);
-    }
-    if (command.targetId === "component-toggle-disabled") setDisabled((value) => !value);
+    bold.dispatch(command);
+    disabledControl.dispatch(command);
   };
   return <ComponentPlayground id="component-toggle-playground" label="Toggle component" probeId="component-toggle"
-    focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={10} controlsColumns={25}
-    preview={<Toggle id="component-toggle-bold" label="Bold" pressed={pressed} disabled={disabled}
+    focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={(node, element) => node.id === "component-toggle-disabled"
+      ? disabledControl.renderSemanticNode(node, element)
+      : bold.renderSemanticNode(node, element)}
+    previewMinColumns={10} controlsColumns={25}
+    preview={<Toggle id="component-toggle-bold" label="Bold" pressed={bold.pressed} disabled={disabled}
       focused={focus.focusedId === "component-toggle-bold"}><Text>Bold</Text></Toggle>}
     controls={[
       renderPlaygroundCheckboxControl("disabled", "component-toggle-disabled", disabled, focus.focusedId),
@@ -353,9 +366,10 @@ const radioItems = ["Light", "Dark", "System"].map((label) => ({
   id: `component-radio-${label.toLowerCase()}`, value: label.toLowerCase(), label,
 }));
 export const RadioComponentDemo = () => {
-  const [value, setValue] = useState("light");
   const [disabled, setDisabled] = useState(false);
-  const radio = useCellRadioState(radioItems, { value, disabled, onValueChange: setValue });
+  const radio = useCellRadioState(radioItems, {
+    groupId: "component-radio-group", defaultValue: "light", disabled,
+  });
   const focus = usePlaygroundFocus(radio.focusedId ?? "component-radio-disabled", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
@@ -366,8 +380,9 @@ export const RadioComponentDemo = () => {
     if (command.type === "activate" && command.targetId === "component-radio-disabled") setDisabled((value) => !value);
   };
   return <ComponentPlayground id="component-radio-playground" label="Radio component" probeId="component-radio"
-    focusedId={focus.focusedId} onCommand={dispatch} previewMinColumns={14} controlsColumns={25}
-    preview={<RadioGroup id="component-radio-group" label="Appearance" value={value} disabled={disabled}>
+    focusedId={focus.focusedId} onCommand={dispatch} renderSemanticNode={radio.renderSemanticNode}
+    previewMinColumns={14} controlsColumns={25}
+    preview={<RadioGroup id="component-radio-group" label="Appearance" value={radio.value} disabled={disabled}>
       {radio.items.map((item) => <RadioItem key={item.id} id={item.id} value={item.value}
         focused={focus.focusedId === item.id}><Text>{item.label}</Text></RadioItem>)}
     </RadioGroup>}
@@ -576,14 +591,16 @@ export const AlertComponentDemo = () => {
   const variant = useCellSelectState("component-alert-variant", surfaceVariantItems, { defaultSelectedId: "surface" });
   const border = useCellSelectState("component-alert-border", alertBorderItems, { defaultSelectedId: "none" });
   const focus = usePlaygroundFocus("component-alert-save", [variant, border]);
+  const save = useCellButtonAction("component-alert-save", { onActivate: () => setSaved(true) });
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "activate" && command.targetId === "component-alert-save") setSaved(true);
+    save.dispatch(command);
   };
   const selectedVariant = variant.selectedId as SurfaceVariant;
   const selectedBorder = border.selectedId as "none" | CellBorderShape;
   return <ComponentPlayground id="component-alert-playground" label="Alert component"
     probeId="component-alert" focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={save.renderSemanticNode}
     previewMinColumns={42} controlsColumns={23} rows={27}
     preview={<Box style={{ width: 40, gap: 1 }}>
       <Alert id="component-alert-info" tone="info" variant={selectedVariant} border={selectedBorder}>
@@ -614,7 +631,7 @@ const tabItems = [
 ];
 
 export const TabsComponentDemo = () => {
-  const tabs = useCellTabsState(tabItems, { defaultSelectedId: "component-tabs-code" });
+  const tabs = useCellTabsState(tabItems, { listId: "component-tabs-list", defaultSelectedId: "component-tabs-code" });
   const variant = useCellSelectState("component-tabs-variant", tabsVariantItems, {
     defaultSelectedId: "underline",
   });
@@ -628,6 +645,7 @@ export const TabsComponentDemo = () => {
   return <ComponentPlayground
     id="component-tabs-playground"
     label="Tabs component"
+    renderSemanticNode={tabs.renderSemanticNode}
     probeId="component-tabs"
     focusedId={focus.focusedId}
     onCommand={dispatch}
@@ -671,6 +689,7 @@ export const SelectComponentDemo = () => {
   const [disabled, setDisabled] = useState(false);
   const select = useCellSelectState("component-select", selectItems, {
     selectedId: `component-select-${value}`,
+    disabled,
     onSelectionChange: (id) => {
       setValue(id.slice("component-select-".length) as SelectDemoValue);
     },
@@ -697,6 +716,7 @@ export const SelectComponentDemo = () => {
     onCommand={dispatch}
     label="Select component"
     probeId="component-select"
+    renderSemanticNode={focus.renderSemanticNode}
     previewMinColumns={30}
     controlsColumns={25}
     preview={renderGallerySelect({
@@ -738,6 +758,7 @@ export const ComboboxComponentDemo = () => {
   const [disabled, setDisabled] = useState(false);
   const combo = useCellComboboxState("component-combobox", comboboxFonts, {
     selectedId: value,
+    disabled,
     onSelectionChange: setValue,
   });
   const variant = useCellSelectState("component-combobox-surface-variant", surfaceVariantItems, {
@@ -760,6 +781,8 @@ export const ComboboxComponentDemo = () => {
   };
   return <ComponentPlayground id="component-combobox-playground" label="Combobox component"
     probeId="component-combobox" focusedId={focus.focusedId} onCommand={dispatch}
+    renderSemanticNode={focus.renderSemanticNode}
+    renderNativeTextarea={combo.renderNativeTextarea}
     previewMinColumns={30} controlsColumns={25}
     preview={<Box id="component-combobox-preview" variant="ghost">
       <Text>Font</Text>
@@ -792,30 +815,30 @@ export const ComboboxComponentDemo = () => {
 };
 
 export const CheckboxComponentDemo = () => {
-  const [checked, setChecked] = useState(true);
-  const [disabled, setDisabled] = useState(false);
+  const disabledControl = useCellCheckboxState("component-checkbox-disabled-control");
+  const disabled = disabledControl.checked === true;
+  const autosave = useCellCheckboxState("component-checkbox-autosave", { defaultChecked: true, disabled });
   const focus = usePlaygroundFocus("component-checkbox-autosave", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (command.type === "activate" && command.targetId === "component-checkbox-autosave") {
-      if (!disabled) setChecked((current) => !current);
-    }
-    if (command.type === "activate" && command.targetId === "component-checkbox-disabled-control") {
-      setDisabled((current) => !current);
-    }
+    autosave.dispatch(command);
+    disabledControl.dispatch(command);
   };
   return <ComponentPlayground
     id="component-checkbox-playground"
     focusedId={focus.focusedId}
     onCommand={dispatch}
     label="Checkbox component"
+    renderSemanticNode={(node, element) => node.id === "component-checkbox-disabled-control"
+      ? disabledControl.renderSemanticNode(node, element)
+      : autosave.renderSemanticNode(node, element)}
     probeId="component-checkbox"
     previewMinColumns={14}
     controlsColumns={25}
     preview={renderGalleryCheckbox({
       id: "component-checkbox-autosave",
       label: "Autosave",
-      checked,
+      checked: autosave.checked === true,
       disabled,
       focusedId: focus.focusedId,
     })}
@@ -830,27 +853,37 @@ export const CheckboxComponentDemo = () => {
   />;
 };
 
+const gallerySliderBounds = { min: 0, max: 100, step: 1 };
+
 export const SliderComponentDemo = () => {
-  const [value, setValue] = useState(50);
-  const [rangeValues, setRangeValues] = useState<readonly [number, number]>([30, 70]);
   const [range, setRange] = useState(false);
   const [disabled, setDisabled] = useState(false);
+  const [volumeValue, setVolumeValue] = useState(50);
+  const [intervalValue, setIntervalValue] = useState<readonly [number, number]>([30, 70]);
+  const volume = useCellSliderState("component-slider-volume", {
+    ...gallerySliderBounds,
+    value: volumeValue,
+    disabled: disabled || range,
+    onValueChange(next, details) {
+      if (typeof next === "number") setVolumeValue(next);
+      else details.cancel();
+    },
+  });
+  const interval = useCellSliderState("component-slider-range-control", {
+    ...gallerySliderBounds,
+    value: intervalValue,
+    disabled: disabled || !range,
+    onValueChange(next, details) {
+      if (typeof next !== "number") setIntervalValue(next);
+      else details.cancel();
+    },
+  }, ["component-slider-start", "component-slider-end"]);
+  const value = volume.value;
+  const rangeValues = interval.value;
   const focus = usePlaygroundFocus("component-slider-volume", []);
   const dispatch = (command: WidgetCommand) => {
     focus.dispatch(command);
-    if (
-      command.type === "set-value"
-      && command.targetId === "component-slider-volume"
-      && !disabled
-    ) {
-      setValue(command.value);
-    }
-    if (command.type === "set-value" && command.targetId === "component-slider-start") {
-      setRangeValues((current) => [command.value, current[1]]);
-    }
-    if (command.type === "set-value" && command.targetId === "component-slider-end") {
-      setRangeValues((current) => [current[0], command.value]);
-    }
+    (range ? interval : volume).dispatch(command);
     if (command.type === "activate" && command.targetId === "component-slider-range") {
       setRange((current) => !current);
     }
@@ -862,6 +895,7 @@ export const SliderComponentDemo = () => {
     id="component-slider-playground"
     focusedId={focus.focusedId}
     onCommand={dispatch}
+    renderSemanticNode={range ? interval.renderSemanticNode : volume.renderSemanticNode}
     label="Slider component"
     probeId="component-slider"
     previewMinColumns={26}
@@ -881,9 +915,8 @@ export const SliderComponentDemo = () => {
                 { id: "component-slider-start", label: "Minimum volume", valueText: `${rangeValues[0]} percent`, focused: focus.focusedId === "component-slider-start" },
                 { id: "component-slider-end", label: "Maximum volume", valueText: `${rangeValues[1]} percent`, focused: focus.focusedId === "component-slider-end" },
               ]}
-              min={0}
-              max={100}
-              step={1}
+              {...gallerySliderBounds}
+              transactional
               disabled={disabled}
               style={{ width: 26 }}
             />
@@ -892,9 +925,8 @@ export const SliderComponentDemo = () => {
               label="Volume"
               value={value}
               valueText={`${value} percent`}
-              min={0}
-              max={100}
-              step={1}
+              {...gallerySliderBounds}
+              transactional
               disabled={disabled}
               focused={focus.focusedId === "component-slider-volume"}
               style={{ width: 26 }}

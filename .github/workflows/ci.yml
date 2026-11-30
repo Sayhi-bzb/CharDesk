@@ -33,6 +33,9 @@ jobs:
         run: |
           npm run release:verify
           node --test scripts/release/*.test.mjs
+      - name: Verify Cell UI SDK release pins
+        if: github.event_name == 'pull_request'
+        run: node scripts/cell-ui/verify-ui-sdk-versions.mjs
 
   plan:
     name: Verification plan

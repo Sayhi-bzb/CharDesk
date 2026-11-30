@@ -9,7 +9,7 @@
     "docs:verify": "node ../../scripts/cell-ui/check-gallery-code.mjs && node ../../scripts/cell-ui/generate-gallery-docs.mjs --verify",
     "preview": "vite preview --host 127.0.0.1 --port 5191 --strictPort",
     "test": "vitest run --config vitest.config.ts",
-    "test:e2e": "playwright test --config playwright.config.ts",
+    "test:e2e": "node ../../scripts/cell-ui/run-browser-tests.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -20,6 +20,8 @@
     "@chardesk/fonts": "*",
     "@chardesk/github-stars": "*",
     "@chardesk/rendering": "*",
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/react": "0.1.0-beta.19",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "@chardesk/docs-ui": "*"

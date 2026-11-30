@@ -1,5 +1,12 @@
+import { useSdkSingleSelection } from "./browser-single-selection.js";
+import { applyCellListSelectionCommand, createCellListSelection, replaceCellListSelection } from "./selection.js";
 import { CELL_SURFACE_GUARD_CELLS, CellPresentationRegistry } from "./browser-presentation.js";
 import { CellSvgIconLayer, type CellSvgIcons } from "./browser-svg-icons.js";
+export { useCellTextField } from "./browser-field.js";
+export type { CellNativeTextareaRenderer } from "./browser-input.js";
+export { useCellAccordionState } from "./browser-accordion.js";
+export type { CellAccordionItem } from "./browser-accordion.js";
+export { useCellButtonAction, useCellCheckboxState, useCellToggleState } from "./browser-discrete-controls.js";
 export type { CellSvgIcons } from "./browser-svg-icons.js";
 import { createCellSurfaceGeometryTransform, registerCellSurfaceGeometry } from "./browser-surface-geometry.js";
 import type { CellSurfaceGeometryTransform } from "./browser-surface-geometry.js";
@@ -42,8 +49,10 @@ import {
   useMemo,
   useRef,
   useState,
+  isValidElement,
   useSyncExternalStore,
   type ClipboardEvent,
+  type ComponentProps,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
@@ -59,6 +68,7 @@ import {
   revealCommandForTarget,
   textEditorAtPoint,
   resolveWheelInput,
+  isVirtualMultiListItem,
   type WidgetCommand,
 } from "./interaction.js";
 import { EventManager, type CellEventHandlerMap } from "./events.js";
@@ -71,22 +81,15 @@ export { DEFAULT_CELL_UI_METRICS, loadCellFontMetrics } from "./browser-font-met
 import {
   type GestureSignal,
 } from "./gestures.js";
-import {
-  beginCellDrag,
-  cellDropTargetAtPoint,
-  cancelCellDrag,
-  commitCellDrag,
-  idleCellDragState,
-  updateCellDrag,
-  type CellDragEvent,
-  type CellDragState,
-} from "./drag.js";
-import { CellInteractionController, sameWidgetIdSet } from "./interaction-controller.js";
-import { CellTextInputLayer } from "./browser-input.js";
+import type { CellDragEvent } from "./drag.js";
+import { CellInteractionController, sameWidgetIdSet, type CellCommandOptions } from "./interaction-controller.js";
+import { CellDefaultField, CellFieldControl, CellFieldErrorOutlet, CellFieldOutlets } from "./browser-field.js";
+import { CellTextInputLayer, type CellNativeTextareaRenderer } from "./browser-input.js";
 import { ariaDescribedBy } from "./browser-aria.js";
 import { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
 import { isCellKeyPress } from "./keyboard.js";
-import { cellAutoScrollRequest, type CellAutoScrollRequest } from "./viewport.js";
+import type { CellAutoScrollRequest } from "./viewport.js";
+import { sceneDragAutoScrollRequest } from "./scene-drag.js";
 import { useCellRangeState } from "./browser-range.js";
 import { offsetAtCellPoint } from "./text.js";
 import {
@@ -155,7 +158,11 @@ export { filterCellComboboxItems, useCellComboboxState } from "./browser-combobo
 export type { CellComboboxItem, CellComboboxState } from "./browser-combobox.js";
 export { keyInputFromKeyboardEvent } from "@chardesk/keyboard/browser";
 export { useCellRangeState } from "./browser-range.js";
+export { useCellSliderState } from "./browser-slider.js";
+export type { CellSliderOptions } from "./slider-behavior.js";
 export type { CellRangeState } from "./browser-range.js";
+export { useCellTabsState } from "./browser-tabs.js";
+export type { CellTabItem, CellTabsState } from "./browser-tabs.js";
 export { useCellScrollState } from "./browser-scroll.js";
 export type { CellScrollState } from "./browser-scroll.js";
 export {
@@ -163,7 +170,6 @@ export {
   useCellListState,
   useCellMenuState,
   useCellSelectState,
-  useCellTabsState,
   useCellTreeState,
 } from "./browser-collections.js";
 export type {
@@ -175,8 +181,6 @@ export type {
   CellMenuState,
   CellSelectItem,
   CellSelectState,
-  CellTabItem,
-  CellTabsState,
   CellTreeItem,
   CellTreeRow,
   CellTreeState,
@@ -208,6 +212,9 @@ export type CellVirtualListState<Item extends CellListItem> = Readonly<{
   rows: readonly CellVirtualListRow<Item>[];
   focusedId: WidgetId | null;
   selectedId: WidgetId | null;
+  selectedIds: ReadonlySet<WidgetId>;
+  selectionCommits: number;
+  replaceSelection: (ids: Iterable<WidgetId>) => void;
   scrollY: number;
   totalHeight: number;
   paddingTop: number;
@@ -230,6 +237,8 @@ export const useCellVirtualListState = <Item extends CellListItem>(
     overscanRows?: number;
     defaultFocusedId?: WidgetId;
     defaultSelectedId?: WidgetId;
+    selectionMode?: "multiple";
+    defaultSelectedIds?: readonly WidgetId[];
     onAction?: (id: WidgetId) => void;
   }>
 ): CellVirtualListState<Item> => {
@@ -248,8 +257,15 @@ export const useCellVirtualListState = <Item extends CellListItem>(
   const [focusedId, setFocusedId] = useState<WidgetId | null>(
     options.defaultFocusedId ?? options.defaultSelectedId ?? null
   );
-  const [selectedId, setSelectedId] = useState<WidgetId | null>(
-    options.defaultSelectedId ?? null
+  const multiple = options.selectionMode === "multiple";
+  const [multiSelection, setMultiSelection] = useState(() => createCellListSelection(options.defaultSelectedIds));
+  const { selectedId, choose } = useSdkSingleSelection(
+    options.defaultSelectedId,
+    () => itemsRef.current.map(({ id }) => id),
+    (id) => {
+      const index = provider.indexOfRow(id);
+      return index !== undefined && !itemsRef.current[index]?.disabled;
+    },
   );
 
   useLayoutEffect(() => {
@@ -273,13 +289,16 @@ export const useCellVirtualListState = <Item extends CellListItem>(
   ) => {
     provider.reveal(id, 0, align);
   }, [provider]);
+  const replaceSelection = useCallback((ids: Iterable<WidgetId>) => {
+    if (!multiple) return;
+    const replacement = [...ids];
+    setMultiSelection((state) => replaceCellListSelection(state, replacement));
+  }, [multiple]);
   const dispatch = useCallback((command: WidgetCommand) => {
     if (command.type === "scroll" && command.targetId === options.scrollId) {
       const next = provider.scrollTo({ x: command.scrollX, y: command.scrollY });
-      const currentIndex = focusedId
-        ? itemsRef.current.findIndex((item) => item.id === focusedId)
-        : -1;
-      if (currentIndex < 0) return;
+      const currentIndex = focusedId === null ? undefined : provider.indexOfRow(focusedId);
+      if (currentIndex === undefined) return;
       const direction = command.page?.direction
         ?? (currentIndex < next.visibleRows.start ? 1 : -1);
       const desired = command.page
@@ -308,23 +327,35 @@ export const useCellVirtualListState = <Item extends CellListItem>(
       return;
     }
     if (command.type !== "focus" && command.type !== "activate") return;
-    if (!itemsRef.current.some((item) => item.id === command.targetId)) return;
+    const index = provider.indexOfRow(command.targetId);
+    if (index === undefined || itemsRef.current[index]?.disabled) return;
     setFocusedId(command.targetId);
     if (command.type === "focus" && command.reveal?.targetId === options.scrollId) {
       provider.scrollTo({ x: command.reveal.scrollX, y: command.reveal.scrollY });
     }
-    if (command.type === "activate") {
-      setSelectedId(command.targetId);
+    if (multiple && (command.type === "activate" || command.selectionAnchorId !== undefined)) {
+      const items = itemsRef.current;
+      const positions = provider.rowPositionSnapshot();
+      setMultiSelection((state) => applyCellListSelectionCommand(state, command, {
+        items, indexOf: positions.indexOf, positions,
+      }));
+    } else if (!multiple && command.type === "activate") {
+      choose(command.targetId);
       options.onAction?.(command.targetId);
     }
-  }, [focusedId, options, provider, rowHeight]);
+  }, [choose, focusedId, multiple, options, provider, rowHeight]);
 
+  const rows = useMemo(() => snapshot.cells
+    .filter((cell) => cell.columnIndex === 0 && !cell.keptAlive)
+    .map((cell) => ({ item: cell.row, index: cell.rowIndex })), [snapshot.cells]);
+  const singleIds = useMemo(() => new Set(selectedId === null ? [] : [selectedId]), [selectedId]);
   return {
-    rows: snapshot.cells
-      .filter((cell) => cell.columnIndex === 0 && !cell.keptAlive)
-      .map((cell) => ({ item: cell.row, index: cell.rowIndex })),
+    rows,
     focusedId,
-    selectedId,
+    selectedId: multiple ? null : selectedId,
+    selectedIds: multiple ? multiSelection.selectedIds : singleIds,
+    selectionCommits: multiSelection.commits,
+    replaceSelection,
     scrollY: snapshot.scrollOffset.y,
     totalHeight: snapshot.contentSize.height,
     paddingTop: snapshot.cacheRows.start * rowHeight,
@@ -473,13 +504,19 @@ const hiddenSemanticStyle: CSSProperties = {
   pointerEvents: "none",
 };
 
+export type CellSemanticRenderer = (node: SemanticNode, element: ReactElement<ComponentProps<"div">>) => ReactNode;
+
 export const SemanticDom = ({
+  renderSemanticNode,
+  fieldNodes,
   snapshot,
   onAction,
   showFocus,
   probeState,
 }: Readonly<{
   snapshot: SemanticSnapshot;
+  fieldNodes?: FrameSnapshot["tree"]["nodes"];
+  renderSemanticNode?: CellSemanticRenderer;
   onAction: (targetId: WidgetId, action: SemanticAction) => void;
   showFocus?: () => void;
   probeState?: Readonly<{
@@ -517,7 +554,7 @@ export const SemanticDom = ({
     const focusable = node.actions.includes("focus");
     const primaryAction = primarySemanticAction(node);
     const Element = node.role === "link" ? "a" : "div";
-    return (
+    const element = (
       <Element
         id={`cell-semantic-${node.id}`}
         key={node.id}
@@ -546,6 +583,7 @@ export const SemanticDom = ({
         aria-colindex={node.columnIndex}
         aria-rowcount={node.rowCount}
         aria-colcount={node.columnCount}
+        aria-multiselectable={node.multiselectable}
         aria-posinset={node.positionInSet}
         aria-setsize={node.setSize}
         aria-checked={node.checked}
@@ -590,6 +628,18 @@ export const SemanticDom = ({
         {children.length > 0 ? children.map(renderNode) : node.label}
       </Element>
     );
+    const rendered = renderSemanticNode ? renderSemanticNode(node, element) : element;
+    if (node.role !== "alert" && node.role !== "button") return rendered;
+    const model = fieldNodes?.get(node.id);
+    if (!model?.field) return rendered;
+    if (model.kind === "text" && rendered === element) {
+      return <CellFieldErrorOutlet key={node.id} id={node.id} fieldId={model.field.id} fallback={element} />;
+    }
+    if (model.kind !== "select-trigger" || !isValidElement<ComponentProps<"div">>(rendered)) return rendered;
+    const native = rendered.type === "div" || rendered.type === "button";
+    return <CellDefaultField key={node.id} field={model.field}>
+      {native ? <CellFieldControl id={rendered.props.id ?? element.props.id} element={rendered} /> : rendered}
+    </CellDefaultField>;
   };
   const roots = snapshot.roots
     .map((id) => snapshot.nodes.get(id))
@@ -602,6 +652,8 @@ export const SemanticDom = ({
 };
 
 export type CellSurfaceProps = Readonly<{
+  renderSemanticNode?: CellSemanticRenderer;
+  renderNativeTextarea?: CellNativeTextareaRenderer;
   viewport: CellSize;
   overlayViewport?: CellSize;
   overlayPolicy?: CellOverlayViewportPolicy;
@@ -624,6 +676,8 @@ export type CellSurfaceProps = Readonly<{
   guardCells?: number;
   onCommand: (command: WidgetCommand) => void;
   onHoverChange?: (targetId: WidgetId | null) => void;
+  /** For hosts that accept mounted virtual List pointer range commands synchronously. */
+  focusMountedRangeTarget?: boolean;
   onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   onDragStateChange?: (event: CellDragEvent) => void;
   onAutoScrollRequest?: (request: CellAutoScrollRequest) => void;
@@ -826,6 +880,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     guardCells: requestedGuardCells = CELL_SURFACE_GUARD_CELLS,
     onCommand,
     onHoverChange,
+    focusMountedRangeTarget = false,
     onContextMenu,
     onDragStateChange,
     onAutoScrollRequest,
@@ -895,6 +950,19 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     onDebugTraceRef.current?.(event);
   };
   const pointerFocusRequestRef = useRef(false);
+  const virtualListPointerFocusTargetRef = useRef<HTMLElement | null>(null);
+  const focusSemanticTarget = useCallback((target: HTMLElement, pointerFocus: boolean) => {
+    const previousPointerRequest = pointerFocusRequestRef.current;
+    const previousVirtualTarget = virtualListPointerFocusTargetRef.current;
+    pointerFocusRequestRef.current = pointerFocus;
+    virtualListPointerFocusTargetRef.current = pointerFocus ? target : null;
+    try { target.focus({ preventScroll: true }); }
+    finally {
+      virtualListPointerFocusTargetRef.current = previousVirtualTarget;
+      pointerFocusRequestRef.current = previousPointerRequest;
+    }
+  }, []);
+  const pointerRangeDispatchRef = useRef(false);
   const [activeFocusId, setActiveFocusId] = useState<WidgetId | null>(null);
   const scenePointForClient = useCallback((point: Readonly<{ clientX: number; clientY: number }>) => {
     const surface = surfaceRef.current;
@@ -994,7 +1062,20 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           y: command.scrollY,
         });
         setInteractionRevision((value) => value + 1);
-      } else onCommandRef.current(command);
+        return;
+      }
+      onCommandRef.current(command);
+      if (!focusMountedRangeTargetRef.current || !pointerRangeDispatchRef.current
+        || (command.type !== "focus" && command.type !== "activate")
+        || command.selectionAnchorId === undefined) return;
+      const surface = surfaceRef.current;
+      const node = frameRef.current?.tree.nodes.get(command.targetId);
+      if (!surface || !node || node.disabled || !isVirtualMultiListItem(node)
+        || !surface.contains(surface.ownerDocument.activeElement)) return;
+      const target = [...surface.querySelectorAll<HTMLElement>('[role="option"][data-cell-semantic-id]')]
+        .find((element) => element.dataset.cellSemanticId === command.targetId);
+      if (!target || target === surface.ownerDocument.activeElement) return;
+      focusSemanticTarget(target, true);
     },
   ));
   const focusRef = useRef(controller.focus);
@@ -1003,13 +1084,14 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   const pressRef = useRef(controller.press);
   const activationFeedbackRef = useRef(controller.feedback);
   const activationBlinkCountRef = useRef(resolvedFeedback.activationBlinkCount);
+  const focusMountedRangeTargetRef = useRef(focusMountedRangeTarget);
+  focusMountedRangeTargetRef.current = focusMountedRangeTarget;
   const onCommandRef = useRef(onCommand);
   onCommandRef.current = onCommand;
   const onDragStateChangeRef = useRef(onDragStateChange);
   onDragStateChangeRef.current = onDragStateChange;
   const onAutoScrollRequestRef = useRef(onAutoScrollRequest);
   onAutoScrollRequestRef.current = onAutoScrollRequest;
-  const dragStateRef = useRef<CellDragState>(idleCellDragState());
   const inputModalityRef = useRef<"keyboard" | "pointer">("keyboard");
   const [inputModality, setInputModalityState] = useState<"keyboard" | "pointer">("keyboard");
   const setInputModality = useCallback((next: "keyboard" | "pointer") => {
@@ -1212,6 +1294,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   useEffect(() => () => {
     cursorPresenterRef.current?.dispose();
     cursorPresenterRef.current = null;
+    controller.cancelSliderPointers();
     controller.cancel();
   }, [controller]);
 
@@ -1272,22 +1355,19 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         return focusRef.current.focusedId;
       },
     });
-    for (const pointerId of eventsRef.current.sync(next)) {
-      gesturesRef.current.cancel(pointerId);
-      pressRef.current.cancelPointer(pointerId);
-      if (dragStateRef.current.pointerId === pointerId) cancelDrag();
-      const surface = surfaceRef.current;
-      if (surface?.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
-    }
-    for (const pointerId of gesturesRef.current.sync((candidate, active) => validGestureCandidate(next, candidate, active))) {
+    const invalidCaptures = eventsRef.current.sync(next);
+    for (const pointerId of invalidCaptures) gesturesRef.current.cancel(pointerId);
+    const invalidGestures = gesturesRef.current.sync((candidate, active) => validGestureCandidate(next, candidate, active));
+    const cancelledPointers = invalidCaptures.length ? [...invalidCaptures, ...invalidGestures] : invalidGestures;
+    if (controller.syncPress(next, cancelledPointers)) setPressActiveId(pressRef.current.activeId);
+    for (const pointerId of cancelledPointers) {
+      controller.cancelSliderPointer(pointerId);
       eventsRef.current.cancel(pointerId);
-      pressRef.current.cancelPointer(pointerId);
-      if (dragStateRef.current.pointerId === pointerId) cancelDrag();
+      emitSceneDrag(controller.cancelSceneDrag(pointerId));
       const surface = surfaceRef.current;
       if (surface?.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
     }
     syncManipulatingIds();
-    if (pressRef.current.sync(next)) setPressActiveId(pressRef.current.activeId);
     if (controller.sync(next)) {
       setActivationFlashId(null);
       flushActivationFeedbackCompletion();
@@ -1347,6 +1427,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       stopLinearScroll();
       textDragRef.current = null;
       for (const id of pointerIds) {
+        controller.cancelSliderPointer(id);
         eventsRef.current.cancel(id);
         pressRef.current.cancelPointer(id);
         if (surfaceRef.current?.hasPointerCapture(id)) surfaceRef.current.releasePointerCapture(id);
@@ -1608,23 +1689,90 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     }
   }, [cellRange, dispatchCellRange, frame, rangeEditable]);
 
+  const outsideComboboxPressRef = useRef<{
+    event: MouseEvent;
+    input: HTMLElement;
+    inputId: WidgetId;
+    contentId: WidgetId;
+  } | null>(null);
+  const pendingComboboxExitRef = useRef<{
+    focusout: globalThis.FocusEvent;
+    inputId: WidgetId;
+    contentId: WidgetId;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    const document = surface?.ownerDocument;
+    const view = document?.defaultView;
+    if (!surface || !document || !view) return;
+    let expiration: number | undefined;
+    const clearOutsideExit = () => {
+      outsideComboboxPressRef.current = null;
+      pendingComboboxExitRef.current = null;
+    };
+    const captureOutsidePress = (event: MouseEvent) => {
+      clearOutsideExit();
+      view.clearTimeout(expiration);
+      if (!event.isTrusted || event.button !== 0 || !document.hasFocus()) return;
+      const input = document.activeElement;
+      const current = frameRef.current;
+      if (!(input instanceof view.HTMLElement) || !surface.contains(input) || !current) return;
+      const inputId = input.dataset.cellTextEditor;
+      const inputNode = inputId ? current.tree.nodes.get(inputId) : undefined;
+      if (!inputId || inputNode?.kind !== "combobox-input") return;
+      const command = dismissCommandForFocusExit(current);
+      const content = command ? current.tree.nodes.get(command.targetId) : undefined;
+      if (content?.kind !== "combobox-content" || content.parentId !== inputNode.parentId) return;
+      const path = event.composedPath();
+      const target = path[0];
+      if (!(target instanceof view.Element) || target.ownerDocument !== document || path.includes(surface)) return;
+      const interactive = "a,area,button,input,select,textarea,label,summary,iframe,frame,object,embed,"
+        + "audio[controls],video[controls],[tabindex],[contenteditable]:not([contenteditable=false]),"
+        + "[data-cell-surface]";
+      if (path.some((part) => canvasRef.owns(part)
+        || (part instanceof view.Element && part.matches(interactive)))) return;
+      outsideComboboxPressRef.current = { event, input, inputId, contentId: content.id };
+      expiration = view.setTimeout(clearOutsideExit, 0);
+    };
+    const captureFocusout = (event: globalThis.FocusEvent) => {
+      const press = outsideComboboxPressRef.current;
+      if (!event.isTrusted || !press || press.input !== event.target) return;
+      outsideComboboxPressRef.current = null;
+      if (event.relatedTarget !== null || press.event.defaultPrevented || !document.hasFocus()
+        || !surface.contains(press.input)) return;
+      pendingComboboxExitRef.current = { focusout: event, inputId: press.inputId, contentId: press.contentId };
+    };
+    document.addEventListener("mousedown", captureOutsidePress, true);
+    view.addEventListener("focusout", captureFocusout, true);
+    return () => {
+      document.removeEventListener("mousedown", captureOutsidePress, true);
+      view.removeEventListener("focusout", captureFocusout, true);
+      view.clearTimeout(expiration);
+      clearOutsideExit();
+    };
+  }, [canvasRef]);
+
   const syncDomFocus = useCallback(() => {
     const surface = surfaceRef.current;
     const targetId = frame?.semantics.focusedId;
-    if (!surface || !targetId || inputModalityRef.current !== "keyboard") return;
-    if (!ownsFocus()) return;
+    if (!surface || !targetId) return;
+    const pointerFocus = inputModalityRef.current === "pointer";
+    const targetNode = frame.tree.nodes.get(targetId);
+    if (pointerFocus && (!targetNode || !isVirtualMultiListItem(targetNode))) return;
+    if (!ownsFocus() || pendingComboboxExitRef.current?.inputId === targetId) return;
     const active = document.activeElement;
     const semanticTarget = [...surface.querySelectorAll<HTMLElement>("[data-cell-semantic-id]")]
       .find((element) => element.dataset.cellSemanticId === targetId);
     const textTarget = [...surface.querySelectorAll<HTMLTextAreaElement>("textarea[data-cell-text-editor]")]
       .find((textarea) => textarea.dataset.cellTextEditor === targetId);
     const target = textTarget ?? semanticTarget;
-    if (target && active !== target) target.focus({ preventScroll: true });
-  }, [frame, ownsFocus]);
+    if (!target || target === active) return;
+    focusSemanticTarget(target, pointerFocus);
+  }, [focusSemanticTarget, frame, ownsFocus]);
 
   useLayoutEffect(syncDomFocus, [syncDomFocus]);
 
-  const dispatch = useCallback((command: WidgetCommand | null) => {
+  const dispatch = useCallback((command: WidgetCommand | null, options?: CellCommandOptions) => {
     const current = frameRef.current;
     emitDebugTrace({
       type: "command",
@@ -1635,7 +1783,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     if (command?.type === "scroll" || command?.type === "text-preview-scroll") {
       revealRecentScroll(command.targetId);
     }
-    if (current) controller.commit(command, current, resolvedFeedback.activationBlinkCount);
+    if (current) controller.commit(command, current, resolvedFeedback.activationBlinkCount, options);
   }, [controller, resolvedFeedback.activationBlinkCount, revealRecentScroll]);
 
   useEffect(() => {
@@ -1705,16 +1853,14 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     linearScrollFrameRef.current = requestAnimationFrame(tick);
   };
 
-  const cancelDrag = () => {
-    if (!dragStateRef.current.active) return;
-    const state = cancelCellDrag(dragStateRef.current);
-    dragStateRef.current = idleCellDragState();
-    onDragStateChangeRef.current?.({ type: "cancel", state });
+  const emitSceneDrag = (event: CellDragEvent | null) => {
+    if (event) onDragStateChangeRef.current?.(event);
   };
 
   const applyGestureSignals = (
     current: FrameSnapshot,
-    signals: readonly GestureSignal[]
+    signals: readonly GestureSignal[],
+    shift = false,
   ) => {
     for (const signal of signals) {
       emitDebugTrace({
@@ -1725,37 +1871,14 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         point: { ...signal.point },
         frameRevision: current.revision,
       });
-      if (signal.kind === "drag" && current.tree.nodes.get(signal.targetId)?.drag) {
-        const point = signal.point;
-        const targets = [...current.scene.entries.values()].flatMap((entry) => {
-          const node = current.tree.nodes.get(entry.id);
-          return node?.drop && !node.disabled && entry.paintVisible
-            ? [{ id: node.id, bounds: entry.hitBounds, accepts: node.drop.accepts }] : [];
-        });
-        const payload = current.tree.nodes.get(signal.targetId)?.drag?.payload ?? null;
-        const targetId = cellDropTargetAtPoint(targets, point, payload);
-        if (signal.phase === "start") {
-          eventsRef.current.captureDrag(current, signal.pointerId, signal.targetId, point);
-          const origin = { x: point.x - signal.delta.x, y: point.y - signal.delta.y };
-          const precisePoint = signal.precisePoint ?? point;
-          const preciseDelta = signal.preciseDelta ?? signal.delta;
-          const preciseOrigin = { x: precisePoint.x - preciseDelta.x, y: precisePoint.y - preciseDelta.y };
-          dragStateRef.current = updateCellDrag(beginCellDrag(signal.pointerId, signal.targetId, payload, origin, preciseOrigin, precisePoint), point, targetId, precisePoint);
-          onDragStateChangeRef.current?.({ type: "start", state: dragStateRef.current });
-        } else if (signal.phase === "update") {
-          dragStateRef.current = updateCellDrag(dragStateRef.current, point, targetId, signal.precisePoint ?? point);
-          onDragStateChangeRef.current?.({ type: "preview", state: dragStateRef.current });
-          const scrollViewport = getEventPath(current.scene, signal.targetId)
-            .map((id) => current.scene.entries.get(id)?.scrollMetrics?.viewport).find((rect) => !!rect);
-          const request = cellAutoScrollRequest(scrollViewport ?? current.scene.viewport, point);
-          if (request) onAutoScrollRequestRef.current?.(request);
-        } else if (signal.phase === "end" && dragStateRef.current.sourceId === signal.targetId) {
-          dragStateRef.current = commitCellDrag(updateCellDrag(dragStateRef.current, point, targetId, signal.precisePoint ?? point));
-          onDragStateChangeRef.current?.({ type: "commit", state: dragStateRef.current });
-          dragStateRef.current = idleCellDragState();
-        } else if (signal.phase === "cancel" && dragStateRef.current.sourceId === signal.targetId) {
-          cancelDrag();
-        }
+      const drag = controller.updateSceneDrag(current, signal);
+      if (drag?.type === "start") {
+        eventsRef.current.captureDrag(current, signal.pointerId, signal.targetId, signal.point);
+      }
+      emitSceneDrag(drag);
+      if (onAutoScrollRequestRef.current) {
+        const request = sceneDragAutoScrollRequest(current, drag);
+        if (request) onAutoScrollRequestRef.current?.(request);
       }
       if (signal.kind === "drag" && current.tree.nodes.get(signal.targetId)?.kind === "list-item"
         && current.tree.nodes.get(signal.targetId)?.reorderable) {
@@ -1767,15 +1890,22 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           }
         } else setReorderDrag(null);
       }
-      dispatch(commandForGestureSignal(current, signal, focusRef.current));
+      const command = commandForGestureSignal(current, signal, focusRef.current, shift);
+      if (shift && signal.kind === "tap" && signal.phase === "end") {
+        const previous = pointerRangeDispatchRef.current;
+        pointerRangeDispatchRef.current = true;
+        try { dispatch(command); }
+        finally { pointerRangeDispatchRef.current = previous; }
+      } else dispatch(command);
     }
   };
 
   const finishPointer = (event: PointerEvent<HTMLDivElement>) => {
     const { pointerId, currentTarget } = event;
+    controller.cancelSliderPointer(pointerId);
     eventsRef.current.cancel(pointerId);
     gesturesRef.current.cancel(pointerId);
-    if (dragStateRef.current.pointerId === pointerId) cancelDrag();
+    emitSceneDrag(controller.cancelSceneDrag(pointerId));
     if (reorderCandidateRef.current?.pointerId === pointerId) reorderCandidateRef.current = null;
     setReorderDrag((current) => current?.pointerId === pointerId ? null : current);
     syncManipulatingIds();
@@ -1810,10 +1940,14 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     if (event.defaultPrevented) return;
     setInputModality("keyboard");
     const input = keyInputFromKeyboardEvent(event.nativeEvent);
-    if (isCellKeyPress(input, "Escape") && dragStateRef.current.active) {
-      const pointerId = dragStateRef.current.pointerId;
-      cancelDrag();
-      if (pointerId !== null) { gesturesRef.current.cancel(pointerId); eventsRef.current.cancel(pointerId); }
+    const cancelledDrag = controller.cancelSceneDragFromKey(input);
+    if (cancelledDrag) {
+      emitSceneDrag(cancelledDrag);
+      const { pointerId } = cancelledDrag.state;
+      if (pointerId !== null) {
+        eventsRef.current.cancel(pointerId);
+        if (event.currentTarget.hasPointerCapture(pointerId)) event.currentTarget.releasePointerCapture(pointerId);
+      }
       syncManipulatingIds();
       event.preventDefault();
       return;
@@ -1849,9 +1983,12 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     const relatedTarget = event.relatedTarget;
     if (relatedTarget instanceof Node && surface.contains(relatedTarget)) return;
     const cancelTransientFeedback = () => {
-      cancelDrag();
+      const drag = controller.cancelSceneDrag();
+      emitSceneDrag(drag);
       const pointerIds = gesturesRef.current.sync(() => false);
-      for (const pointerId of pointerIds) {
+      const dragPointerId = drag?.state.pointerId;
+      for (const pointerId of dragPointerId != null ? [...pointerIds, dragPointerId] : pointerIds) {
+        controller.cancelSliderPointer(pointerId);
         eventsRef.current.cancel(pointerId);
         if (surface.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
       }
@@ -1865,12 +2002,18 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       if (pressRef.current.cancel()) setPressActiveId(null);
       cancelActivationFeedback();
     };
-    const confirmExit = () => {
+    const confirmExit = (outsideComboboxContentId?: WidgetId) => {
       tooltip.dismiss();
       setActiveFocusId(null);
       cancelTransientFeedback();
       const current = frameRef.current;
-      if (current) dispatch(dismissCommandForFocusExit(current));
+      if (current) {
+        const command = dismissCommandForFocusExit(current);
+        if (outsideComboboxContentId === undefined) dispatch(command);
+        else if (command?.type === "dismiss" && command.targetId === outsideComboboxContentId) {
+          dispatch({ ...command, source: "outside-combobox-blank" });
+        }
+      }
       if (cellRange && rangeEditable) dispatchCellRange({ type: "clear" });
     };
     if (relatedTarget) {
@@ -1881,13 +2024,18 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       cancelTransientFeedback();
       return;
     }
+    const pendingExit = pendingComboboxExitRef.current;
+    const outsideCombobox = pendingExit?.focusout === event.nativeEvent ? pendingExit : null;
     queueMicrotask(() => {
+      if (outsideCombobox && pendingComboboxExitRef.current !== outsideCombobox) return;
+      if (outsideCombobox) pendingComboboxExitRef.current = null;
       const document = surface.ownerDocument;
-      if (
-        surface.isConnected
-        && document.hasFocus()
-        && !surface.contains(document.activeElement)
-      ) confirmExit();
+      if (!surface.isConnected || !document.hasFocus() || surface.contains(document.activeElement)) return;
+      if (outsideCombobox) {
+        const current = frameRef.current;
+        if (!current || dismissCommandForFocusExit(current)?.targetId !== outsideCombobox.contentId) return;
+      }
+      confirmExit(outsideCombobox?.contentId);
     });
   };
 
@@ -2036,7 +2184,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         }, handlers);
         if (candidates.length > 0) {
           event.preventDefault();
-          controller.beginPointer(frame, event.pointerId, point, candidates, precisePoint);
+          emitSceneDrag(controller.beginPointer(frame, event.pointerId, point, candidates, precisePoint));
           tryCapturePointer(event.currentTarget, event.pointerId);
         } else if (canSelect) tryCapturePointer(event.currentTarget, event.pointerId);
         if (editor && !editor.disabled && onScrollbar) {
@@ -2119,7 +2267,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             const bounds = surfaceRef.current!.getBoundingClientRect();
             const signals = controller.endPointer(frame, event.pointerId, point,
               scenePositionForClient(event) ?? pxToCellPosition(event, bounds, metrics, guardCells));
-            applyGestureSignals(frame, signals);
+            applyGestureSignals(frame, signals, event.shiftKey);
           }
         } finally {
           finishPointer(event);
@@ -2237,9 +2385,11 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         pointerEvents: "auto",
         cursor: pointerAppearance.cursor,
       }} />}
-      {frame ? (
+      {frame && <CellFieldOutlets>
         <SemanticDom
           snapshot={frame.semantics}
+          fieldNodes={frame.tree.nodes}
+          renderSemanticNode={props.renderSemanticNode}
           probeState={{
             hoveredId,
             focusedId: frame.semantics.focusedId,
@@ -2260,24 +2410,29 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             ));
           }}
           showFocus={() => {
-            setInputModality("keyboard");
+            const pointerTarget = virtualListPointerFocusTargetRef.current;
+            if (!pointerTarget || pointerTarget.ownerDocument.activeElement !== pointerTarget) {
+              setInputModality("keyboard");
+            }
           }}
         />
-      ) : null}
-      {frame ? (
         <CellTextInputLayer
           frame={frame}
           metrics={metrics}
           guardCells={guardCells}
           geometry={renderGeometry}
+          renderNativeTextarea={props.renderNativeTextarea}
           dispatch={dispatch}
           focusTarget={(targetId) => {
-            if (focusRef.current.focusedId !== targetId) {
+            if (focusRef.current.focusedId === targetId) return;
+            if (frame.tree.nodes.get(targetId)?.kind === "combobox-input") {
               dispatch({ type: "focus", targetId });
+              return;
             }
+            dispatch(commandForInput({ type: "semantic", targetId, action: "focus" }, frame, focusRef.current));
           }}
         />
-      ) : null}
+      </CellFieldOutlets>}
     </div>
   );
 };

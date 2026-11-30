@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent as rawFireEvent, render, screen, waitFor } from
 import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  Badge,
   Box,
   Button,
   DragSource,
@@ -12,6 +13,8 @@ import {
   Grid,
   GridCell,
   GridRow,
+  Link,
+  Markdown,
   Progress,
   Spinner,
   Root,
@@ -57,6 +60,7 @@ import {
 import type { CellRangeCommand } from "./range.js";
 import type { SemanticAction } from "./types.js";
 import type { CharDeskFontProfile } from "@chardesk/rendering/canvas";
+import { CellTextEditor } from "./text.js";
 
 const withSurfaceGuard = (options?: Record<string, unknown>) => ({
   ...options,
@@ -560,9 +564,11 @@ const virtualItems: readonly CellListItem[] = Array.from({ length: 100_000 }, (_
 
 const VirtualListProduct = ({
   onAction,
+  onCommand,
   items = virtualItems,
 }: {
   onAction: (id: string) => void;
+  onCommand?: (command: WidgetCommand) => void;
   items?: readonly CellListItem[];
 }) => {
   const virtual = useCellVirtualListState(items, {
@@ -577,7 +583,10 @@ const VirtualListProduct = ({
       <CellSurface
         viewport={{ width: 20, height: 6 }}
         focusedId={virtual.focusedId}
-        onCommand={virtual.dispatch}
+        onCommand={(command) => {
+          onCommand?.(command);
+          virtual.dispatch(command);
+        }}
         metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 15, fontFamily: "monospace" }}
         label="Virtual list surface"
         probeId="virtual-test"
@@ -1461,6 +1470,42 @@ describe("CellSurface", () => {
     await waitFor(() => expect(checkbox).toHaveAttribute("aria-checked", "false"));
   });
 
+  it("leaves Space to the host and activates Site Link and Markdown anchors once", async () => {
+    const onCommand = vi.fn<(command: WidgetCommand) => void>();
+    render(<CellSurface viewport={{ width: 32, height: 4 }} onCommand={onCommand}>
+      <Root>
+        <Link id="site" href="https://github.com/Sayhi-bzb/CharDesk" target="_blank">CharDesk on GitHub</Link>
+        <Markdown source="See [search](/editing/search/) to find distant content." />
+      </Root>
+    </CellSurface>);
+    const links = [
+      [await screen.findByRole("link", { name: "CharDesk on GitHub" }), "https://github.com/Sayhi-bzb/CharDesk", "_blank"],
+      [await screen.findByRole("link", { name: "search" }), "/editing/search/", undefined],
+    ] as const;
+    for (const [link, href, target] of links) {
+      expect(link).toHaveAttribute("href", href);
+      if (target) {
+        expect(link).toHaveAttribute("target", target);
+        expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      }
+      act(() => link.focus());
+      expect(link).toHaveFocus();
+      onCommand.mockClear();
+      expect(fireEvent.keyDown(link, { key: " ", code: "Space" })).toBe(true);
+      fireEvent.keyUp(link, { key: " ", code: "Space" });
+      expect(onCommand).not.toHaveBeenCalled();
+      const expected = {
+        type: "open-link", targetId: link.dataset.cellSemanticId, href, ...(target ? { target } : {}),
+      };
+      expect(fireEvent.keyDown(link, { key: "Enter", code: "Enter" })).toBe(false);
+      fireEvent.keyUp(link, { key: "Enter", code: "Enter" });
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(expected);
+      onCommand.mockClear();
+      expect(fireEvent.click(link)).toBe(false);
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith(expected);
+    }
+  });
+
   it("keeps Slider value, ARIA projection, and keyboard commands in one frame", async () => {
     const onCommand = vi.fn();
     render(<SliderProduct onCommand={onCommand} />);
@@ -1837,7 +1882,8 @@ describe("CellSurface", () => {
 
   it("keeps a 100k-row List bounded across keyboard reveal and pointer hit", () => {
     const onAction = vi.fn();
-    const { container } = render(<VirtualListProduct onAction={onAction} />);
+    const onCommand = vi.fn();
+    const { container } = render(<VirtualListProduct onAction={onAction} onCommand={onCommand} />);
     const surface = screen.getByLabelText("Virtual list surface");
     const canvas = container.querySelector("canvas")!;
     expect(screen.getAllByRole("option")).toHaveLength(6);
@@ -1848,6 +1894,11 @@ describe("CellSurface", () => {
       .toHaveAttribute("aria-setsize", "100000");
 
     fireEvent.focus(surface);
+    fireEvent.keyDown(surface, { key: "PageUp" });
+    expect(onCommand).toHaveBeenCalledWith({
+      type: "scroll", targetId: "virtual-scroll", scrollX: 0, scrollY: 0,
+      page: { direction: -1, cellCount: 4 },
+    });
     fireEvent.keyDown(surface, { key: "PageDown" });
     expect(surface).toHaveAttribute("data-cell-focused", "virtual-4");
     expect(screen.getByLabelText("Virtual scroll offset")).toHaveTextContent("4");
@@ -1954,6 +2005,48 @@ describe("CellSurface", () => {
     expect(surface).toHaveAttribute("data-cell-focused", "property-dark");
     fireEvent.keyDown(surface, { key: "Enter" });
     expect(status).toHaveTextContent("property-dark activated");
+  });
+
+  it("uses the same scroll reveal for native textarea focus, keyboard, and headless semantic focus", async () => {
+    const viewport = { width: 18, height: 5 };
+    const state = new CellTextEditor({ value: "name.txt" }).snapshot();
+    const scene = () => (
+      <Root id="focus-root">
+        <Button id="before" focused><Text>Start</Text></Button>
+        <ScrollArea id="editor-scroll" style={{ width: 16, height: 3 }}>
+          <Box style={{ height: 6 }}><Text>Padding</Text></Box>
+          <TextInput id="offscreen-editor" label="Offscreen name" state={state} />
+        </ScrollArea>
+      </Root>
+    );
+    const focusCommand = (commands: WidgetCommand[]) => commands.find(({ type, targetId }) =>
+      type === "focus" && targetId === "offscreen-editor");
+    const byKey: WidgetCommand[] = [];
+    const byAction: WidgetCommand[] = [];
+    const keyboard = createTestPilot({ viewport, render: scene, onCommand: (command) => byKey.push(command) });
+    const semantic = createTestPilot({ viewport, render: scene, onCommand: (command) => byAction.push(command) });
+    try {
+      await keyboard.press("Tab");
+      await semantic.semanticAction("offscreen-editor", "focus");
+      const expected = focusCommand(byKey);
+      expect(expected).toMatchObject({
+        type: "focus",
+        targetId: "offscreen-editor",
+        reveal: { targetId: "editor-scroll", scrollY: expect.any(Number) },
+      });
+      expect(focusCommand(byAction)).toEqual(expected);
+
+      const browser: WidgetCommand[] = [];
+      render(<CellSurface viewport={viewport} onCommand={(command) => browser.push(command)}>{scene()}</CellSurface>);
+      const native = screen.getByRole("textbox", { name: "Offscreen name" });
+      act(() => native.focus({ preventScroll: true }));
+      expect(native).toHaveFocus();
+      expect(browser.filter(({ type, targetId }) => type === "focus" && targetId === "offscreen-editor"))
+        .toEqual([expected]);
+    } finally {
+      keyboard.dispose();
+      semantic.dispose();
+    }
   });
 
   it("routes Unicode input, grapheme navigation, composition, and undo through real textareas", () => {
@@ -2383,6 +2476,36 @@ describe("CellSurface", () => {
   });
 });
 
+
+it("does not restore an invalidated Badge press when the target is enabled again", () => {
+  const commands: WidgetCommand[] = [];
+  const view = (disabled: boolean) => (
+    <CellSurface viewport={{ width: 12, height: 3 }} metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 16 }}
+      feedback={{ activationBlinkCount: 0 }} onCommand={(command) => commands.push(command)} label="Badge action">
+      <Root><Badge id="retry" interactive disabled={disabled}><Text>Retry</Text></Badge></Root>
+    </CellSurface>
+  );
+  const { container, rerender } = render(view(false));
+  const surface = screen.getByLabelText("Badge action");
+  const canvas = container.querySelector("canvas")!;
+  const pointer = { pointerId: 41, clientX: 5, clientY: 10, button: 0 };
+  fireEvent.pointerDown(canvas, pointer);
+  expect(surface).toHaveAttribute("data-cell-press-active", "retry");
+  rerender(view(true));
+  expect(surface).not.toHaveAttribute("data-cell-press-active");
+  rerender(view(false));
+  expect(surface).not.toHaveAttribute("data-cell-press-active");
+  fireEvent.pointerUp(surface, pointer);
+  expect(commands.filter(({ type }) => type === "activate")).toHaveLength(0);
+
+  fireEvent.pointerDown(canvas, pointer);
+  fireEvent.pointerUp(surface, pointer);
+  fireEvent.keyDown(surface, { key: "Enter" });
+  fireEvent.keyUp(surface, { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(commands.filter(({ type }) => type === "activate"))
+    .toEqual(Array.from({ length: 3 }, () => ({ type: "activate", targetId: "retry" })));
+});
 
 describe("generic drag capture across clipped owners", () => {
   const Fixture = ({ left = 1, hidden = false, disabled = false, present = true, events }: { left?: number; hidden?: boolean; disabled?: boolean; present?: boolean; events: CellDragEvent[] }) =>

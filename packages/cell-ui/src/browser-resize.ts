@@ -1,4 +1,6 @@
+import { clamp, stepFromKey } from "@ui-sdk/core/number";
 import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { GestureManager } from "./gestures.js";
 
 export type CellResizeHandleOrientation = "horizontal" | "vertical";
 
@@ -21,6 +23,11 @@ export type CellResizeHandle = Readonly<{
   }>;
 }>;
 
+const resizePoint = (event: PointerEvent<HTMLElement>, horizontal: boolean) => ({
+  x: horizontal ? event.clientX : event.clientY,
+  y: 0,
+});
+
 export const useCellResizeHandle = (options: Readonly<{
   orientation: CellResizeHandleOrientation;
   value: number;
@@ -31,39 +38,56 @@ export const useCellResizeHandle = (options: Readonly<{
   onChange: (value: number) => void;
 }>): CellResizeHandle => {
   const [dragging, setDragging] = useState(false);
-  const startRef = useRef<{ coordinate: number; value: number; pointerId: number } | null>(null);
-  const axis = options.orientation === "vertical" ? "x" : "y";
-  const clamp = useCallback((value: number) => Math.max(options.min, Math.min(options.max, value)), [options.max, options.min]);
-  const update = useCallback((value: number) => options.onChange(clamp(Math.round(value))), [clamp, options]);
+  const [gestures] = useState(() => new GestureManager({ resizeStartsOnPress: true }));
+  const pointerRef = useRef<number | null>(null);
+  const horizontal = options.orientation === "vertical";
+  const update = useCallback((value: number) => {
+    options.onChange(clamp(Math.round(value), options.min, Math.max(options.min, options.max)));
+  }, [options]);
   const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    startRef.current = { coordinate: axis === "x" ? event.clientX : event.clientY, value: options.value, pointerId: event.pointerId };
+    if (pointerRef.current !== null) gestures.cancel(pointerRef.current);
+    const point = resizePoint(event, horizontal);
+    gestures.begin(event.pointerId, point, [{
+      targetId: "resize", kind: "drag", axis: "x", resize: { point, value: options.value },
+    }], point);
+    pointerRef.current = event.pointerId;
     setDragging(true);
-  }, [axis, options.value]);
+  }, [gestures, horizontal, options.value]);
   const onPointerMove = useCallback((event: PointerEvent<HTMLElement>) => {
-    const start = startRef.current;
-    if (!start || start.pointerId !== event.pointerId) return;
-    const coordinate = axis === "x" ? event.clientX : event.clientY;
-    update(start.value + (coordinate - start.coordinate) / options.cellSize);
-  }, [axis, options.cellSize, update]);
+    const point = resizePoint(event, horizontal);
+    const [move] = gestures.move(event.pointerId, point, point);
+    if (!move?.resize || !move.totalDelta) return;
+    update(move.resize.value + move.totalDelta.x / options.cellSize);
+  }, [gestures, horizontal, options.cellSize, update]);
   const finish = useCallback((event: PointerEvent<HTMLElement>) => {
-    if (startRef.current?.pointerId !== event.pointerId) return;
-    startRef.current = null;
+    if (pointerRef.current !== event.pointerId) return;
+    if (event.type === "pointerup") {
+      const point = resizePoint(event, horizontal);
+      gestures.end(event.pointerId, point, point);
+    } else {
+      gestures.cancel(event.pointerId);
+    }
+    pointerRef.current = null;
     setDragging(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  }, []);
+  }, [gestures, horizontal]);
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
-    const positive = axis === "x" ? event.key === "ArrowRight" : event.key === "ArrowDown";
-    const negative = axis === "x" ? event.key === "ArrowLeft" : event.key === "ArrowUp";
-    const step = options.step ?? 1;
-    const next = event.key === "Home" ? options.min : event.key === "End" ? options.max
-      : positive ? options.value + step : negative ? options.value - step : null;
-    if (next === null) return;
+    if (event.key === "PageUp" || event.key === "PageDown") return;
+    const move = stepFromKey({ key: event.key }, { arrows: horizontal ? "horizontal" : "vertical" });
+    if (!move) return;
+    let next: number;
+    if (move.bound) {
+      next = options[move.bound];
+    } else {
+      const step = (options.step ?? 1) * (horizontal ? 1 : -1);
+      next = options.value + move.direction * step;
+    }
     event.preventDefault();
     update(next);
-  }, [axis, options.max, options.min, options.step, options.value, update]);
+  }, [horizontal, options.max, options.min, options.step, options.value, update]);
   return {
     value: options.value,
     dragging,

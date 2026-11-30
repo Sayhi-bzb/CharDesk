@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Box, Root, ScrollArea, Text, type CellUiPresentation, type WidgetCommand } from "@chardesk/cell-ui";
+import { Box, Root, ScrollArea, Text, scrollOffsetsForCommand, type CellUiPresentation, type WidgetCommand } from "@chardesk/cell-ui";
 import { CELL_SURFACE_GUARD_CELLS, DEFAULT_CELL_UI_METRICS, useCellSelectState, type CellSelectState, type CellSurfaceProps, type CellSvgIcons } from "@chardesk/cell-ui/browser";
 import { GallerySurface } from "./appearance";
 import { renderGallerySelect } from "./gallery-component-recipes";
@@ -39,6 +39,8 @@ export function ComponentPlayground({
   onContextMenu,
   preview,
   svgIcons,
+  renderSemanticNode,
+  renderNativeTextarea,
   controls,
   previewMinColumns,
   controlsColumns,
@@ -57,6 +59,8 @@ export function ComponentPlayground({
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
   preview: PresentationValue<ReactNode>;
   svgIcons?: CellSvgIcons;
+  renderSemanticNode?: CellSurfaceProps["renderSemanticNode"];
+  renderNativeTextarea?: CellSurfaceProps["renderNativeTextarea"];
   controls?: readonly PlaygroundControl[];
   previewMinColumns: number;
   controlsColumns?: number;
@@ -153,17 +157,9 @@ export function ComponentPlayground({
     if (command.type === "dismiss" && command.targetId === presentationSelect.contentId) {
       setLocalFocusedId(presentationSelect.triggerId);
     }
-    if (command.type === "scroll" && command.targetId === previewScrollId) {
-      setPreviewScroll({ x: command.scrollX, y: command.scrollY });
-    }
-    if (command.type === "scroll" && command.targetId === controlsScrollId) {
-      setControlsScroll({ x: command.scrollX, y: command.scrollY });
-    }
-    if (command.type === "focus") {
-      for (const reveal of command.reveals ?? (command.reveal ? [command.reveal] : [])) {
-        if (reveal.targetId === previewScrollId) setPreviewScroll({ x: reveal.scrollX, y: reveal.scrollY });
-        if (reveal.targetId === controlsScrollId) setControlsScroll({ x: reveal.scrollX, y: reveal.scrollY });
-      }
+    for (const { targetId, scrollX, scrollY } of scrollOffsetsForCommand(command)) {
+      if (targetId === previewScrollId) setPreviewScroll({ x: scrollX, y: scrollY });
+      if (targetId === controlsScrollId) setControlsScroll({ x: scrollX, y: scrollY });
     }
     onCommand(command);
   };
@@ -249,6 +245,8 @@ export function ComponentPlayground({
       label={label}
       probeId={probeId}
       svgIcons={svgIcons}
+      renderSemanticNode={renderSemanticNode}
+      renderNativeTextarea={renderNativeTextarea}
       recipe={defaultComponentRecipe}
       presentation={presentation}
     >

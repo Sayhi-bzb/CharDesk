@@ -61,7 +61,7 @@ const selectionOf = (state: EditorState): CellTextSelection => ({
   head: state.selection.main.head,
 });
 
-const normalizeValue = (value: string, multiline: boolean): string => {
+export const normalizeCellTextValue = (value: string, multiline: boolean): string => {
   const normalized = value.replace(/\r\n?/g, "\n");
   return multiline ? normalized : normalized.replace(/\n+/g, " ");
 };
@@ -250,7 +250,7 @@ export class CellTextEditor {
       columns: Math.max(1, Math.trunc(options.viewport?.columns ?? 20)),
       rows: Math.max(1, Math.trunc(options.viewport?.rows ?? 1)),
     };
-    this.#value = normalizeValue(options.value ?? "", this.#multiline);
+    this.#value = normalizeCellTextValue(options.value ?? "", this.#multiline);
     this.#state = EditorState.create({
       doc: this.#value,
       selection: EditorSelection.cursor(0),
@@ -317,7 +317,7 @@ export class CellTextEditor {
       return this.#replace(composition.from, composition.to, command.text, true);
     }
     if (command.type === "replace-document") {
-      const next = normalizeValue(command.value, this.#multiline);
+      const next = normalizeCellTextValue(command.value, this.#multiline);
       this.#state = EditorState.create({
         doc: next,
         selection: EditorSelection.cursor(next.length),
@@ -345,7 +345,7 @@ export class CellTextEditor {
       return this.#select(command.anchor, command.head ?? command.anchor);
     }
     if (command.type === "insert") {
-      const text = normalizeValue(command.text, this.#multiline);
+      const text = normalizeCellTextValue(command.text, this.#multiline);
       return this.#replace(
         Math.min(selection.anchor, selection.head),
         Math.max(selection.anchor, selection.head),
@@ -374,7 +374,7 @@ export class CellTextEditor {
   #replace(from: number, to: number, insert: string, addToHistory: boolean) {
     const safeFrom = documentOffset(this.#state.doc, from, "backward");
     const safeTo = documentOffset(this.#state.doc, to, "forward");
-    const normalized = normalizeValue(insert, this.#multiline);
+    const normalized = normalizeCellTextValue(insert, this.#multiline);
     const before = selectionOf(this.#state);
     const transaction = this.#state.update({
       changes: { from: safeFrom, to: safeTo, insert: normalized },

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { DocumentationLinks } from "@chardesk/docs-ui/links";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GalleryAppearance } from "./appearance";
 import { GalleryHeader } from "./gallery-header";
@@ -12,6 +13,24 @@ describe("Cell UI gallery font loading", () => {
     localStorage.removeItem("chardesk-cell-ui-font");
     document.querySelectorAll("link[data-display-font-source]").forEach((link) => link.remove());
     Reflect.deleteProperty(document, "fonts");
+  });
+
+  it("leaves Space to the host before opening the real header link with Enter", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const navigate = vi.fn();
+    render(<GalleryAppearance><DocumentationLinks onNavigate={navigate}>
+      <GalleryHeader />
+    </DocumentationLinks></GalleryAppearance>);
+    const link = await screen.findByRole("link", { name: /^CharDesk on GitHub/ });
+    const href = link.getAttribute("href");
+    expect(href).toBe("https://github.com/Sayhi-bzb/CharDesk");
+    expect(link).toHaveAttribute("target", "_blank");
+    act(() => link.focus());
+    expect(link).toHaveFocus();
+    expect(fireEvent.keyDown(link, { key: " ", code: "Space" })).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(link, { key: "Enter", code: "Enter" })).toBe(false);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(href, "_blank");
   });
 
   it("loads Fusion by default before committing it", async () => {

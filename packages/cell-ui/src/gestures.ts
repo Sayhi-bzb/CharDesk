@@ -94,10 +94,12 @@ const acceptsAxis = (candidate: GestureCandidate, axis: "x" | "y") => {
 
 export class GestureManager {
   readonly #threshold: number;
+  readonly #resizeStartsOnPress: boolean;
   readonly #arenas = new Map<number, GestureArena>();
 
-  constructor(options: Readonly<{ threshold?: number }> = {}) {
+  constructor(options: Readonly<{ threshold?: number; resizeStartsOnPress?: boolean }> = {}) {
     this.#threshold = Math.max(1, Math.trunc(options.threshold ?? 1));
+    this.#resizeStartsOnPress = options.resizeStartsOnPress ?? false;
   }
 
   has(pointerId: number): boolean {
@@ -128,7 +130,9 @@ export class GestureManager {
       previous: point,
       precisePrevious: precisePoint,
       candidates: [...candidates],
-      winner: null,
+      winner: this.#resizeStartsOnPress
+        ? candidates.find((candidate) => candidate.kind === "drag" && candidate.resize) ?? null
+        : null,
     });
     return cancelled;
   }

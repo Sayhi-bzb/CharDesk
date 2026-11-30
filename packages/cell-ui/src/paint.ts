@@ -473,7 +473,9 @@ export const paintScene = (
           if (offset !== null) buffer.writeGrapheme(
             entry.decorationBounds.x + offset, entry.decorationBounds.y,
             node.presentation === "text" && offset === chrome.leadingGuardOffset
-              && !node.disabled && (node.focused || node.hovered) ? ">" : " ", id, style, decorationClip, "over"
+              && !node.disabled && (node.multipleSelection
+                ? node.focused && node.focusVisible
+                : node.focused || node.hovered) ? ">" : " ", id, style, decorationClip, "over"
           );
         }
         if (node.selected) buffer.writeGrapheme(

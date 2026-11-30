@@ -2,6 +2,7 @@ import { readFile, readdir, mkdir, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { verifyUiSdkVersions } from "./verify-ui-sdk-versions.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceRoot = path.join(repoRoot, "packages/cell-ui/src");
@@ -9,6 +10,7 @@ const keyboardRoot = path.join(repoRoot, "packages/keyboard/src");
 const generatedRoot = path.join(repoRoot, "registry/cell-ui");
 const registryPath = path.join(repoRoot, "registry.json");
 const verify = process.argv.includes("--verify");
+if (verify) await verifyUiSdkVersions();
 
 const packageJson = JSON.parse(await readFile(path.join(repoRoot, "packages/cell-ui/package.json"), "utf8"));
 const dependencies = Object.entries(packageJson.dependencies)
