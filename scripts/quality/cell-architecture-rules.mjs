@@ -115,7 +115,8 @@ export function checkCellArchitecture(content, file) {
   const cellUiModule = file.startsWith("packages/cell-ui/src/") ? file.slice("packages/cell-ui/src/".length) : null;
   const behaviorModules = [
     "primitive-behavior.ts", "interaction-controller.ts", "interaction.ts",
-    "press.ts", "gestures.ts", "visual-state.ts", "slider.ts", "selection.ts", "reorder.ts", "menu-interaction.ts",
+    "press.ts", "gestures.ts", "visual-state.ts", "slider.ts", "slider-behavior.ts",
+    "selection.ts", "reorder.ts", "menu-interaction.ts",
   ];
   if (behaviorModules.includes(cellUiModule)) {
     if (moduleImports.some((dependency) => /(?:browser|theme|visual\.js|primitive-appearance|paint|rendering\/canvas)/.test(dependency))) {
