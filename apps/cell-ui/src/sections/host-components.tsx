@@ -53,11 +53,13 @@ export function MenuComponentDemo() {
   const frame = useCellSelectState("component-menu-frame", frameItems, { defaultSelectedId: "none" });
   const borderShape = useCellSelectState("component-menu-border-shape", borderShapeItems, { defaultSelectedId: "square" });
   const focus = usePlaygroundFocus(menuTriggerId("File"), [variant, frame, borderShape]);
-  const [submenuAnchor, setSubmenuAnchor] = useState<Element | null>(null);
+  const submenu = usePrimitive(menu, { modal: false });
+  const submenuState = useSyncExternalStore(submenu.instance.subscribe, submenu.instance.get, submenu.instance.get);
+  const submenuAnchor = submenuState.open ? submenuState.payload as Element : null;
   const { api, instance } = usePrimitive(menu, {
     modal: false,
     onOpenChange(open) {
-      if (!open) setSubmenuAnchor(null);
+      if (!open) submenu.api.close({ reason: "parent-close" });
     },
   });
   const menuState = useSyncExternalStore(instance.subscribe, instance.get, instance.get);
@@ -72,7 +74,7 @@ export function MenuComponentDemo() {
     if (disabled) return;
     const anchor = menuAnchor(menuTriggerId(title));
     if (!anchor) return;
-    setSubmenuAnchor(null);
+    submenu.api.close({ reason: "submenu-switch" });
     void api.open({ reason, payload: { title, anchor } satisfies ActiveMenu });
   };
   const switchMenu = (direction: -1 | 1) => {
@@ -85,12 +87,21 @@ export function MenuComponentDemo() {
     const title = menuTitles.find((item) => menuTriggerId(item) === targetId);
     if (title && title !== activeMenu.title) openMenu(title, "trigger-hover");
   };
+  const openSubmenu = (anchor: Element | null, reason: MenuPayloadChangeReason) => {
+    if (!anchor) {
+      submenu.api.close({ reason: "submenu-switch" });
+      return;
+    }
+    const current = submenu.instance.get();
+    if (current.open && current.payload === anchor) return;
+    void submenu.api.open({ reason, payload: anchor, focus: "none" });
+  };
   const onPopupHoverChange = (targetId: string | null) => {
     if (disabled || !activeMenu || !targetId) return;
     if (targetId === menuItemId("export")) {
-      setSubmenuAnchor(menuAnchor(targetId));
+      openSubmenu(menuAnchor(targetId), "trigger-hover");
     } else if (mainEntries.some((entry) => menuItemId(entry.id) === targetId)) {
-      setSubmenuAnchor(null);
+      submenu.api.close({ reason: "submenu-switch" });
     }
   };
   const onCommand = (command: WidgetCommand) => {
@@ -105,7 +116,7 @@ export function MenuComponentDemo() {
     const title = menuTitles.find((item) => menuTriggerId(item) === command.targetId);
     if (title) { openMenu(title, "trigger-press"); return; }
     if (command.targetId === menuItemId("export")) {
-      setSubmenuAnchor(menuAnchor(menuItemId("export")));
+      openSubmenu(menuAnchor(menuItemId("export")), "trigger-press");
       return;
     }
     const item = [...Object.values(menuEntries).flat(), ...submenuEntries]
@@ -138,7 +149,7 @@ export function MenuComponentDemo() {
       onKeyDown={(event) => {
         if (event.key === "ArrowRight" && document.activeElement?.getAttribute("data-cell-semantic-id") === menuItemId("export")) {
           event.preventDefault();
-          setSubmenuAnchor(document.activeElement);
+          openSubmenu(document.activeElement, "trigger-press");
         } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
           event.preventDefault();
           switchMenu(event.key === "ArrowRight" ? 1 : -1);
@@ -162,8 +173,8 @@ export function MenuComponentDemo() {
       </HostedSurface>
     </CellPopover>
     <CellPopover open={submenuAnchor !== null} anchor={submenuAnchor} placement="right-item"
-      onDismiss={() => setSubmenuAnchor(null)} onKeyDown={(event) => {
-        if (event.key === "ArrowLeft") { event.preventDefault(); setSubmenuAnchor(null); }
+      onDismiss={(reason) => submenu.api.close({ reason: menuDismissReason(reason) })} onKeyDown={(event) => {
+        if (event.key === "ArrowLeft") { event.preventDefault(); submenu.api.close({ reason: "back" }); }
       }}>
       <HostedSurface label="Export" probeId="component-menu-submenu-popup"
         presentation={presentation} viewport={{ width: submenuWidth, height: submenuEntries.length + popupInset }}
