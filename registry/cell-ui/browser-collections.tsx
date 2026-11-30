@@ -14,6 +14,7 @@ import type { CellSemanticRenderer } from "./browser.js";
 import { useSdkSingleSelection } from "./browser-single-selection.js";
 import { useSdkSelectState, type SelectStateOptions } from "./browser-select-sdk.js";
 import type { WidgetCommand } from "./interaction.js";
+import { menuCommandEffect } from "./menu-interaction.js";
 import { selectCommandEffect } from "./primitive-behavior.js";
 import { renderCellTree } from "./browser-tree.js";
 import { createCellTreeProjection } from "./tree-navigation.js";
@@ -183,9 +184,10 @@ export const useCellMenuState = (
   const base = useCellListState(items, { defaultFocusedId: options.defaultFocusedId });
   const dispatch = useCallback((command: WidgetCommand) => {
     if (command.type === "activate") {
-      if (!base.items.some((item) => item.id === command.targetId && !item.disabled)) return;
-      base.dispatch({ type: "focus", targetId: command.targetId });
-      options.onAction?.(command.targetId);
+      const effect = menuCommandEffect({ type: "activate-leaf", targetId: command.targetId }, base.items);
+      if (effect?.type !== "activate") return;
+      base.dispatch({ type: "focus", targetId: effect.focusId });
+      options.onAction?.(effect.focusId);
       return;
     }
     base.dispatch(command);

@@ -371,6 +371,11 @@
           "target": "@lib/cell-ui/markdown.ts"
         },
         {
+          "path": "registry/cell-ui/menu-interaction.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/menu-interaction.ts"
+        },
+        {
           "path": "registry/cell-ui/paint.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/paint.ts"

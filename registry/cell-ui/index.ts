@@ -173,6 +173,7 @@ export {
   resolveCellAnimationFramePolicy,
 } from "./animation.js";
 export type { CellAnimationClock, CellAnimationFramePolicy } from "./animation.js";
+export { menuCommandEffect } from "./menu-interaction.js";
 export { resolveCellBoundaryTopology } from "./split-topology.js";
 export type { CellBoundarySegment, CellBoundaryTopology } from "./split-topology.js";
 export type { BadgeTone } from "./badge.js";
