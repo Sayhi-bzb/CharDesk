@@ -158,7 +158,7 @@ export class TestPilot {
     this.#assertActive();
     this.#controller.cancelSliderPointer(pointerId);
     this.#gestures.cancel(pointerId);
-    this.#press.cancelPointer(pointerId);
+    this.#controller.syncPress(this.#frame, [pointerId]);
     this.#renderFrame();
     await this.pause();
   }
