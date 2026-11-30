@@ -958,6 +958,18 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     onDebugTraceRef.current?.(event);
   };
   const pointerFocusRequestRef = useRef(false);
+  const virtualListPointerFocusTargetRef = useRef<HTMLElement | null>(null);
+  const focusSemanticTarget = useCallback((target: HTMLElement, pointerFocus: boolean) => {
+    const previousPointerRequest = pointerFocusRequestRef.current;
+    const previousVirtualTarget = virtualListPointerFocusTargetRef.current;
+    pointerFocusRequestRef.current = pointerFocus;
+    virtualListPointerFocusTargetRef.current = pointerFocus ? target : null;
+    try { target.focus({ preventScroll: true }); }
+    finally {
+      virtualListPointerFocusTargetRef.current = previousVirtualTarget;
+      pointerFocusRequestRef.current = previousPointerRequest;
+    }
+  }, []);
   const pointerRangeDispatchRef = useRef(false);
   const [activeFocusId, setActiveFocusId] = useState<WidgetId | null>(null);
   const scenePointForClient = useCallback((point: Readonly<{ clientX: number; clientY: number }>) => {
@@ -1071,10 +1083,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       const target = [...surface.querySelectorAll<HTMLElement>('[role="option"][data-cell-semantic-id]')]
         .find((element) => element.dataset.cellSemanticId === command.targetId);
       if (!target || target === surface.ownerDocument.activeElement) return;
-      const previous = pointerFocusRequestRef.current;
-      pointerFocusRequestRef.current = true;
-      try { target.focus({ preventScroll: true }); }
-      finally { pointerFocusRequestRef.current = previous; }
+      focusSemanticTarget(target, true);
     },
   ));
   const focusRef = useRef(controller.focus);
@@ -1704,11 +1713,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       .find((textarea) => textarea.dataset.cellTextEditor === targetId);
     const target = textTarget ?? semanticTarget;
     if (!target || target === active) return;
-    const previous = pointerFocusRequestRef.current;
-    pointerFocusRequestRef.current = pointerFocus;
-    try { target.focus({ preventScroll: true }); }
-    finally { pointerFocusRequestRef.current = previous; }
-  }, [frame, ownsFocus]);
+    focusSemanticTarget(target, pointerFocus);
+  }, [focusSemanticTarget, frame, ownsFocus]);
 
   useLayoutEffect(syncDomFocus, [syncDomFocus]);
 
@@ -2359,7 +2365,10 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             ));
           }}
           showFocus={() => {
-            setInputModality("keyboard");
+            const pointerTarget = virtualListPointerFocusTargetRef.current;
+            if (!pointerTarget || pointerTarget.ownerDocument.activeElement !== pointerTarget) {
+              setInputModality("keyboard");
+            }
           }}
         />
         <CellTextInputLayer
