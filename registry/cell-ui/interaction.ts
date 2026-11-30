@@ -807,6 +807,7 @@ export const commandForInput = (
   }
   if ((input.key === "Enter" || input.key === " ") && focus.focusedId) {
     const semantic = frame.semantics.nodes.get(focus.focusedId);
+    if (input.key === " " && semantic?.role === "link") return null;
     const action = semantic ? primarySemanticAction(semantic) : null;
     return action
       ? commandForSemanticAction(frame, focus.focusedId, action, focusScopeId)

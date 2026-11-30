@@ -133,6 +133,7 @@ export {
   textEditorAtPoint,
 } from "./interaction.js";
 export type { EngineInput, WidgetCommand } from "./interaction.js";
+export { scrollOffsetsForCommand } from "./scroll.js";
 export { createKeyInput } from "./keyboard/index.js";
 export type {
   KeyInput,
