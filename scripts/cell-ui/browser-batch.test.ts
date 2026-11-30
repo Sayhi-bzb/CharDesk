@@ -3,12 +3,13 @@ import { isCellTestListing, startCellBrowserServer, withCellBrowserBatch } from 
 import { cellBrowserStartupMessage, reportCellBrowserStartupError } from "./browser-startup-reporter.mjs";
 
 describe("Cell browser batch", () => {
-  it("allows offline listing only when Playwright UI mode is disabled", () => {
-    expect(isCellTestListing(["--list"])).toBe(true);
-    expect(isCellTestListing(["--", "--list"])).toBe(false);
+  it("allows offline listing only when Playwright UI and watch mode are disabled", () => {
+    expect(isCellTestListing(["--list"], {})).toBe(true);
+    expect(isCellTestListing(["--", "--list"], {})).toBe(false);
     for (const option of ["--ui", "--ui-host", "--ui-port=5000"]) {
       expect(() => isCellTestListing(["--list", option])).toThrow("cannot be combined");
     }
+    expect(() => isCellTestListing(["--list"], { PWTEST_WATCH: "1" })).toThrow("cannot be combined");
   });
 
   it("reports worker startup errors without interrupting ordinary product failures", () => {

@@ -1,11 +1,11 @@
 export const cellBrowserProjects = ["chromium", "webkit"];
 
-export function isCellTestListing(argv) {
+export function isCellTestListing(argv, env = process.env) {
   const end = argv.indexOf("--");
   const options = end < 0 ? argv : argv.slice(0, end);
   const listing = options.includes("--list");
-  if (listing && options.some(option => /^--ui(?:$|[-=])/u.test(option))) {
-    throw new Error("Cell browser test listing cannot be combined with Playwright UI mode.");
+  if (listing && (env.PWTEST_WATCH || options.some(option => /^--ui(?:$|[-=])/u.test(option)))) {
+    throw new Error("Cell browser test listing cannot be combined with Playwright UI or watch mode.");
   }
   return listing;
 }
