@@ -6,7 +6,7 @@ import { createCanvasCodeTool } from "./canvasCode";
 import frameHelpers from "../../../../../.agents/skills/chardesk/assets/procedural-frame.js?raw";
 import miniatureRaster from "../../../../../.agents/skills/chardesk/assets/miniature-raster.js?raw";
 import cafeScene from "../../../../../.agents/skills/chardesk/assets/miniature-cafe.js?raw";
-import { createCanvasManageTool, createCanvasReadTool, createCanvasRenderTool, createCanvasPreviewRenderTool, createCanvasPreviewWriteTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
+import { createCanvasManageTool, createCanvasReadTool, createCanvasPreviewWriteTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
 
 describe("Code Mode material projection", () => {
   const canvases: CanvasRuntime[] = [];
@@ -22,13 +22,11 @@ describe("Code Mode material projection", () => {
     canvases.push(canvas);
     const runtime = createTextRenderingRuntime({ storage: false });
     const rendering = { render: runtime.renderCompact, getProfile: runtime.getProfile, getContext: () => ({ themeMode: "light" as const }) };
-    const render = createCanvasRenderTool(canvas, rendering);
     const write = createCanvasWriteTool(canvas, rendering);
     const execute = vi.spyOn(write, "execute");
     const code = createCanvasCodeTool({
       read: createCanvasReadTool(canvas, rendering), search: createCanvasSearchTool(canvas),
       write, previewWrite: createCanvasPreviewWriteTool(canvas, rendering), manage: createCanvasManageTool(canvas),
-      render, previewRender: createCanvasPreviewRenderTool(canvas, rendering),
       history: canvas.commands.history,
     });
     return {canvas,code,execute};
@@ -39,7 +37,7 @@ describe("Code Mode material projection", () => {
     await canvas.ready;
     await createCanvasWriteTool(canvas).execute({at:[0,0],content:"OLD"});
     const script = `
-      await canvas.render({at:[0,0],source:"X X",format:"raw",writeMode:"patch"});
+      await canvas.write({at:[0,0],content:"X X",format:"raw",writeMode:"patch"});
       await canvas.write({at:[0,1],content:"NOTE"});
     `;
     const applied=await code.execute({mode:"apply",script});

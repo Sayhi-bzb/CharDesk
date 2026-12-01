@@ -17,8 +17,7 @@
         "canvas_manage",
         "canvas_read",
         "canvas_search",
-        "canvas_write",
-        "canvas_render"
+        "canvas_write"
       ],
       "exclude": [
         "repository implementation changes outside the live bridge"

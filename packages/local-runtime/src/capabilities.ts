@@ -35,17 +35,17 @@ import { normalizeContentRgb } from '@chardesk/rendering/theme';
 import { contentFailure, requestFingerprint, type LocalRequestContext } from './request.ts';
 import { runCodeTransaction } from './codeTransaction.ts';
 
-function prepareLocalWrite(input: Record<string, unknown>, legacyRender: boolean) {
+function prepareLocalWrite(input: Record<string, unknown>) {
   const at = input.at;
   if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isSafeInteger))
     throw new Error('Expected at: [x,y].');
-  const material = parseCanvasWriteMaterial(input, legacyRender);
+  const material = parseCanvasWriteMaterial(input);
   const { content, format, style, writeMode } = material;
   const position = { x: at[0], y: at[1] };
-  if (!legacyRender && format === 'raw')
+  if (format === 'raw')
     return prepareCanvasRowsWrite(position, literalRows(content, style ?? {}, COLOR_PRIMARY_TEXT), writeMode);
   return compileCharDeskText(content, {
-    format: format === 'raw' ? 'plain' : (format ?? 'auto'),
+    format,
   }).then(({ rows }) => prepareCanvasRowsWrite(
     position,
     styleCanvasWriteRows(rows, style, COLOR_PRIMARY_TEXT),
@@ -286,7 +286,7 @@ function buildLocalCapabilities(
               }
             }
             if (
-              !['canvas_write', 'canvas_erase', 'canvas_fill', 'canvas_render'].includes(
+              !['canvas_write', 'canvas_erase', 'canvas_fill'].includes(
                 contract.name
               )
             )
@@ -330,7 +330,7 @@ function buildLocalCapabilities(
                 prepared = prepareCanvasRowsWrite({ x: x!, y: y! }, rows, 'patch');
               }
             } else {
-              const preparation = prepareLocalWrite(input, contract.name === 'canvas_render');
+              const preparation = prepareLocalWrite(input);
               prepared = preparation instanceof Promise ? await preparation : preparation;
             }
             const impact =
@@ -385,7 +385,7 @@ function buildLocalCapabilities(
             if (transition && receipt && context?.agent && canvasId)
               sessions.agents.publishActivity({
                 kind:
-                  contract.name === 'canvas_render' || (contract.name === 'canvas_write' && input.format !== undefined && input.format !== 'raw')
+                  contract.name === 'canvas_write' && input.format !== undefined && input.format !== 'raw'
                     ? 'render'
                     : contract.name === 'canvas_erase'
                       ? 'erase'
@@ -452,19 +452,11 @@ function buildLocalCapabilities(
     write: tool('write'),
     erase: tool('erase'),
     fill: tool('fill'),
-    render: tool('render'),
     manage: tool('manage'),
     previewWrite: {
       ...tool('write'),
       execute: async (input) => {
-        const prepared = await prepareLocalWrite(input, false);
-        return { ...prepared, patch: undefined, preview: true };
-      },
-    },
-    previewRender: {
-      ...tool('render'),
-      execute: async (input) => {
-        const prepared = await prepareLocalWrite(input, true);
+        const prepared = await prepareLocalWrite(input);
         return { ...prepared, patch: undefined, preview: true };
       },
     },
@@ -568,7 +560,6 @@ function buildLocalCapabilities(
           'canvas_write',
           'canvas_erase',
           'canvas_fill',
-          'canvas_render',
           'canvas_undo',
           'canvas_code',
         ].includes(name) ||

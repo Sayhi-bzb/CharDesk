@@ -20,7 +20,6 @@ export const CANVAS_WRITE_TOOL_NAME = 'canvas_write';
 export const CANVAS_ERASE_TOOL_NAME = 'canvas_erase';
 export const CANVAS_FILL_TOOL_NAME = 'canvas_fill';
 export const CANVAS_UNDO_TOOL_NAME = 'canvas_undo';
-export const CANVAS_RENDER_TOOL_NAME = 'canvas_render';
 export const CANVAS_SEARCH_TOOL_NAME = 'canvas_search';
 export const CANVAS_MANAGE_TOOL_NAME = 'canvas_manage';
 export const CANVAS_CODE_TOOL_NAME = 'canvas_code';
@@ -825,71 +824,11 @@ const CANVAS_UNDO_TOOL_RAW = {
   },
 } satisfies Omit<AgentToolDefinition, 'execute'>;
 
-const CANVAS_RENDER_TOOL_RAW = {
-  name: CANVAS_RENDER_TOOL_NAME,
-  title: 'Render Canvas material',
-  description:
-    'Render Markdown, ANSI, or another supported material format with the current Canvas renderer, then place the resulting Projection Cells at [x,y]. Mutation results report persistence=saved|pending|failed|unavailable separately from the applied projection. writeMode defaults to replace; patch skips unstyled whitespace while preserving colored half-blocks and styled spaces. Use canvas_write for literal Unicode strokes.',
-  readOnly: false,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      canvasId: { type: 'string', minLength: 1 },
-      pageId: { type: 'string', minLength: 1, description: 'Optional stable Slide page ID.' },
-      at: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2 },
-      source: { type: 'string' },
-      format: { enum: ['auto', 'raw', 'ansi', 'markdown'] },
-      writeMode: {
-        enum: ['replace', 'patch'],
-        default: 'replace',
-        description:
-          'replace writes material whitespace; patch skips whitespace without a visible background or text decoration. Neither mode clears the prior footprint.',
-      },
-    },
-    required: ['at', 'source'],
-    additionalProperties: false,
-  },
-  outputSchema: {
-    type: 'object',
-    oneOf: [
-      {
-        type: 'object',
-        properties: {
-          canvasId: { type: 'string' },
-          pageId: { type: 'string' },
-          bounds: {
-            anyOf: [
-              { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
-              { type: 'null' },
-            ],
-          },
-          writtenCells: { type: 'integer', minimum: 0 },
-          skippedWhitespaceCells: { type: 'integer', minimum: 0 },
-          persisted: { type: 'boolean' },
-          persistence: { enum: ['saved', 'pending', 'failed', 'unavailable'] },
-          persistenceError: { type: 'string' },
-          operationId: { type: 'string' },
-          changed: { type: 'boolean', description: 'Whether the checkpoint committed a document mutation.' },
-          impact: CANVAS_MUTATION_IMPACT,
-        },
-        required: ['bounds', 'writtenCells', 'impact'],
-        additionalProperties: false,
-      },
-      {
-        type: 'object',
-        properties: { ok: { const: false }, code: { type: 'string' }, message: { type: 'string' } },
-        required: ['ok', 'code', 'message'],
-        additionalProperties: false,
-      },
-    ],
-  },
-} satisfies Omit<AgentToolDefinition, 'execute'>;
-
 const CANVAS_CODE_TOOL_RAW = {
   name: CANVAS_CODE_TOOL_NAME,
   title: 'Run Canvas code',
   description:
-    'Run a bounded JavaScript composition against Scene capabilities. The script receives ordinary-object APIs: canvas.read, canvas.search, canvas.write({at, pageId, content, style}), canvas.erase({at, pageId, size}), canvas.fill({at, pageId, size, style}), canvas.render({at, pageId, source, format, writeMode}), canvas.manage, canvas.undo, and canvas.clipboard. Do not JSON.stringify inputs or JSON.parse results. preview is the default and does not mutate; apply commits projection edits as one undoable operation and returns an operationId. Mutation results include persistence=saved|pending|failed|unavailable; pending means the projection is applied while durability is still being retried. A single apply targets one Scene. The sandbox has no DOM, network, filesystem, or arbitrary MCP access. Return a JSON-compatible value.',
+    'Run a bounded JavaScript composition against Scene capabilities. The script receives ordinary-object APIs: canvas.read, canvas.search, canvas.write({at, pageId, content, format, writeMode, style}), canvas.erase({at, pageId, size}), canvas.fill({at, pageId, size, style}), canvas.manage, canvas.undo, and canvas.clipboard. Do not JSON.stringify inputs or JSON.parse results. preview is the default and does not mutate; apply commits projection edits as one undoable operation and returns an operationId. Mutation results include persistence=saved|pending|failed|unavailable; pending means the projection is applied while durability is still being retried. A single apply targets one Scene. The sandbox has no DOM, network, filesystem, or arbitrary MCP access. Return a JSON-compatible value.',
   readOnly: false,
   inputSchema: {
     type: 'object',
@@ -994,5 +933,4 @@ export const CANVAS_WRITE_TOOL = canonicalizeTool(CANVAS_WRITE_TOOL_RAW);
 export const CANVAS_ERASE_TOOL = canonicalizeTool(CANVAS_ERASE_TOOL_RAW);
 export const CANVAS_FILL_TOOL = canonicalizeTool(CANVAS_FILL_TOOL_RAW);
 export const CANVAS_UNDO_TOOL = canonicalizeTool(CANVAS_UNDO_TOOL_RAW);
-export const CANVAS_RENDER_TOOL = canonicalizeTool(CANVAS_RENDER_TOOL_RAW);
 export const CANVAS_CODE_TOOL = canonicalizeTool(CANVAS_CODE_TOOL_RAW);

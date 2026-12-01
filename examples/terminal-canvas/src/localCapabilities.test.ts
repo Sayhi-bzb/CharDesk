@@ -33,7 +33,7 @@ test('local Code Mode preserves scriptRef, render patch mode and one undo checkp
     const call = (name: string, input: Record<string, unknown>) =>
       executeLocal(name, input, { file: path });
     const script =
-      "await canvas.render({at:[0,0],source:'X X',format:'raw',writeMode:'patch'});\nawait canvas.write({at:[0,1],content:'NOTE'});\nreturn 42;";
+      "await canvas.write({at:[0,0],content:'X X',format:'raw',writeMode:'patch'});\nawait canvas.write({at:[0,1],content:'NOTE'});\nreturn 42;";
     await writeFile(scriptRef, script);
     const preview = await call('canvas_code', { scriptRef });
     expect(preview).toMatchObject({ mode: 'preview', writes: 2, result: 42 });
@@ -69,7 +69,7 @@ test('local Code Mode preserves scriptRef, render patch mode and one undo checkp
     await expect(call('canvas_code', { scriptRef, script: 'return 1' })).rejects.toThrow(
       'not both'
     );
-    await call('canvas_render', { at: [0, 0], source: 'Y Y', format: 'raw' });
+    await call('canvas_write', { at: [0, 0], content: 'Y Y', format: 'raw', writeMode: 'replace' });
     expect(row()).toBe('Y Y');
     const cells = (await call('canvas_read', {
       representation: 'cells',

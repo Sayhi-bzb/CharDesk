@@ -12,21 +12,21 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
   assert.deepEqual(client.getServerVersion(), { name: MCP_NAME, version: MCP_VERSION });
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name), [
-    'canvas_code', 'canvas_erase', 'canvas_fill', 'canvas_undo', 'canvas_render',
+    'canvas_code', 'canvas_erase', 'canvas_fill', 'canvas_undo',
     'canvas_manage', 'canvas_read', 'canvas_search', 'canvas_write',
   ]);
-  const renderTool = tools.find(({name}) => name === 'canvas_render');
-  assert.deepEqual(renderTool.inputSchema.properties.writeMode.enum, ['replace', 'patch']);
-  assert.equal(renderTool.inputSchema.properties.writeMode.default, 'replace');
+  const writeTool = tools.find(({name}) => name === 'canvas_write');
+  assert.deepEqual(writeTool.inputSchema.properties.writeMode.enum, ['replace', 'patch']);
+  assert.equal(writeTool.inputSchema.properties.writeMode.default, 'patch');
+  const removed = await client.callTool({ name: 'canvas_render', arguments: { at: [0, 0], source: 'old' } });
+  assert.equal(removed.isError, true);
+  assert.match(JSON.stringify(removed.content), /Unknown Canvas tool/);
   const sourcePath = join(f.directory, 'source.txt');
   await writeFile(sourcePath, 'script output\nsecond line');
   for (const [name, input, resolved] of [
     ['canvas_write', { at: [4, 2], content: 'GPU' }, { at: [4, 2], content: 'GPU' }],
     ['canvas_write', { at: [4, 3], sourceRef: sourcePath }, { at: [4, 3], content: 'script output\nsecond line' }],
     ['canvas_write', { at: [4, 3], sourceRef: sourcePath, format: 'markdown', writeMode: 'replace', style: { color: '#aabbcc' } }, { at: [4, 3], content: 'script output\nsecond line', format: 'markdown', writeMode: 'replace', style: { color: '#aabbcc' } }],
-    ['canvas_render', { at: [4, 6], sourceRef: sourcePath, format: 'raw' }, { at: [4, 6], source: 'script output\nsecond line', format: 'raw' }],
-    ['canvas_render', { at: [4, 6], sourceRef: sourcePath, format: 'ansi', writeMode: 'patch' }, { at: [4, 6], source: 'script output\nsecond line', format: 'ansi', writeMode: 'patch' }],
-    ['canvas_render', { at: [4, 6], source: ' X ', writeMode: 'replace' }, { at: [4, 6], source: ' X ', writeMode: 'replace' }],
   ]) {
     const result = await client.callTool({ name, arguments: input });
     assert.equal(result.isError, false);
@@ -98,7 +98,7 @@ test('configured source roots reject outside files and symlink escapes for every
   const inside=join(allowed,'script.js'),outside=join(owner.directory,'outside.js'),link=join(allowed,'escape.js');
   await writeFile(inside,'return 1;');await writeFile(outside,'not allowed');await symlink(outside,link);
   assert.equal((await client.callTool({name:'canvas_code',arguments:{scriptRef:inside}})).isError,false);
-  for(const file of [outside,link])for(const [name,key] of [['canvas_code','scriptRef'],['canvas_write','sourceRef'],['canvas_render','sourceRef']]){
+  for(const file of [outside,link])for(const [name,key] of [['canvas_code','scriptRef'],['canvas_write','sourceRef']]){
     const result=await client.callTool({name,arguments:{[key]:file,at:[0,0]}});
     assert.equal(result.isError,true);assert.match(result.content[0].text,/outside the configured source roots/);
   }

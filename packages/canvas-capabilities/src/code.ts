@@ -10,10 +10,8 @@ export type CanvasCodeDependencies = Readonly<{
   write: AgentToolDefinition;
   erase?: AgentToolDefinition;
   fill?: AgentToolDefinition;
-  render?: AgentToolDefinition;
   manage: AgentToolDefinition;
   previewWrite?: AgentToolDefinition;
-  previewRender?: AgentToolDefinition;
   history?: {
     beginCheckpoint: (
       operationId?: string,
@@ -312,23 +310,6 @@ export const createCanvasCodeTool = (
       };
     const erase = composedEdit(dependencies.erase, 'erase');
     const fill = composedEdit(dependencies.fill, 'fill');
-    const render = async (raw: Record<string, unknown>) => {
-      checkBudget();
-      writes += 1;
-      if (mode === 'preview') {
-        if (!dependencies.previewRender || typeof raw.source !== 'string')
-          throw new Error('Canvas render preview is unavailable.');
-        return dependencies.previewRender.execute({
-          at: raw.at,
-          source: raw.source,
-          format: raw.format,
-          ...(raw.writeMode !== undefined ? { writeMode: raw.writeMode } : {}),
-          ...(canvasId ? { canvasId } : {}),
-        });
-      }
-      if (!dependencies.render) throw new Error('Canvas render capability is unavailable.');
-      return scoped(dependencies.render)(raw);
-    };
     const manage: Capability = async (raw) => {
       if (mode === 'preview' && raw.action !== 'list')
         throw new Error('Canvas lifecycle changes require mode=apply.');
@@ -459,12 +440,11 @@ export const createCanvasCodeTool = (
       qjsContext.setProp(qjsContext.global, '__write', hostCall('write', write));
       qjsContext.setProp(qjsContext.global, '__erase', hostCall('erase', erase));
       qjsContext.setProp(qjsContext.global, '__fill', hostCall('fill', fill));
-      qjsContext.setProp(qjsContext.global, '__render', hostCall('render', render));
       qjsContext.setProp(qjsContext.global, '__manage', hostCall('manage', manage));
       qjsContext.setProp(qjsContext.global, '__undo', hostCall('undo', undo));
       qjsContext.setProp(qjsContext.global, '__clipboardRead', hostClipboardRead);
       qjsContext.setProp(qjsContext.global, '__clipboardWrite', hostClipboardWrite);
-      const source = `(async () => {\nconst canvas = Object.freeze({ read: async (input = {}) => await __read(input), search: async (input = {}) => await __search(input), write: async (input) => await __write(input), erase: async (input) => await __erase(input), fill: async (input) => await __fill(input), render: async (input) => await __render(input), manage: async (input = {}) => await __manage(input), undo: async (input) => await __undo(input), clipboard: Object.freeze({ readText: () => __clipboardRead(), writeText: async (text) => await __clipboardWrite(text) }) });\n${script}\n})()`;
+      const source = `(async () => {\nconst canvas = Object.freeze({ read: async (input = {}) => await __read(input), search: async (input = {}) => await __search(input), write: async (input) => await __write(input), erase: async (input) => await __erase(input), fill: async (input) => await __fill(input), manage: async (input = {}) => await __manage(input), undo: async (input) => await __undo(input), clipboard: Object.freeze({ readText: () => __clipboardRead(), writeText: async (text) => await __clipboardWrite(text) }) });\n${script}\n})()`;
       const evaluation = await qjsContext.evalCodeAsync(source, SCRIPT_FILE);
       if (evaluation.error) {
         const failure: unknown = qjsContext.dump(evaluation.error);
@@ -548,7 +528,6 @@ export const createCanvasCodeTool = (
             'canvas_write',
             'canvas_erase',
             'canvas_fill',
-            'canvas_render',
             'canvas_undo',
           ],
         };

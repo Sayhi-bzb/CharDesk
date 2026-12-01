@@ -8,7 +8,6 @@ const actions: Record<string, readonly [string, string]> = {
   canvas_write: ['Write', 'Writing'],
   canvas_fill: ['Fill', 'Filling'],
   canvas_erase: ['Erase', 'Erasing'],
-  canvas_render: ['Render', 'Rendering content'],
   canvas_code: ['Code', 'Running code'],
   canvas_undo: ['Undo', 'Undoing'],
 };

@@ -160,7 +160,7 @@ use `list_pages` to discover stable `pageId` and `name` values, then pass
 `canvas_write` accepts inline `content` or a UTF-8 `sourceRef` path. Specify
 `format: "markdown"` or `"ansi"` for formatted materials. The default is `raw`.
 `writeMode` defaults to `patch` and accepts `replace`. The [Canvas writing contract](../../apps/docs/content/docs/development/architecture/canvas-writing.mdx)
-defines styles, whitespace, and the `canvas_render` compatibility entry.
+defines styles and whitespace.
 `canvas_erase` clears a rectangle and `canvas_fill` styles existing characters.
 
 

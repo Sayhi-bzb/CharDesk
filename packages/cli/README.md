@@ -7,7 +7,7 @@ a subcommand. Existing browser-preview and file commands retain their behavior.
 `chardesk --version` prints the distribution version. Interactive release builds
 check for updates in the background; see the [terminal update workflow](../../apps/docs/content/manual/terminal.mdx#updates).
 
-Structured operations use `chardesk canvas <manage|read|search|write|erase|fill|render|undo|code>
+Structured operations use `chardesk canvas <manage|read|search|write|erase|fill|undo|code>
 --file <path> --json` or `--session <id>`. Supply operation parameters as JSON on stdin.
 A live TUI owner executes changes in its existing history; unopened files use a temporary
 runtime. See [routing and host limits](../local-runtime/README.md).

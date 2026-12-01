@@ -33,10 +33,10 @@ const readBody = (request) => new Promise((resolve, reject) => {
 
 async function resolveSourceRef(name, input, sourceRoots) {
   const refKey = name === 'canvas_code' ? 'scriptRef' : 'sourceRef';
-  if (!['canvas_write', 'canvas_render', 'canvas_code'].includes(name) || input[refKey] === undefined) return input;
+  if (!['canvas_write', 'canvas_code'].includes(name) || input[refKey] === undefined) return input;
   const ref = input[refKey];
   if (typeof ref !== 'string' || !ref) throw new BridgeError('invalid_request', `${refKey} must be a non-empty local file path.`, 400);
-  const key = name === 'canvas_code' ? 'script' : name === 'canvas_write' ? 'content' : 'source';
+  const key = name === 'canvas_code' ? 'script' : 'content';
   if (input[key] !== undefined) throw new BridgeError('invalid_request', `Provide either ${key} or ${refKey}, not both.`, 400);
   const path = await realpath(ref).catch(() => { throw new BridgeError('invalid_request', `Unable to read ${refKey}.`, 400); });
   if (sourceRoots && !sourceRoots.some(root => {

@@ -29,16 +29,12 @@ const host = (persistentHistory = true) => {
   return { model, workspace, execute: tools.execute };
 };
 
-it('unified local write and the legacy render alias produce the same ANSI Cells', async () => {
+it('writes ANSI Cells and applies Markdown styles through Code Mode', async () => {
   const unified = host();
-  const legacy = host();
   const content = '[38;2;255;0;0m界[0m X';
-  const options = { at: [-2, 3], format: 'ansi', writeMode: 'patch' };
-  const baseline = await legacy.execute('canvas_render', { ...options, source: content });
-  const current = await unified.execute('canvas_write', { ...options, content });
+  const current = await unified.execute('canvas_write', { at: [-2, 3], format: 'ansi', writeMode: 'patch', content });
   expect(current).toMatchObject({ changed: true, writtenCells: 3, skippedWhitespaceCells: 1, persistence: 'saved' });
-  expect(current).toMatchObject({ bounds: (baseline as { bounds: unknown }).bounds });
-  expect(unified.model.plane.materialize()).toEqual(legacy.model.plane.materialize());
+  expect(unified.model.plane.getCell({ x: -2, y: 3 })).toMatchObject({ char: '界', color: '#ff0000' });
   const markdown = await unified.execute('canvas_code', {
     mode: 'apply',
     script: 'return await canvas.write({at:[0,0],content:"**警告** A",format:"markdown",writeMode:"replace",style:{color:"#921234"}});',
@@ -262,7 +258,7 @@ it.each([false, true])(
     const pending = execute('canvas_code', {
       mode: 'apply',
       baseVersion,
-      script: `await canvas.write({at:[0,0],content:'FIRST'}); await canvas.render({at:[0,1],source:'AGENT',format:'raw'}); ${fail ? "throw new Error('script failed');" : 'return 42;'}`,
+      script: `await canvas.write({at:[0,0],content:'FIRST'}); await canvas.write({at:[0,1],content:'AGENT',format:'markdown'}); ${fail ? "throw new Error('script failed');" : 'return 42;'}`,
     });
     await ready;
     expect(model.plane.materialize().size).toBe(0);
@@ -355,8 +351,8 @@ it('aborting render preparation cannot commit after its transport has gone away'
   const controller = new AbortController();
   const before = model.documents.getContentVersion();
   const pending = execute(
-    'canvas_render',
-    { at: [0, 0], source: 'ABORTED' },
+    'canvas_write',
+    { at: [0, 0], content: 'ABORTED', format: 'markdown' },
     { signal: controller.signal }
   );
   controller.abort();
@@ -398,7 +394,7 @@ it('preparing Code on one Canvas does not block another Canvas or change the hum
   const pending = tools.execute('canvas_code', {
     canvasId: 'first',
     mode: 'apply',
-    script: "await canvas.render({at:[0,0],source:'A',format:'raw'});",
+    script: "await canvas.write({at:[0,0],content:'A',format:'markdown'});",
   });
   await ready;
   expect(
@@ -426,7 +422,7 @@ it('a retired file handle cannot commit into a reopened target after render prep
     return rendered;
   });
   const version = model.documents.getContentVersion();
-  const pending = execute('canvas_render', { at: [0, 0], source: 'LATE' });
+  const pending = execute('canvas_write', { at: [0, 0], content: 'LATE', format: 'markdown' });
   workspace.files.splice(0, 1, { address: model.documents.getActiveAddress() });
   release();
   expect(await pending).toMatchObject({ ok: false, code: 'canvas_not_found' });

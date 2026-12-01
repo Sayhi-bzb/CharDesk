@@ -60,7 +60,7 @@ async function fixture(knownPalette = true, { width = 60, height = 20 } = {}) {
     clock,
     api,
     events,
-    mutate: (kind: 'render' | 'erase' | 'fill', input: Record<string, unknown>) =>
+    mutate: (kind: 'write' | 'erase' | 'fill', input: Record<string, unknown>) =>
       callRunningSession(paths, { file: file.path }, `canvas_${kind}`, input, {
         id: 'writer',
         name: 'Writer',
@@ -285,10 +285,11 @@ test('real render replaces changed rows while preserving unchanged text and movi
   try {
     f.surface.inspector!.close();
     await f.api.execute('canvas_write', { at: [10, 2], content: 'KEEP A   B\nMID 🦀\nBOTTOM' });
-    const reply = await f.mutate('render', {
+    const reply = await f.mutate('write', {
       at: [10, 2],
-      source: 'KEEP C   D\nMID 界\nBOTTOM',
-      format: 'raw',
+      content: 'KEEP C   D\nMID 界\nBOTTOM',
+      format: 'ansi',
+      writeMode: 'replace',
     });
     expect(reply).toMatchObject({ result: { persistence: 'saved' } });
     expect(f.events.at(-1)).toMatchObject({ kind: 'render' });
@@ -407,8 +408,8 @@ test('real fill projects old and new styles by row and never tints the whole tar
 test('unchanged and rejected render, fill and erase calls do not animate or retain subscriptions', async () => {
   const f = await fixture();
   try {
-    await f.api.execute('canvas_render', { at: [10, 3], source: 'SAME', format: 'raw' });
-    await f.mutate('render', { at: [10, 3], source: 'SAME', format: 'raw' });
+    await f.api.execute('canvas_write', { at: [10, 3], content: 'SAME', format: 'markdown', writeMode: 'replace' });
+    await f.mutate('write', { at: [10, 3], content: 'SAME', format: 'ansi', writeMode: 'replace' });
     await f.mutate('fill', { at: [10, 3], size: [4, 1], style: {} });
     await f.mutate('erase', { at: [30, 5], size: [1, 1] });
     await f.mutate('fill', { at: [10, 3], size: [0, 1], style: { color: '#55aa88' } });

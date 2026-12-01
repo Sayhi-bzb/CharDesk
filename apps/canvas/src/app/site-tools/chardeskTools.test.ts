@@ -11,7 +11,7 @@ import {
   CANVAS_ERASE_TOOL_NAME,
   CANVAS_FILL_TOOL_NAME,
   CANVAS_UNDO_TOOL_NAME,
-  CANVAS_RENDER_TOOL_NAME,
+
 } from './canvasTools';
 import { CANVAS_CODE_TOOL_NAME } from './canvasCode';
 import { createChardeskAgentToolGroups, createChardeskAgentTools } from './chardeskTools';
@@ -24,7 +24,7 @@ import {
   CANVAS_UNDO_TOOL,
   CANVAS_MANAGE_TOOL,
   CANVAS_READ_TOOL,
-  CANVAS_RENDER_TOOL,
+
   CANVAS_SEARCH_TOOL,
   CANVAS_WRITE_TOOL,
 } from './canvasToolDefinitions';
@@ -64,7 +64,6 @@ describe('CharDesk agent tools', () => {
       CANVAS_UNDO_TOOL,
       CANVAS_MANAGE_TOOL,
       CANVAS_READ_TOOL,
-      CANVAS_RENDER_TOOL,
       CANVAS_SEARCH_TOOL,
       CANVAS_WRITE_TOOL,
     ];
@@ -90,7 +89,7 @@ describe('CharDesk agent tools', () => {
       CANVAS_WRITE_TOOL_NAME,
       CANVAS_ERASE_TOOL_NAME,
       CANVAS_FILL_TOOL_NAME,
-      CANVAS_RENDER_TOOL_NAME,
+
       CANVAS_UNDO_TOOL_NAME,
       CANVAS_CODE_TOOL_NAME,
     ]);
@@ -103,11 +102,11 @@ describe('CharDesk agent tools', () => {
       CANVAS_WRITE_TOOL_NAME,
       CANVAS_ERASE_TOOL_NAME,
       CANVAS_FILL_TOOL_NAME,
-      CANVAS_RENDER_TOOL_NAME,
+
       CANVAS_UNDO_TOOL_NAME,
       CANVAS_CODE_TOOL_NAME,
     ]);
-    expect(new Set(names).size).toBe(10);
+    expect(new Set(names).size).toBe(9);
   });
 
   it('composes read-only pages without a Blackboard runtime', async () => {

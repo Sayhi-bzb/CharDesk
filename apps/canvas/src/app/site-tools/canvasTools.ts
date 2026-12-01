@@ -12,8 +12,8 @@ import { COLOR_PRIMARY_TEXT } from "@/shared/lib/constants";
 import { measureCanvasMutationImpact, prepareCanvasErase, prepareCanvasRowsWrite, type CanvasMutationImpact, type CanvasStrokeStyle } from "@/domains/canvas/public";
 import { captureCanvasAgentMutation } from "../canvasActivity";
 
-import { CANVAS_READ_TOOL, CANVAS_WRITE_TOOL, CANVAS_SEARCH_TOOL, CANVAS_MANAGE_TOOL, CANVAS_ERASE_TOOL, CANVAS_FILL_TOOL, CANVAS_RENDER_TOOL } from "./canvasToolDefinitions";
-export { CANVAS_READ_TOOL_NAME, CANVAS_WRITE_TOOL_NAME, CANVAS_SEARCH_TOOL_NAME, CANVAS_MANAGE_TOOL_NAME, CANVAS_ERASE_TOOL_NAME, CANVAS_FILL_TOOL_NAME, CANVAS_UNDO_TOOL_NAME, CANVAS_RENDER_TOOL_NAME } from "./canvasToolDefinitions";
+import { CANVAS_READ_TOOL, CANVAS_WRITE_TOOL, CANVAS_SEARCH_TOOL, CANVAS_MANAGE_TOOL, CANVAS_ERASE_TOOL, CANVAS_FILL_TOOL } from "./canvasToolDefinitions";
+export { CANVAS_READ_TOOL_NAME, CANVAS_WRITE_TOOL_NAME, CANVAS_SEARCH_TOOL_NAME, CANVAS_MANAGE_TOOL_NAME, CANVAS_ERASE_TOOL_NAME, CANVAS_FILL_TOOL_NAME, CANVAS_UNDO_TOOL_NAME } from "./canvasToolDefinitions";
 
 type CanvasTargetHost = Pick<CanvasRuntime, "getState">;
 
@@ -399,8 +399,8 @@ type CanvasWriteHost = CanvasMutationHost & {
   commands: { text: Pick<CanvasRuntime["commands"]["text"], "writeRowsAt"> & Partial<Pick<CanvasRuntime["commands"]["text"], "writeRowsAtSession">> };
 };
 
-const hasValidWriteTarget = (input: Record<string, unknown>, legacyRender: boolean): input is Record<string, unknown> & { at: [number, number]; canvasId?: unknown; pageId?: string } =>
-  Object.keys(input).every((key) => ["canvasId", "pageId", "at", "format", "writeMode", ...(legacyRender ? ["source"] : ["content", "style"])].includes(key))
+const hasValidWriteTarget = (input: Record<string, unknown>): input is Record<string, unknown> & { at: [number, number]; canvasId?: unknown; pageId?: string } =>
+  Object.keys(input).every((key) => ["canvasId", "pageId", "at", "format", "writeMode", "content", "style"].includes(key))
   && Array.isArray(input.at) && input.at.length === 2 && input.at.every(Number.isSafeInteger)
   && (input.pageId === undefined || (typeof input.pageId === "string" && input.pageId.length > 0));
 
@@ -408,15 +408,14 @@ function prepareBrowserWrite(
   material: ReturnType<typeof parseCanvasWriteMaterial>,
   color: string,
   rendering: CanvasToolRendering | undefined,
-  legacyRender: boolean,
 ) {
-  if (!legacyRender && material.format === "raw") {
+  if (material.format === "raw") {
     return { rows: literalRows(material.content, material.style ?? {}, color), rendered: undefined };
   }
   if (!rendering) throw new Error("Canvas material renderer is unavailable.");
   const renderContext = {
     ...rendering.getContext(),
-    ...(material.format ? { rendererMode: material.format } : {}),
+    rendererMode: material.format,
     ...(material.style?.color ? { defaultForeground: material.style.color } : {}),
   };
   return rendering.render(material.content, material.style?.color ?? color, renderContext).then((result) => {
@@ -432,14 +431,13 @@ function prepareBrowserWrite(
   });
 }
 
-const createCanvasContentWriteTool = (
+export const createCanvasWriteTool = (
   canvas: CanvasWriteHost,
-  rendering: CanvasToolRendering | undefined,
-  legacyRender: boolean,
+  rendering?: CanvasToolRendering,
 ): AgentToolDefinition => ({
-  ...(legacyRender ? CANVAS_RENDER_TOOL : CANVAS_WRITE_TOOL),
+  ...CANVAS_WRITE_TOOL,
   execute: async (input, context) => {
-    if (!hasValidWriteTarget(input, legacyRender)) {
+    if (!hasValidWriteTarget(input)) {
       return { ok: false, code: "invalid_input", message: "Expected a Cell position and valid write options." };
     }
     const target = resolveCanvasTarget(canvas, input);
@@ -447,7 +445,7 @@ const createCanvasContentWriteTool = (
     const canvasId = target.id;
     let mutation: ReturnType<typeof beginMutation> | undefined;
     try {
-      const material = parseCanvasWriteMaterial(input, legacyRender);
+      const material = parseCanvasWriteMaterial(input);
       await canvas.ready;
       const snapshot = await canvas.materializeSession(canvasId, input.pageId);
       if (!snapshot) return { ok: false, code: "canvas_not_ready", message: "The target Canvas content is not ready." };
@@ -457,7 +455,7 @@ const createCanvasContentWriteTool = (
       if (session && isSourceBackedCanvasSession(session)) {
         throw new CanvasWriteError("source_backed_canvas", "Edit the source file of this Canvas instead of its projection.");
       }
-      const preparation = prepareBrowserWrite(material, state.brushColor, rendering, legacyRender);
+      const preparation = prepareBrowserWrite(material, state.brushColor, rendering);
       const usedRenderer = preparation instanceof Promise;
       const { rows } = usedRenderer ? await preparation : preparation;
       const latest = usedRenderer ? await canvas.materializeSession(canvasId, input.pageId) : snapshot;
@@ -498,29 +496,22 @@ const createCanvasContentWriteTool = (
   },
 });
 
-export const createCanvasWriteTool = (canvas: CanvasWriteHost, rendering?: CanvasToolRendering) =>
-  createCanvasContentWriteTool(canvas, rendering, false);
-
-export const createCanvasRenderTool = (canvas: CanvasWriteHost, rendering: CanvasToolRendering) =>
-  createCanvasContentWriteTool(canvas, rendering, true);
-
-const createCanvasContentPreviewTool = (
+export const createCanvasPreviewWriteTool = (
   canvas: Pick<CanvasRuntime, "ready" | "getState">,
-  rendering: CanvasToolRendering | undefined,
-  legacyRender: boolean,
+  rendering?: CanvasToolRendering,
 ): AgentToolDefinition => ({
-  ...(legacyRender ? CANVAS_RENDER_TOOL : CANVAS_WRITE_TOOL),
+  ...CANVAS_WRITE_TOOL,
   readOnly: true,
   execute: async (input) => {
-    if (!hasValidWriteTarget(input, legacyRender)) {
+    if (!hasValidWriteTarget(input)) {
       return { ok: false, code: "invalid_input", message: "Expected a Cell position and valid write options." };
     }
     try {
-      const material = parseCanvasWriteMaterial(input, legacyRender);
+      const material = parseCanvasWriteMaterial(input);
       await canvas.ready;
       const target = resolveCanvasTarget(canvas, input);
       if ("error" in target) return { ok: false, code: target.error, message: target.error === "canvas_not_found" ? "Canvas not found." : "Open a Canvas first." };
-      const { rows, rendered } = await prepareBrowserWrite(material, canvas.getState().brushColor, rendering, legacyRender);
+      const { rows, rendered } = await prepareBrowserWrite(material, canvas.getState().brushColor, rendering);
       const prepared = prepareCanvasRowsWrite({ x: input.at[0], y: input.at[1] }, rows, material.writeMode);
       return {
         ...targetOutput(target),
@@ -528,7 +519,7 @@ const createCanvasContentPreviewTool = (
         bounds: prepared.bounds,
         writtenCells: prepared.writtenCells,
         skippedWhitespaceCells: prepared.skippedWhitespaceCells,
-        ...(!legacyRender ? { content: input.content } : {}),
+        content: input.content,
         ...(rendered ? { rendered } : {}),
       };
     } catch (error) {
@@ -536,12 +527,6 @@ const createCanvasContentPreviewTool = (
     }
   },
 });
-
-export const createCanvasPreviewWriteTool = (canvas: Pick<CanvasRuntime, "ready" | "getState">, rendering?: CanvasToolRendering) =>
-  createCanvasContentPreviewTool(canvas, rendering, false);
-
-export const createCanvasPreviewRenderTool = (canvas: Pick<CanvasRuntime, "ready" | "getState">, rendering: CanvasToolRendering) =>
-  createCanvasContentPreviewTool(canvas, rendering, true);
 
 export const createCanvasReadTool = (
   canvas: Pick<CanvasRuntime, "ready" | "getState" | "materializeSession">,

@@ -120,8 +120,8 @@ async function snap(center:number,label:string) {
   extend(1);
 }
 async function draw(after:string[][], x:number,y:number,w:number,h:number, agent?:{id:string;name:string}) {
-  const result=await api.execute('canvas_render',{
-    at:[x,y],source:makeMaterial(after,x,y,w,h),format:'ansi',writeMode:'replace',
+  const result=await api.execute('canvas_write',{
+    at:[x,y],content:makeMaterial(after,x,y,w,h),format:'ansi',writeMode:'replace',
   },agent?{agent}:undefined) as {ok?:boolean;persistence?:string;version?:string;changed?:boolean};
   assert.ok(result.ok!==false && result.persistence==='saved',JSON.stringify(result));
   return result;

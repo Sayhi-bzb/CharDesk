@@ -4,14 +4,12 @@ import type { CanvasRuntime } from '@/domains/canvas/public';
 import {
   createCanvasReadTool,
   createCanvasWriteTool,
-  createCanvasRenderTool,
   createCanvasEraseTool,
   createCanvasFillTool,
   createCanvasUndoTool,
   createCanvasSearchTool,
   createCanvasManageTool,
   createCanvasPreviewWriteTool,
-  createCanvasPreviewRenderTool,
 } from './canvasTools';
 import { createCanvasCodeTool } from './canvasCode';
 import { createChardeskMaterialsTool } from './materialsTools';
@@ -20,7 +18,6 @@ import type { CanvasToolRendering } from './canvasRendering';
 type ChardeskAgentToolDependencies = Readonly<{
   canvas: Parameters<typeof createCanvasManageTool>[0] &
     Parameters<typeof createCanvasWriteTool>[0] &
-    Parameters<typeof createCanvasRenderTool>[0] &
     Parameters<typeof createCanvasEraseTool>[0] &
     Parameters<typeof createCanvasFillTool>[0] &
     Parameters<typeof createCanvasUndoTool>[0] &
@@ -54,7 +51,6 @@ export const createChardeskAgentToolGroups = (
           createCanvasWriteTool(dependencies.canvas, dependencies.rendering),
           createCanvasEraseTool(dependencies.canvas),
           createCanvasFillTool(dependencies.canvas),
-          createCanvasRenderTool(dependencies.canvas, dependencies.rendering),
           createCanvasUndoTool(dependencies.canvas),
           createCanvasCodeTool({
             clipboard:
@@ -67,12 +63,7 @@ export const createChardeskAgentToolGroups = (
             write: createCanvasWriteTool(dependencies.canvas, dependencies.rendering),
             erase: createCanvasEraseTool(dependencies.canvas),
             fill: createCanvasFillTool(dependencies.canvas),
-            render: createCanvasRenderTool(dependencies.canvas, dependencies.rendering),
             previewWrite: createCanvasPreviewWriteTool(dependencies.canvas, dependencies.rendering),
-            previewRender: createCanvasPreviewRenderTool(
-              dependencies.canvas,
-              dependencies.rendering
-            ),
             history: dependencies.canvas.commands.history,
           }),
         ]),

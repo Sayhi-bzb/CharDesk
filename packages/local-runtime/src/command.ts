@@ -35,12 +35,12 @@ export async function executeLocal(
   if (input[refKey] !== undefined) {
     const reference = input[refKey];
     if (
-      !['canvas_write', 'canvas_render', 'canvas_code'].includes(name) ||
+      !['canvas_write', 'canvas_code'].includes(name) ||
       typeof reference !== 'string' ||
       !reference
     )
       throw new Error(`${refKey} requires a local text file.`);
-    const key = name === 'canvas_code' ? 'script' : name === 'canvas_write' ? 'content' : 'source';
+    const key = name === 'canvas_code' ? 'script' : 'content';
     if (input[key] !== undefined) throw new Error(`Provide ${refKey} or inline content, not both.`);
     const file = Bun.file(reference);
     if (file.size > 1024 * 1024) throw new Error(`${refKey} exceeds 1 MiB.`);

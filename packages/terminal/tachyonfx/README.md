@@ -20,7 +20,7 @@ One latest region per actor is retained, with eight concurrent actors per Host.
 Human selections take precedence. Without resolved terminal RGB, the read fill
 uses native indexed colors instead of RGB interpolation.
 
-Identified `canvas_write`, `canvas_render`, `canvas_erase` and `canvas_fill` commits publish their forward and inverse cell-plane
+Identified `canvas_write`, `canvas_erase` and `canvas_fill` commits publish their forward and inverse cell-plane
 operations before persistence is awaited. No-op, anonymous, rejected, draft and
 batched mutations do not publish mutation feedback. The commit and Undo remain atomic;
 animation never delays persistence or changes content versions.

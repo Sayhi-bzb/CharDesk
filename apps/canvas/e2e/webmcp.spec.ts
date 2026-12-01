@@ -21,8 +21,8 @@ const names = (page: Page) => page.evaluate(async () => {
 const ready = async (page: Page) => {
   await expect(page.locator("html")).toHaveAttribute("data-webmcp-status", "ready");
 };
-const editableNames = ["canvas_code", "canvas_erase", "canvas_fill", "canvas_manage", "canvas_read", "canvas_render", "canvas_search", "canvas_undo", "canvas_write", "chardesk_read_materials"];
-const readOnlyNames = editableNames.filter((name) => !["canvas_code", "canvas_erase", "canvas_fill", "canvas_render", "canvas_undo", "canvas_write"].includes(name));
+const editableNames = ["canvas_code", "canvas_erase", "canvas_fill", "canvas_manage", "canvas_read", "canvas_search", "canvas_undo", "canvas_write", "chardesk_read_materials"];
+const readOnlyNames = editableNames.filter((name) => !["canvas_code", "canvas_erase", "canvas_fill", "canvas_undo", "canvas_write"].includes(name));
 
 test.describe("WebMCP native Canvas", () => {
   test("discovers only Canvas and Materials capabilities", async ({ page }) => {
@@ -37,7 +37,7 @@ test.describe("WebMCP native Canvas", () => {
   test("reads and pans without changing the human camera", async ({ page }) => {
     await page.goto("/?webmcp=polyfill");
     await ready(page);
-    await execute(page, "canvas_write", { at: [-20, -10], content: "**Sample**" });
+    await execute(page, "canvas_write", { at: [-20, -10], content: "**Sample**", format: "markdown" });
     const zoom = await page.getByTestId("zoom-reset").textContent();
     const text = await execute(page, "canvas_read", { viewport: [-20, -10, 80, 24], style: "appearance" });
     expect(text).toMatchObject({ mode: "text", sampleSize: 1, overviewOnly: false });
@@ -63,8 +63,8 @@ test.describe("WebMCP native Canvas", () => {
     expect(written).toMatchObject({ bounds: [-20, -10, 11, 2] });
     expect((await execute(page, "canvas_read", { viewport: written.bounds })).content).toContain("Hello, 世界");
     await execute(page, "canvas_write", { at: [-20, -9], content: "X " });
-    expect((await execute(page, "canvas_read", { viewport: [-20, -9, 4, 1] })).content).toContain("X CD");
-    const markdown = await execute(page, "canvas_render", { at: [100, 50], source: "**Rendered** [link](https://example.com)" });
+    expect((await execute(page, "canvas_read", { viewport: [-20, -9, 4, 1] })).content).toContain("XBCD");
+    const markdown = await execute(page, "canvas_write", { at: [100, 50], content: "**Rendered** [link](https://example.com)", format: "markdown", writeMode: "replace" });
     const rendered = await execute(page, "canvas_read", { viewport: markdown.bounds });
     expect(rendered.content).toContain("Rendered");
     expect(rendered.content).not.toContain("**Rendered**");

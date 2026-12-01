@@ -6,25 +6,26 @@ const tool = (execute: (input: Record<string, unknown>) => unknown, name = "tool
 });
 
 describe("Canvas code tool", () => {
-  it.each(["patch", "replace"])("forwards render writeMode=%s in preview and apply", async (writeMode) => {
+  it.each(["patch", "replace"])("forwards writeMode=%s in preview and apply", async (writeMode) => {
     const render = vi.fn(async () => ({ writtenCells: 2 }));
-    const previewRender = vi.fn(async () => ({ writtenCells: 2, preview: true }));
+    const previewWrite = vi.fn(async () => ({ writtenCells: 2, preview: true }));
     const code = createCanvasCodeTool({
       read: tool(async () => ({})), search: tool(async () => ({})),
-      write: tool(async () => ({})), manage: tool(async () => ({})),
-      render: tool(render), previewRender: tool(previewRender),
+      manage: tool(async () => ({})),
+      write: tool(render), previewWrite: tool(previewWrite),
     });
-    const script = `return await canvas.render({at:[0,0],source:" X ",format:"ansi",writeMode:"${writeMode}"});`;
+    const script = `return await canvas.write({at:[0,0],content:" X ",format:"ansi",writeMode:"${writeMode}"});`;
     expect(await code.execute({ script, canvasId: "cv-a" })).toMatchObject({ result: { preview: true } });
     expect(render).not.toHaveBeenCalled();
     expect(await code.execute({ script, canvasId: "cv-a", mode: "apply" })).toMatchObject({ result: { writtenCells: 2 } });
-    const expected = { at: [0,0], source: " X ", format: "ansi", writeMode, canvasId: "cv-a" };
-    expect(previewRender).toHaveBeenCalledWith(expected);
+    const expected = { at: [0,0], content: " X ", format: "ansi", writeMode, canvasId: "cv-a" };
+    expect(previewWrite).toHaveBeenCalledWith(expected);
     expect(render).toHaveBeenCalledWith(expected);
   });
   it("runs a pure script", async () => {
     const code = createCanvasCodeTool({ read: tool(async () => ({})), search: tool(async () => ({})), write: tool(async () => ({})), manage: tool(async () => ({})) });
     expect(await code.execute({ script: `return 1 + 1;` })).toMatchObject({ result: 2 });
+    expect(await code.execute({ script: "return typeof canvas.render;" })).toMatchObject({ result: "undefined" });
   });
   it("composes capabilities inside the isolated runtime", async () => {
     const read = vi.fn(async () => ({ content: "A" }));
@@ -141,13 +142,13 @@ describe("Canvas code tool", () => {
     await new Promise(resolve => setTimeout(resolve, 20));
   });
 
-  it("tracks render-only edits for history and drains preview renders", async () => {
+  it("tracks formatted writes for history and drains previews", async () => {
     const render = tool(async () => {await new Promise(resolve => setTimeout(resolve,10));return {persistence:"saved"};});
     const commit=vi.fn();
-    const code=createCanvasCodeTool({read:tool(async()=>({})),search:tool(async()=>({})),manage:tool(async()=>({})),write:tool(async()=>({})),render,previewRender:render,history:{beginCheckpoint:()=>({commit,cancel:vi.fn()})}});
-    expect(await code.execute({mode:"apply",script:`canvas.render({at:[0,0],source:"X",format:"raw"});`})).toMatchObject({writes:1,persistence:"saved",operationId:expect.any(String)});
+    const code=createCanvasCodeTool({read:tool(async()=>({})),search:tool(async()=>({})),manage:tool(async()=>({})),write:render,previewWrite:render,history:{beginCheckpoint:()=>({commit,cancel:vi.fn()})}});
+    expect(await code.execute({mode:"apply",script:`canvas.write({at:[0,0],content:"X",format:"raw"});`})).toMatchObject({writes:1,persistence:"saved",operationId:expect.any(String)});
     expect(commit).toHaveBeenCalledOnce();
-    expect(await code.execute({script:`canvas.render({at:[0,0],source:"X",format:"raw"});`})).toMatchObject({writes:1});
+    expect(await code.execute({script:`canvas.write({at:[0,0],content:"X",format:"raw"});`})).toMatchObject({writes:1});
   });
 
   it("reports script errors in user coordinates and identifies exact executed bytes", async () => {

@@ -42,9 +42,6 @@ Cells. Styles from the material take precedence for the fields they set.
 Use `canvas_erase` to clear a rectangle and `canvas_fill` to style existing
 characters. Slide overflow rejects the complete write before mutation.
 
-The compatibility entry `canvas_render` takes `source` or `sourceRef`, uses
-`replace` by default, and retains its host's format default.
-
 Only Projection Cells persist; the literal input is not retained as editable
 source. This is not a source-document write API.
 
