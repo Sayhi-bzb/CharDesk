@@ -124,3 +124,62 @@ test("Web Markdown paste fits a CJK table to the configured width and keeps link
     await host.dispose();
   }
 });
+
+test.each([
+  { name: "plain Markdown", carrier: "plain", mode: undefined, wraps: true, markdown: true },
+  { name: "plain Markdown with wrapping disabled", carrier: "plain", mode: undefined, wrapEnabled: false, wraps: false, markdown: true },
+  { name: "HTML-only preformatted Markdown source", carrier: "html", mode: undefined, wraps: false, markdown: false },
+  { name: "matching HTML and plain text with default paste", carrier: "both", mode: undefined, wraps: false, markdown: false },
+  { name: "matching HTML and plain text with explicit Auto", carrier: "both", mode: "auto", wraps: true, markdown: true },
+  { name: "matching HTML and plain text with explicit Markdown", carrier: "both", mode: "markdown", wraps: true, markdown: true },
+] as const)("Web paste handles $name", async (scenario) => {
+  const { carrier, mode, wraps, markdown } = scenario;
+  const host = createApplicationEditorHost();
+  const prose = "这段代码只填了日期、门槛和名次数。".repeat(8);
+  const source = [
+    "### 现在的架构",
+    "",
+    "```python",
+    'result = etf.board_rank(date="2026-11-26", top_n=3)',
+    "````",
+    "",
+    prose,
+  ].join("\n");
+  try {
+    const { canvas, textRendering } = host;
+    const profile = textRendering.getProfile();
+    textRendering.setProfile({
+      ...profile,
+      mode: "auto",
+      markdownWrapEnabled: !("wrapEnabled" in scenario) || scenario.wrapEnabled,
+      markdownWrapWidth: 80,
+    });
+    canvas.commands.grid.replace([]);
+    canvas.commands.staticGrid.setActiveCell({ x: 0, y: 0 });
+    const result = await canvas.commands.selection.paste({
+      rendererMode: mode,
+      eventDataTransfer: {
+        getData: (type: string) => {
+          if (type === "text/plain" && carrier !== "html") return source;
+          if (type === "text/html" && carrier !== "plain") return `<pre>${source}</pre>`;
+          return "";
+        },
+      } as DataTransfer,
+    });
+    expect(result).toMatchObject({ status: "applied", changed: true });
+    const reader = canvas.getState().contentSurface.reader;
+    const bounds = reader.getContentBounds();
+    expect(bounds).toBeDefined();
+    expect(bounds!.width <= 80).toBe(wraps);
+    const cells = [...reader.materialize()];
+    expect(cells.some(([, cell]) => cell.char === "`")).toBe(!markdown);
+    const proseRows = new Set(cells.filter(([, cell]) => cell.char === "这").map(([key]) => key.split(",")[1]));
+    expect(proseRows.size > 1).toBe(wraps);
+    const codeRow = cells.find(([, cell]) => cell.char === "=")?.[0].split(",")[1];
+    expect(codeRow).toBeDefined();
+    const codeColors = new Set(cells.filter(([key]) => key.split(",")[1] === codeRow).map(([, cell]) => cell.color));
+    expect(codeColors.size > 1).toBe(markdown);
+  } finally {
+    await host.dispose();
+  }
+});

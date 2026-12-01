@@ -52,7 +52,8 @@ export function DocumentationHeader({ brandHref = "#/guides/introduction", brand
     if (command.type === "open-link") openLink(command.href, command.target);
   };
   const brand = <Box id="gallery-header-brand-links" style={{ direction: "row", gap: 0 }}>
-    <Link id="gallery-header-brand" href="https://chardesk.com/" textStyle={{ color: theme.foreground, bold: true }}>CharDesk</Link>
+    <Link id="gallery-header-brand" href="https://chardesk.com/" label="CharDesk"
+      textStyle={{ color: theme.foreground, bold: true }}>{"   CharDesk"}</Link>
     <Text id="gallery-header-brand-separator" textStyle={{ bold: true }}> / </Text>
     {brandHref
       ? <Link id="gallery-header-cell-ui" href={brandHref} textStyle={{ color: theme.foreground, bold: true }}>{brandLabel}</Link>

@@ -3,6 +3,7 @@ import {
   ClipboardRequestScope,
 } from "@chardesk/editor-core/clipboard/commands";
 import type { ClipboardCommandResult, SelectionCommandFactory } from "@/domains/canvas/public";
+import type { TextRendererMode } from "@/domains/document/public";
 import { deliverExportClipboard, prepareSelectionPngExport } from "@/domains/export/public";
 import {
   getStaticGridCursor,
@@ -96,6 +97,7 @@ export const createSelectionCommandFactory =
     const createFlow = (request?: {
       event?: ClipboardEvent;
       eventDataTransfer?: DataTransfer;
+      rendererMode?: TextRendererMode;
       rich?: boolean;
       ansi?: boolean;
     }) =>
@@ -136,7 +138,10 @@ export const createSelectionCommandFactory =
               request?.eventDataTransfer,
               state.foreground,
               renderClipboardText,
-              { themeMode: getResolvedTheme?.() ?? "light" }
+              {
+                themeMode: getResolvedTheme?.() ?? "light",
+                rendererMode: request?.rendererMode,
+              }
             ),
         },
         onFailure: (reason) => {

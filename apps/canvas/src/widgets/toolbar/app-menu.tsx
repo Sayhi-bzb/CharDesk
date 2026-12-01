@@ -215,7 +215,7 @@ export function AppMenu({
                           {t("appMenu.guide")}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onSelect={() => browser.openExternal("/docs")}
+                          onSelect={() => browser.openExternal("https://docs.chardesk.com/")}
                         >
                           <DocumentationIcon />
                           {t("appMenu.documentation")}

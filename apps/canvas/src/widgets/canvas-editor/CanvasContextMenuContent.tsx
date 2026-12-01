@@ -14,9 +14,9 @@ import {
   getEditorCommandShortcutLabel,
 } from "@/domains/actions/public";
 import type { ContextMenuEntry } from "@/domains/actions/public";
+import type { TextRendererMode } from "@/domains/document/public";
 import { useEditor, useEditorKeymapSnapshot } from "@/domains/editor/public";
 import { useUiI18n, type I18nKey } from "@/shared/i18n";
-import { EditorWidget } from "@/widgets/editor-chrome/public";
 import type { CanvasAnchorTarget } from "./canvasAnchorTarget";
 
 const LABEL_KEY_BY_ID: Record<string, I18nKey> = {
@@ -79,21 +79,41 @@ export const CanvasContextMenuContent = ({
     const Icon = meta.icon;
     const labelKey = LABEL_KEY_BY_ID[entry.id];
     const shortcutLabel = getEditorCommandShortcutLabel(editor.keymap, entry.id);
+    const disabled = !editor.commands.canExecute(entry.id, undefined, "availability");
+    const execute = (rendererMode?: TextRendererMode) =>
+      editor.commands.execute(entry.id, {
+        source: "context-menu",
+        managedTextarea: managedTextareaRef.current,
+        ...(rendererMode ? { rendererMode } : {}),
+      }, "context-menu");
+    if (entry.id === "paste") {
+      return (
+        <ContextMenuSub key={entry.id}>
+          <ContextMenuSubTrigger disabled={disabled}>
+            {Icon && <Icon />}
+            <span>{t("context.paste")}</span>
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            <ContextMenuItem onSelect={() => execute()}>
+              <span>{t("context.pasteDefault")}</span>
+              {shortcutLabel && <ContextMenuShortcut>{shortcutLabel}</ContextMenuShortcut>}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            {(["auto", "markdown", "ansi", "raw"] as const).map((mode) => (
+              <ContextMenuItem key={mode} onSelect={() => execute(mode)}>
+                {t(`settings.textRenderer.${mode}`)}
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      );
+    }
     return (
       <ContextMenuItem
         key={entry.id}
-        onClick={() =>
-          editor.commands.execute(entry.id, {
-            source: "context-menu",
-            managedTextarea: managedTextareaRef.current,
-          }, "context-menu")
-        }
+        onClick={() => execute()}
         variant={meta.destructive ? "destructive" : "default"}
-        disabled={!editor.commands.canExecute(
-          entry.id,
-          undefined,
-          "availability"
-        )}
+        disabled={disabled}
       >
         {Icon && <Icon />}
         <span>{labelKey ? t(labelKey) : meta.label}</span>
@@ -105,24 +125,22 @@ export const CanvasContextMenuContent = ({
   };
 
   return (
-    <EditorWidget role="contextual">
-      <ContextMenuContent className="w-56">
-        {anchorAction && (
-          <>
-            <ContextMenuItem
-              disabled={!anchorAction.target}
-              onClick={() => {
-                if (anchorAction.target) anchorAction.onSelect(anchorAction.target);
-              }}
-            >
-              <MapPin />
-              <span>{t("anchors.add")}</span>
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-          </>
-        )}
-        {entries.map(renderEntry)}
-      </ContextMenuContent>
-    </EditorWidget>
+    <ContextMenuContent className="w-56">
+      {anchorAction && (
+        <>
+          <ContextMenuItem
+            disabled={!anchorAction.target}
+            onClick={() => {
+              if (anchorAction.target) anchorAction.onSelect(anchorAction.target);
+            }}
+          >
+            <MapPin />
+            <span>{t("anchors.add")}</span>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      )}
+      {entries.map(renderEntry)}
+    </ContextMenuContent>
   );
 };

@@ -26,15 +26,19 @@ A fixed Unicode grid preserves position, box drawing gives it structure, and ANS
 
 Use the [CharDesk Skill](https://docs.chardesk.com/agents/skill/) for authoring guidance. Connect an agent to Web Canvas with [Local MCP](https://docs.chardesk.com/agents/connect/) or [WebMCP](https://docs.chardesk.com/agents/webmcp/). Use the [CLI](https://docs.chardesk.com/cli/) to read and edit local files or terminal sessions.
 
+### Multiple agents on one canvas
+
+Assign agents different regions of the same canvas and review their edits together in place. [Agent workflow](https://docs.chardesk.com/agents/workflow/)
+
+![Agents working in different regions of a canvas while The Great Wave off Kanagawa takes shape](assets/readme/great-wave-collaboration.png)
+
+*The Great Wave off Kanagawa · Simulated collaboration demo.*
+
 ## Examples
 
 [![Port Sol, a harbor scene built in CharDesk Terminal Canvas](assets/videos/port-sol-native/encoded-90.png)](assets/videos/port-sol-native/port-sol-native.mp4)
 
 **Port Sol** · [Terminal recording](assets/videos/port-sol-native/port-sol-native.mp4) · [Editable Canvas](assets/videos/port-sol-native/port-sol.chardesk)
-
-[![Ring Canyon, a canyon drawn by simulated agents on a shared Canvas](assets/videos/ring-canyon/readme-poster.png)](assets/videos/ring-canyon/ring-canyon.mp4)
-
-**Ring Canyon** · 104 simulated agents fill a shared canvas through diffusion. [Video](assets/videos/ring-canyon/ring-canyon.mp4) · [Editable Canvas](assets/videos/ring-canyon/ring-canyon.chardesk)
 
 [![A visual explanation of what a GPU does in one frame](apps/site/public/showcase/02-gpu-blackboard.zh-CN.png)](apps/site/showcase-sources/02-gpu-blackboard.zh-CN.md)
 

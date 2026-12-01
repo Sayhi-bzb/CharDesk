@@ -43,8 +43,9 @@ including bold labels inside flowcharts.
 Use an ordinary fenced code block (no language or `text`) to preserve a character
 diagram's indentation and Markdown-looking punctuation. Indented code follows
 Markdown's indentation rules. Registered fenced languages retain their renderers.
-Paragraphs without syntax evidence preserve their text and source spacing;
-adjacent Markdown still renders.
+In detected Markdown, unmarked single-line prose follows the configured wrap
+width. Unmarked paragraphs with existing line breaks, indentation, tabs, or
+aligned spaces retain their layout. Input without Markdown evidence stays raw.
 
 The old `|||` field layout, layout-row grammar, parser exports, and layout options
 are removed. `|||` is ordinary text; `---` follows the selected format's grammar.

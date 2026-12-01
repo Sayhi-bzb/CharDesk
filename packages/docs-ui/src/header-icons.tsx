@@ -1,6 +1,7 @@
 import { Moon } from "pixelarticons/react/Moon";
 import { Sun } from "pixelarticons/react/Sun";
 import type { CellSvgIcons } from "@chardesk/cell-ui/browser";
+import { CharDeskMark } from "../../../assets/logo/mark";
 
 const github = <svg width={16} viewBox="0 0 48 48" fill="none"
   shapeRendering="crispEdges" style={{ position: "absolute", left: 1, top: 2 }}>
@@ -9,6 +10,7 @@ const github = <svg width={16} viewBox="0 0 48 48" fill="none"
 </svg>;
 
 export const galleryHeaderPixelIcons = (mode: "light" | "dark"): CellSvgIcons => ({
+  "gallery-header-brand": <CharDeskMark width={16} style={{ position: "absolute", left: 1 }} />,
   "gallery-header-github": github,
   "gallery-header-theme-icon": mode === "light"
     ? <Moon width={16} shapeRendering="crispEdges" />

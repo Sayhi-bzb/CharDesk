@@ -1,5 +1,6 @@
 import type { CanvasRuntime } from "@/domains/canvas/public";
 import type { ClipboardCommandResult } from "@/domains/canvas/public";
+import type { TextRendererMode } from "@/domains/document/public";
 import type { ActionId, ActionSource } from "@/domains/actions/core/types";
 import {
   shouldIgnoreEditorCommandByFocus,
@@ -20,6 +21,7 @@ type RunEditorCommandOptions = {
   source?: CommandSource;
   managedTextarea?: HTMLTextAreaElement | null;
   clipboardEvent?: ClipboardEvent;
+  rendererMode?: TextRendererMode;
   fillChar?: string;
   onUndo?: () => boolean | void;
   onRedo?: () => boolean | void;
@@ -55,6 +57,7 @@ export const runEditorCommand = (
     case "paste":
       return canvas.commands.selection.paste({
         eventDataTransfer: options.clipboardEvent?.clipboardData || undefined,
+        rendererMode: options.rendererMode,
       });
     case "fill-selection-char": {
       const fillChar = options.fillChar ? getFirstGrapheme(options.fillChar) : "";

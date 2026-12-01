@@ -2,6 +2,7 @@
 import "./index.css";
 import "@chardesk/fonts/fonts.css";
 import "@chardesk/font-maple/fonts.css";
+import { CharDeskMark } from "../../../assets/logo/mark";
 
 import {
   StrictMode,
@@ -572,7 +573,10 @@ function ShowcaseApp() {
           </h1>
           <nav aria-label="Primary" className="ml-auto flex items-center gap-1">
             <Button asChild tone="subtle" size="sm">
-              <a href="/">CharDesk</a>
+              <a href="/">
+                <CharDeskMark />
+                CharDesk
+              </a>
             </Button>
             <Button asChild tone="subtle" size="sm">
               <a href="https://github.com/Sayhi-bzb/CharDesk">GitHub</a>

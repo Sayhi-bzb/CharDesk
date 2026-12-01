@@ -4,6 +4,7 @@ import {
   parseRichClipboardHtml,
   parseRichClipboardText,
 } from "@chardesk/editor-core/clipboard/rich";
+import type { ClipboardPayload } from "@chardesk/editor-core/clipboard/payload";
 export { hasClipboardSource, buildClipboardPayload } from "@chardesk/editor-core/clipboard/payload";
 import {
   renderTextSource,
@@ -16,8 +17,6 @@ import { parseAnsiTextCells } from "@/shared/utils/ansiText";
 import { readHtmlClipboard } from "./htmlClipboard";
 
 const DEFAULT_ANSI_PASTE_COLOR = "#ffffff";
-
-import type { ClipboardPayload } from "@chardesk/editor-core/clipboard/payload";
 
 /** @deprecated Use the document text-rendering runtime for new clipboard paths. */
 export const parseAnsiClipboardText = (source: string, defaultColor = DEFAULT_ANSI_PASTE_COLOR) =>
@@ -34,21 +33,14 @@ const toRenderedClipboardPayload = async (
   source: string,
   defaultColor: string,
   renderText: RenderClipboardText,
-  context?: TextRenderContext,
-  html = ""
+  context?: TextRenderContext
 ) => {
-  const imported = readHtmlClipboard(html, source);
-  const rendered = await renderText(imported?.source ?? source, defaultColor, imported ? {
-    ...context,
-    themeMode: context?.themeMode ?? "light",
-    rendererMode: imported.spans ? "markdown" : "raw",
-    semanticSpans: imported.spans ?? undefined,
-  } : context);
+  const rendered = await renderText(source, defaultColor, context);
   if (rendered.kind === "spans") {
     return {
       richRows: rendered.rows,
       richCells: null,
-      plainText: imported?.source ?? source,
+      plainText: source,
       diagnostics: rendered.diagnostics,
       headings: rendered.renderer === "markdown" ? (rendered.headings ?? []) : [],
     };
@@ -56,7 +48,7 @@ const toRenderedClipboardPayload = async (
   return rendered.kind === "styled"
     ? {
         richCells: rendered.cells,
-        plainText: imported?.source ?? source,
+        plainText: source,
         diagnostics: rendered.diagnostics,
         headings: rendered.renderer === "markdown" ? (rendered.headings ?? []) : [],
       }
@@ -112,32 +104,65 @@ export const writeClipboardPayload = async (
   }
 };
 
-const readClipboardItems = async (): Promise<{
-  richCells: import("@chardesk/editor-core/textCommandTypes").RichTextCell[] | null;
-  plainText: string | null;
-  html?: string;
-} | null> => {
-  const items = await clipboard.readItems();
-  let html = "";
-  let plainText = "";
-  if (items) {
-    for (const item of items) {
-      for (const type of [MIME_RICH_DATA, "text/html"]) {
-        if (!item.types.includes(type)) continue;
-        const raw = await (await item.getType(type)).text();
-        const parsed =
-          type === MIME_RICH_DATA ? parseRichClipboardText(raw) : parseRichClipboardHtml(raw);
-        if (parsed) return parsed;
-        if (type === "text/html" && !html) html = raw;
-      }
-      if (!plainText && item.types.includes("text/plain")) {
-        plainText = await (await item.getType("text/plain")).text();
-      }
+interface ClipboardSnapshot {
+  native: string;
+  plain: string;
+  html: string;
+}
+
+async function snapshotClipboardItem(item: ClipboardItem): Promise<ClipboardSnapshot> {
+  const read = async (type: string) => {
+    if (!item.types.includes(type)) return "";
+    try {
+      return await (await item.getType(type)).text();
+    } catch {
+      return "";
     }
+  };
+  const [native, plain, html] = await Promise.all([
+    read(MIME_RICH_DATA), read("text/plain"), read("text/html"),
+  ]);
+  return { native, plain, html };
+}
+
+function prepareClipboardSnapshots(
+  snapshots: readonly ClipboardSnapshot[],
+  defaultColor: string,
+  renderText: RenderClipboardText,
+  context?: TextRenderContext,
+) {
+  if (context?.rendererMode !== undefined) {
+    for (const { native, plain, html } of snapshots) {
+      const source = plain ||
+        (parseRichClipboardText(native) ?? parseRichClipboardHtml(html))?.plainText ||
+        readHtmlClipboard(html, "")?.source;
+      if (source) return toRenderedClipboardPayload(source, defaultColor, renderText, context);
+    }
+    return null;
   }
 
-  return html || plainText ? { richCells: null, plainText, html } : null;
-};
+  for (const { native, html } of snapshots) {
+    const payload = parseRichClipboardText(native) ?? parseRichClipboardHtml(html);
+    if (payload) return { ...payload, diagnostics: [] };
+  }
+
+  let hasExternalData = false;
+  for (const { plain, html } of snapshots) {
+    if (!plain && !html) continue;
+    hasExternalData = true;
+    const imported = readHtmlClipboard(html, plain);
+    if (imported?.source) {
+      return toRenderedClipboardPayload(imported.source, defaultColor, renderText, {
+        ...context,
+        themeMode: context?.themeMode ?? "light",
+        rendererMode: "markdown",
+        semanticSpans: imported.spans,
+      });
+    }
+    if (plain) return toRenderedClipboardPayload(plain, defaultColor, renderText, context);
+  }
+  return hasExternalData ? toRenderedClipboardPayload("", defaultColor, renderText, context) : null;
+}
 
 export const readClipboardPayload = async (
   eventDataTransfer?: DataTransfer,
@@ -145,33 +170,21 @@ export const readClipboardPayload = async (
   renderText: RenderClipboardText = renderTextSource,
   context?: TextRenderContext
 ) => {
-  const eventRichText = eventDataTransfer?.getData(MIME_RICH_DATA) ?? "";
-  const eventPlainText = eventDataTransfer?.getData("text/plain") ?? "";
-  const eventHtml = eventDataTransfer?.getData("text/html") ?? "";
-  const eventRichPayload =
-    parseRichClipboardText(eventRichText) ?? parseRichClipboardHtml(eventHtml);
-  if (eventRichPayload) {
-    return {
-      richCells: eventRichPayload.richCells,
-      plainText: eventRichPayload.plainText,
-      diagnostics: [],
+  if (eventDataTransfer) {
+    const snapshot = {
+      native: eventDataTransfer.getData(MIME_RICH_DATA),
+      plain: eventDataTransfer.getData("text/plain"),
+      html: eventDataTransfer.getData("text/html"),
     };
+    const payload = prepareClipboardSnapshots([snapshot], defaultColor, renderText, context);
+    if (payload) return payload;
   }
 
-  if (eventPlainText || eventHtml) {
-    return await toRenderedClipboardPayload(eventPlainText, defaultColor, renderText, context, eventHtml);
-  }
-
-  const richPayload = await readClipboardItems();
-  if (richPayload) {
-    if (!richPayload.richCells) {
-      return await toRenderedClipboardPayload(richPayload.plainText ?? "", defaultColor, renderText, context, richPayload.html);
-    }
-    return {
-      richCells: richPayload.richCells,
-      plainText: richPayload.plainText,
-      diagnostics: [],
-    };
+  const items = await clipboard.readItems();
+  if (items?.length) {
+    const snapshots = await Promise.all(items.map(snapshotClipboardItem));
+    const payload = prepareClipboardSnapshots(snapshots, defaultColor, renderText, context);
+    if (payload) return payload;
   }
 
   const text = await clipboard.readText();

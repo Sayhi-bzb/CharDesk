@@ -611,7 +611,15 @@ const renderBlock = async (
       return renderedBlock([]);
     case "paragraph": {
       if (context.auto && !hasRecognizedTokens((token as Tokens.Paragraph).tokens)) {
-        return renderedBlock(rawFragment(token.raw, range), "start", "literal");
+        const fragments = rawFragment(token.raw, range);
+        const text = fragments[0]!.text;
+        return renderedBlock(
+          context.proseWrapWidth && !/\n|\t| {2,}|^ | $/u.test(text)
+            ? wrapMarkdownProse(fragments, context.proseWrapWidth)
+            : fragments,
+          "start",
+          "literal"
+        );
       }
       const rendered = await renderInline(
         (token as Tokens.Paragraph).tokens,

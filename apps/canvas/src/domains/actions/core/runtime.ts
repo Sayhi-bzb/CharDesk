@@ -1,4 +1,5 @@
 import type { CanvasRuntime, CanvasState } from '@/domains/canvas/public';
+import type { TextRendererMode } from '@/domains/document/public';
 import { type EditorCommandDefinition, type EditorExtension } from '@/domains/editor/public';
 import { actionUnhandled } from './result';
 import type {
@@ -32,6 +33,7 @@ export type EditorCommandOptions = {
   source?: ActionSource;
   managedTextarea?: HTMLTextAreaElement | null;
   clipboardEvent?: ClipboardEvent;
+  rendererMode?: TextRendererMode;
   fillChar?: string;
   onUndo?: () => boolean | void;
   onRedo?: () => boolean | void;

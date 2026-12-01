@@ -28,6 +28,10 @@ proofshot-artifacts
 # Temporary files
 .tmp
 .font-sync-*
+/assets/videos/private
+/assets/videos/great-wave/
+/assets/videos/logo-agent-swarm/
+/assets/videos/ring-canyon/
 
 # Editor directories and files
 .vscode/*

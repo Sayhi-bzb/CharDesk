@@ -1,4 +1,5 @@
 import { GitHubMarkIcon } from './github-mark-icon';
+import { CharDeskMark } from '@assets/logo/mark';
 import {
   ArrowRight,
   BookOpen,
@@ -28,7 +29,6 @@ import {
   Keyboard,
   LineSquiggle,
   Map,
-  Menu,
   MonitorCog,
   Minus,
   MoreHorizontal,
@@ -169,7 +169,7 @@ export const HOST_ICONOLOGY = {
     stepline: LineSquiggle,
   } satisfies IconMap<'box' | 'splitBox' | 'circle' | 'line' | 'arrowLine' | 'stepline'>,
   appMenu: {
-    trigger: Menu,
+    trigger: CharDeskMark,
     account: UserRound,
     agent: Terminal,
     splitView: SquareSplitHorizontal,

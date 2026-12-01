@@ -7,6 +7,7 @@ import {
   DEFAULT_CELL_UI_METRICS,
 } from "@chardesk/cell-ui/browser";
 import { FUSION_FONT_PROFILE } from "@chardesk/font-fusion";
+import { CharDeskMark } from "../../../assets/logo/mark";
 import { wordmark } from "./wordmark";
 import "@chardesk/fonts/fonts.css";
 import "@chardesk/font-fusion/fonts.css";
@@ -86,12 +87,14 @@ export function Site() {
   return <div ref={hostRef} style={{ width: "100%", display: "grid", justifyItems: "center" }}>
     <CellSurface className="site-surface" label="CharDesk product navigation" probeId="site-home"
       viewport={{ width, height }} focusedId={focusedId} onCommand={onCommand} linearSelection
-      fontProfile={FUSION_FONT_PROFILE} theme={theme}>
+      fontProfile={FUSION_FONT_PROFILE} theme={theme}
+      svgIcons={{ "site-brand-mark": <CharDeskMark width={16} /> }}>
       <Root id="site-root" style={{ width: "100%", height }}>
         <Box id="site-window" variant="ghost"
           style={{ width: "100%", height: "100%", padding: 1, gap: 1 }}>
           <Box style={{ direction: "row", width: "100%", gap: 1 }}>
-            <Text textStyle={theme.secondaryStyle}>Welcome to CharDesk</Text>
+            <Box id="site-brand-mark" style={{ width: 2, height: 1 }} />
+            <Text textStyle={theme.secondaryStyle}>{width >= 29 ? "Welcome to CharDesk" : "CharDesk"}</Text>
             <Box style={{ flexGrow: 1 }} />
             <Button id="site-theme" label={`Switch to ${mode === "light" ? "dark" : "light"} theme`}
               variant="ghost" style={{ width: 3 }}>

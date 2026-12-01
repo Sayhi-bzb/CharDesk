@@ -9,7 +9,7 @@ const headingRoles = ["heading-1", "heading-2", "heading-3", "heading-4"] as con
 
 export function readHtmlClipboard(html: string, plainText: string): {
   source: string;
-  spans: CharDeskSemanticSpan[] | null;
+  spans: CharDeskSemanticSpan[];
 } | null {
   if (!html || html.length > 16_777_216 || typeof DOMParser === "undefined") return null;
   const document = new DOMParser().parseFromString(html, "text/html");
@@ -79,7 +79,7 @@ export function readHtmlClipboard(html: string, plainText: string): {
       if (whitespace.test(char)) continue;
       const beforeSpace = cursor;
       while (cursor < source.length && whitespace.test(source[cursor]!)) cursor++;
-      if (!source.startsWith(char, cursor)) return { source, spans: null };
+      if (!source.startsWith(char, cursor)) return null;
       from ??= leadingSpace && !source.slice(beforeSpace, cursor).includes("\n") ? beforeSpace : cursor;
       cursor += char.length;
       to = cursor;
@@ -104,6 +104,6 @@ export function readHtmlClipboard(html: string, plainText: string): {
       });
     }
   }
-  if (source.slice(cursor).trim()) return { source, spans: null };
+  if (source.slice(cursor).trim()) return null;
   return { source, spans };
 }

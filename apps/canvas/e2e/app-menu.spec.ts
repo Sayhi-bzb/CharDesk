@@ -117,7 +117,7 @@ test.describe('App menu', () => {
     await page.getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('hides every split-pane widget in Zen and restores pane state', async ({ page }) => {
+  test('hides split-view controls in Zen, keeps the context menu, and restores pane state', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('chardesk-canvas-split-enabled', 'true');
     });
@@ -160,6 +160,13 @@ test.describe('App menu', () => {
     await expect(page.getByRole('separator', { name: 'Resize canvas views' })).toBeVisible();
     await expect(page.getByTestId('app-top-bar')).toHaveAttribute('data-zen-mode', 'true');
 
+    const contextMenu = page.locator('[data-slot="context-menu-content"]');
+    await primaryView.getByTestId('canvas-editor-surface').click({ button: 'right' });
+    await expect(contextMenu.getByRole('menuitem', { name: /^Paste\b/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(contextMenu).toBeHidden();
+    await expect(page.getByTestId('app-top-bar')).toHaveAttribute('data-zen-mode', 'true');
+
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -174,6 +181,50 @@ test.describe('App menu', () => {
     await expect(page.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Data security' })).toBeVisible();
     await expect(sideRegion).toBeVisible();
+  });
+
+  test('chooses Markdown for a single context-menu paste', async ({ page }) => {
+    await page.addInitScript(() => {
+      const source = '**格式覆盖**';
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          read: async () => [new ClipboardItem({
+            'text/plain': new Blob([source], { type: 'text/plain' }),
+            'text/html': new Blob([`<pre>${source}</pre>`], { type: 'text/html' }),
+          })],
+        },
+      });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.evaluate(async () => {
+      const { getApplicationEditorHost } = await import('../src/app/compositionRoot.ts');
+      const { canvas, textRendering } = getApplicationEditorHost();
+      await canvas.ready;
+      canvas.commands.grid.replace([]);
+      canvas.commands.staticGrid.setActiveCell({ x: 0, y: 0 });
+      textRendering.setProfile({ ...textRendering.getProfile(), mode: 'raw' });
+    });
+
+    await page.getByTestId('canvas-editor-surface').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Paste', exact: true }).hover();
+    const formats = page.locator('[data-slot="context-menu-sub-content"]');
+    await expect(formats.getByRole('menuitem', { name: /^Default\b/ })).toBeVisible();
+    await expect(formats.getByRole('menuitem', { name: 'Auto', exact: true })).toBeVisible();
+    await expect(formats.getByRole('menuitem', { name: 'ANSI', exact: true })).toBeVisible();
+    await expect(formats.getByRole('menuitem', { name: 'Raw', exact: true })).toBeVisible();
+    await formats.getByRole('menuitem', { name: 'Markdown', exact: true }).click();
+    await expect.poll(() => page.evaluate(async () => {
+      const { getApplicationEditorHost } = await import('../src/app/compositionRoot.ts');
+      const { canvas, textRendering } = getApplicationEditorHost();
+      const cells = [...canvas.getState().contentSurface.reader.materialize().values()];
+      return {
+        text: cells.map((cell) => cell.char).join(''),
+        bold: cells.length > 0 && cells.every((cell) => cell.attrs?.bold),
+        mode: textRendering.getProfile().mode,
+      };
+    })).toEqual({ text: '格式覆盖', bold: true, mode: 'raw' });
   });
 
   test('auto-detects imports and exposes language and shortcuts in Settings', async ({ page }) => {

@@ -4,6 +4,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 const source = (relativePath: string) => path.resolve(root, relativePath);
 
 export const workspaceAliases = [
+  { find: "@assets/logo/mark", replacement: source("assets/logo/mark.tsx") },
   { find: /^@chardesk\/canvas-capabilities\/(definitions|code|types|index|projection|readViewport|readImage|read|textRegion)$/, replacement: source("packages/canvas-capabilities/src/$1.ts") },
   {
     find: /^@chardesk\/ui\/color-presets$/,

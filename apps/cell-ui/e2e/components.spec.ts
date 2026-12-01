@@ -42,7 +42,10 @@ test("header links route to the product home and Cell UI introduction", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => (await readCellProbe(header)).text).toContain("CharDesk / Cell UI");
   await page.route("https://chardesk.com/", (route) => route.fulfill({ contentType: "text/html", body: "Product home" }));
-  await clickHeaderLink("gallery-header-brand");
+  const mark = header.locator('[data-cell-svg-icon="gallery-header-brand"] svg');
+  await expect(mark).toBeVisible();
+  const bounds = (await mark.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await expect(page).toHaveURL("https://chardesk.com/");
 });
 

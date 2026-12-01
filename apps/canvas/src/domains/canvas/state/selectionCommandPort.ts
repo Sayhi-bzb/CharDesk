@@ -1,4 +1,5 @@
 import type { Point } from "@/shared/types";
+import type { TextRendererMode } from "@/domains/document/public";
 import type { CanvasInteractionUpdate } from "./canvasInteractionState";
 import type {
   CanvasState,
@@ -39,6 +40,7 @@ export type SelectionCommands = {
   }) => Promise<ClipboardCommandResult>;
   pasteFromClipboard: (options?: {
     eventDataTransfer?: DataTransfer;
+    rendererMode?: TextRendererMode;
   }) => Promise<ClipboardCommandResult>;
   copySelectionAsPng: (withGrid: boolean) => Promise<void>;
 };

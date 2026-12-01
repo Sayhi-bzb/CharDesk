@@ -223,14 +223,42 @@ describe("clipboardActions", () => {
       expect(payload).toMatchObject({ headings: [{ row: 0, level: 2, label: "Title" }] });
     });
 
-    it("preserves literal source when HTML text cannot be aligned", async () => {
-      const source = "**keep**\n              ↓ 检查\n" + "long text ".repeat(20);
-      const payload = await readClipboardPayload({
-        getData: (type: string) => type === "text/plain" ? source : type === "text/html"
-          ? "<strong>different text</strong>" : "",
-      } as DataTransfer, "#000000", createTextRenderingRuntime().render);
-      expect(payload.richCells).toBeNull();
-      expect(payload.plainText).toBe(source);
+    it.each(["event", "clipboard items"])("uses the text rendering mode for Markdown with non-aligning HTML via %s", async (entry) => {
+      const source = "**协作** [文档](https://example.com)";
+      const html = '<p><strong>协作</strong> <a href="https://example.com">文档</a></p>';
+      const getData = (type: string) => type === "text/plain" ? source : type === "text/html" ? html : "";
+      const readItems = vi.spyOn(clipboard, "readItems").mockResolvedValue([{
+        types: ["text/plain", "text/html"],
+        presentationStyle: "unspecified",
+        getType: async (type: string) => new Blob([getData(type)]),
+      }]);
+      try {
+        const event = entry === "event" ? { getData } as DataTransfer : undefined;
+        const runtime = createTextRenderingRuntime();
+        const payload = await readClipboardPayload(event, "#000000", runtime.render);
+        expect(payload.richCells?.map(cell => cell.char).join("")).toBe("协作 文档");
+        expect(payload.richCells?.[0]?.attrs?.bold).toBe(true);
+        expect(payload.richCells?.find(cell => cell.char === "文")?.href).toBe("https://example.com");
+        runtime.setProfile({ ...runtime.getProfile(), mode: "raw" });
+        const literal = await readClipboardPayload(event, "#000000", runtime.render);
+        expect(literal).toMatchObject({ plainText: source, richCells: null });
+        if (event) expect(readItems).not.toHaveBeenCalled();
+      } finally {
+        readItems.mockRestore();
+      }
+    });
+
+    it("does not pair plain text with HTML from a different clipboard item", async () => {
+      const readItems = vi.spyOn(clipboard, "readItems").mockResolvedValue([
+        { types: ["text/plain"], presentationStyle: "unspecified", getType: async () => new Blob(["**bold**"]) },
+        { types: ["text/html"], presentationStyle: "unspecified", getType: async () => new Blob(["<strong>**bold**</strong>"]) },
+      ]);
+      try {
+        const payload = await readClipboardPayload(undefined, "#000000", createTextRenderingRuntime().render);
+        expect(payload.richCells?.map(cell => cell.char).join("")).toBe("bold");
+      } finally {
+        readItems.mockRestore();
+      }
     });
 
     it("aligns repeated styled text, NBSPs, and wide graphemes without shifting source cells", async () => {

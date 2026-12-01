@@ -198,13 +198,16 @@ test("brand link stays neutral in both themes", async ({ page }) => {
   const header = page.locator('[data-cell-probe="gallery-header"]');
   const brandColor = async () => (await readCellProbe(header)).cells
     .find((cell) => cell.ownerId === "gallery-header-brand")?.style.color;
+  const mark = header.locator('[data-cell-svg-icon="gallery-header-brand"] svg');
   await expect.poll(brandColor).toBe("rgb(0, 0, 0)");
+  await expect(mark).toHaveCSS("color", "rgb(0, 0, 0)");
   await expect(header.locator('[data-cell-svg-icon="gallery-header-theme-icon"] svg')).toHaveAttribute("viewBox", "0 0 24 24");
   const theme = ownerBounds(await readCellProbe(header), "gallery-header-theme");
   const point = await cellPoint(header, theme.x + 1, theme.y);
   await page.mouse.click(point.x, point.y);
   await expect(page.locator(".gallery-page")).toHaveAttribute("data-gallery-theme", "dark");
   await expect.poll(brandColor).toBe("rgb(255, 255, 255)");
+  await expect(mark).toHaveCSS("color", "rgb(255, 255, 255)");
 });
 
 test("theme icon toggles, persists, and preserves Cell state", async ({ page }) => {

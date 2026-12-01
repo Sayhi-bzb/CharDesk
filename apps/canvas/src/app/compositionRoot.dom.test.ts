@@ -99,6 +99,25 @@ describe("ApplicationEditorHost", () => {
     expect(cells.get("5,3")).toMatchObject({ char: "明", attrs: { bold: true } });
   });
 
+  it("pastes Markdown with a rendered HTML counterpart as editable styled Cells", async () => {
+    const host = createHost();
+    host.textRendering.setProfile({ ...DEFAULT_TEXT_RENDER_PROFILE, mode: "auto" });
+    host.canvas.commands.grid.replace([]);
+    host.canvas.commands.staticGrid.enterTextEdit({ x: 0, y: 0 });
+    const formats = new Map([
+      ["text/plain", "**协作** [文档](https://example.com)"],
+      ["text/html", '<p><strong>协作</strong> <a href="https://example.com">文档</a></p>'],
+    ]);
+    const result = await host.canvas.commands.selection.paste({
+      eventDataTransfer: { getData: (type: string) => formats.get(type) ?? "" } as DataTransfer,
+    });
+    const cells = host.canvas.getState().contentSurface.reader.materialize();
+    expect(result).toMatchObject({ status: "applied" });
+    expect(cells.get("0,0")).toMatchObject({ char: "协", attrs: { bold: true } });
+    expect(cells.get("5,0")).toMatchObject({ char: "文", href: "https://example.com" });
+    expect([...cells.values()].some(cell => cell.char === "*")).toBe(false);
+  });
+
   it("pastes unfenced flowchart Markdown as bold Cells in Auto mode", async () => {
     const host = createHost();
     host.textRendering.setProfile({ ...DEFAULT_TEXT_RENDER_PROFILE, mode: "auto" });

@@ -230,7 +230,7 @@ describe('AppMenu document interchange', () => {
     expect(documentationItem.querySelector('.lucide-book-open')).toBeInTheDocument();
     fireEvent.click(documentationItem);
 
-    expect(openExternal).toHaveBeenCalledWith('/docs');
+    expect(openExternal).toHaveBeenCalledWith('https://docs.chardesk.com/');
   });
 
   it('disables the guide when onboarding is unavailable', async () => {

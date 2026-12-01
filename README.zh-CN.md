@@ -26,15 +26,19 @@ CharDesk 用可编辑的 Unicode 文本制作图解、幻灯片和界面。
 
 用 [CharDesk Skill](https://docs.chardesk.com/agents/skill/) 给 Agent 提供创作指南。用 [Local MCP](https://docs.chardesk.com/agents/connect/) 或 [WebMCP](https://docs.chardesk.com/agents/webmcp/) 接入 Web Canvas。用 [CLI](https://docs.chardesk.com/cli/) 读取和修改本地文件或终端会话。
 
+### 多个 Agent 共用一张画布
+
+让多个 Agent 分别负责同一张画布的不同区域，在画布原位查看各自的修改。 [Agent 工作流](https://docs.chardesk.com/agents/workflow/)
+
+![多个 Agent 在画布的不同区域绘制尚未完成的《神奈川冲浪里》](assets/readme/great-wave-collaboration.png)
+
+*《神奈川冲浪里》· 多 Agent 协作模拟演示。*
+
 ## 示例
 
 [![在 CharDesk 终端画布中搭建的 Port Sol 港湾场景](assets/videos/port-sol-native/encoded-90.png)](assets/videos/port-sol-native/port-sol-native.mp4)
 
 **Port Sol** · [终端实录](assets/videos/port-sol-native/port-sol-native.mp4) · [可编辑画布](assets/videos/port-sol-native/port-sol.chardesk)
-
-[![多个模拟 Agent 在同一块画布上绘制的 Ring Canyon 峡谷](assets/videos/ring-canyon/readme-poster.png)](assets/videos/ring-canyon/ring-canyon.mp4)
-
-**Ring Canyon** · 104 个模拟 Agent 以扩散方式写入同一块画布。[视频](assets/videos/ring-canyon/ring-canyon.mp4) · [可编辑画布](assets/videos/ring-canyon/ring-canyon.chardesk)
 
 [![显卡在一帧里做什么的可视化讲解](apps/site/public/showcase/02-gpu-blackboard.zh-CN.png)](apps/site/showcase-sources/02-gpu-blackboard.zh-CN.md)
 

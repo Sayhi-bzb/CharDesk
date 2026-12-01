@@ -2,6 +2,7 @@
 
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { PanelLeft } from "lucide-react";
+import { CharDeskMark } from "../../../../assets/logo/mark";
 import {
   PageFrame,
   PageShell,
@@ -22,7 +23,8 @@ function DocsHeaderFrame({ controls }: { controls?: ReactNode }) {
       data-frame="header"
       className="mx-auto flex h-12 w-full max-w-[97rem] items-center gap-2 px-4 sm:px-6"
     >
-      <a href="/docs/" className="text-sm font-medium">
+      <a href="/docs/" className="inline-flex items-center gap-2 text-sm font-medium">
+        <CharDeskMark />
         CharDesk Docs
       </a>
       <nav

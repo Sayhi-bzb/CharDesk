@@ -1,5 +1,6 @@
 import { readSelectionStyle } from "@chardesk/editor-core/selection/style";
 import type { CanvasState, ClipboardCommandResult } from "@/domains/canvas/public";
+import type { TextRendererMode } from "@/domains/document/public";
 import { runEditorCommand } from "@/domains/actions/adapters/editorCommands";
 import { getFirstGrapheme } from "@/shared/utils/characters";
 import { actionFailed, actionPending, actionSucceeded } from "../result";
@@ -27,6 +28,7 @@ type UndoRedoOptions = {
 };
 type ClipboardOptions = {
   clipboardEvent?: ClipboardEvent;
+  rendererMode?: TextRendererMode;
   managedTextarea?: HTMLTextAreaElement | null;
   source?: ActionSource;
 };
@@ -180,6 +182,7 @@ export const editorHandlers: Record<EditorActionId, ActionHandler<unknown>> = {
       runEditorCommand(context.canvas, "paste", {
         source: opts.source ?? "keyboard",
         clipboardEvent: opts.clipboardEvent,
+        rendererMode: opts.rendererMode,
         managedTextarea: opts.managedTextarea,
       })
     );
