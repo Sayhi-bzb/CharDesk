@@ -62,6 +62,12 @@ console.log(geometry?.viewport, geometry?.canvasRectPx);
 
 Application state remains outside the renderer. Pass controlled values and focused IDs into descriptors, then handle CellSurface onCommand or use the matching /browser state adapter. Direct adapter dispatch has no presentation lifecycle.
 
+## Virtual List multi-selection
+
+Set selectionMode to multiple on List and useCellVirtualListState. Space toggles an item. Shift with the arrow keys or a pointer extends the range while keeping its anchor.
+
+[Open the 100,000-row multi-select fixture](https://ui.chardesk.com/#/__fixtures/virtualization-multiple)
+
 ## Reordering
 
 Use List's reorderable capability with stable List and ListItem IDs. Pointer drag previews the row and insertion point; release or Alt+↑/↓ emits a reorder command. Application state owns the final order. Try the live host fixture to drag the visible Cell rows.

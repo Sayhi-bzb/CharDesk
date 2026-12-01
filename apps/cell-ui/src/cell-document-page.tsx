@@ -311,6 +311,12 @@ export function CellDocumentPage({ document, guide }: Readonly<{ document?: Comp
     <main className="docs-page cell-article-page">
       <CellArticleSurface label="Documentation article" probeId={prefix} content={content}
         svgIcons={svgIcons}
+        renderSemanticNode={(node, element) =>
+          fragments[fragmentOwnerFor(node.id) ?? ""]?.renderSemanticNode?.(node, element) ?? element}
+        renderNativeTextarea={(node, element) => {
+          const render = fragments[fragmentOwnerFor(node.id) ?? ""]?.renderNativeTextarea;
+          return render ? render(node, element) : element;
+        }}
         anchorIds={anchorIds} anchorTargets={anchorTargets} regionIds={previewRegionIds}
         regionsRef={regionsRef} onWidthChange={setSceneWidth}
         focusedId={activeFragmentId ? fragments[activeFragmentId]?.focusedId ?? null : focusedId}

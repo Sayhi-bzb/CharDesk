@@ -39,6 +39,7 @@ export const sameNodeContent = (left: WidgetNode, right: WidgetNode) =>
   && sameWidgetValue(left.confirmation, right.confirmation)
   && left.selected === right.selected
   && left.reorderable === right.reorderable
+  && left.multipleSelection === right.multipleSelection
   && left.active === right.active
   && left.checked === right.checked
   && left.pressed === right.pressed
@@ -59,6 +60,7 @@ export const sameNodeContent = (left: WidgetNode, right: WidgetNode) =>
   && left.sliderMin === right.sliderMin
   && left.sliderMax === right.sliderMax
   && left.sliderStep === right.sliderStep
+  && left.sliderTransactional === right.sliderTransactional
   && left.sliderValueText === right.sliderValueText
   && left.expanded === right.expanded
   && left.hidden === right.hidden
@@ -149,6 +151,7 @@ const hasPaintChange = (before: WidgetNode, after: WidgetNode) =>
   || before.activationFlash !== after.activationFlash
   || before.confirming !== after.confirming
   || !sameWidgetValue(before.confirmation, after.confirmation)
+  || before.multipleSelection !== after.multipleSelection
   || before.selected !== after.selected
   || before.active !== after.active
   || before.checked !== after.checked
@@ -209,6 +212,7 @@ const hasSemanticChange = (before: WidgetNode, after: WidgetNode) =>
   || before.columnIndex !== after.columnIndex
   || before.rowCount !== after.rowCount
   || before.columnCount !== after.columnCount
+  || before.multipleSelection !== after.multipleSelection
   || before.positionInSet !== after.positionInSet
   || before.setSize !== after.setSize
   || before.orientation !== after.orientation

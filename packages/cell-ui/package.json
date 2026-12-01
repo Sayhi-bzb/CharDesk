@@ -56,17 +56,19 @@
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
-    "@chardesk/cell-core": "^0.6.0",
-    "@chardesk/fonts": "^0.6.0",
+    "@chardesk/cell-core": "^0.7.0",
+    "@chardesk/fonts": "^0.7.0",
     "@chardesk/keyboard": "*",
-    "@chardesk/protocol": "^0.6.0",
-    "@chardesk/rendering": "^0.6.0",
+    "@chardesk/protocol": "^0.7.0",
+    "@chardesk/rendering": "^0.7.0",
     "@codemirror/state": "^6.7.4",
     "@react-stately/collections": "^3.13.1",
     "@react-stately/list": "^3.14.1",
     "@shikijs/core": "3.23.0",
     "@shikijs/engine-javascript": "3.23.0",
     "@shikijs/langs": "3.23.0",
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/react": "0.1.0-beta.19",
     "marked": "^16.4.1",
     "yoga-layout": "^3.2.1"
   },

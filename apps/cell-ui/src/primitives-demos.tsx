@@ -51,7 +51,7 @@ function ResizableDemo({ probeId }: Readonly<{ probeId: string }>) {
 export const ResizableComponentDemo = () => <ResizableDemo probeId="component-resizable" />;
 
 export function ReorderingPrimitiveDemo({ probeId = "primitive-reordering" }: Readonly<{ probeId?: string }> = {}) {
-  const [items, setItems] = useState([
+  const [items, setItems] = useState<readonly { id: string; label: string }[]>([
     { id: "primitive-reorder-title", label: "Title" },
     { id: "primitive-reorder-chart", label: "Chart" },
     { id: "primitive-reorder-notes", label: "Notes" },
@@ -60,7 +60,7 @@ export function ReorderingPrimitiveDemo({ probeId = "primitive-reordering" }: Re
   const dispatch = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
     if (command.type === "reorder") {
-      setItems((current) => [...reorderCellItems(current, command.targetId, command.toIndex)]);
+      setItems((current) => reorderCellItems(current, command.targetId, command.toIndex));
       setFocusedId(command.targetId);
     }
   };

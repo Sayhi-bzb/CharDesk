@@ -16,4 +16,10 @@ it("keeps both scroll axes and every focus reveal by target id", () => {
   act(() => result.current.dispatch({ type: "focus", targetId: "target",
     reveal: { targetId: "outer", scrollX: 0, scrollY: 1 } }));
   expect(result.current.offset("outer")).toEqual({ x: 0, y: 1 });
+
+  const unchanged = result.current.offset("outer");
+  act(() => result.current.dispatch({ type: "focus", targetId: "target", reveals: [],
+    reveal: { targetId: "outer", scrollX: 8, scrollY: 9 } }));
+  act(() => result.current.dispatch({ type: "activate", targetId: "outer" }));
+  expect(result.current.offset("outer")).toBe(unchanged);
 });

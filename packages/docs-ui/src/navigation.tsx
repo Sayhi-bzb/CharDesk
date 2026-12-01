@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Box, Link, Root, Text, type WidgetCommand } from "@chardesk/cell-ui";
-import { CELL_SURFACE_GUARD_CELLS, readCellSurfaceProbe } from "@chardesk/cell-ui/browser";
+import { CELL_SURFACE_GUARD_CELLS, readCellSurfaceProbe, useCellAccordionState } from "@chardesk/cell-ui/browser";
 import { useDocumentationAppearance } from "./appearance";
 import { DocumentationArticleSurface as CellArticleSurface } from "./article";
 import { useDocumentationLink } from "./links";
@@ -119,6 +119,9 @@ export function DocumentationNavigation({ route, pageTitle, sections, activeSect
   </nav>;
 }
 
+const mobileNavigationItem = { id: "gallery-mobile-nav-item", triggerId: "gallery-mobile-nav-trigger" };
+const mobileNavigationItems = [mobileNavigationItem];
+
 function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, sectionHref, label }: Readonly<{
   pageTitle: string;
   pageSections: readonly NavigationSection[];
@@ -129,7 +132,9 @@ function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, 
 }>) {
   const { theme } = useDocumentationAppearance();
   const openLink = useDocumentationLink();
-  const [open, setOpen] = useState(false);
+  const accordion = useCellAccordionState(mobileNavigationItems);
+  const open = accordion.value.includes(mobileNavigationItem.id);
+  const close = () => accordion.dispatch({ type: "set-expanded", targetId: mobileNavigationItem.id, expanded: false });
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const restoreTriggerFocus = useRef(false);
   const category = groups[0]?.title ?? label;
@@ -140,14 +145,14 @@ function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, 
   useLayoutEffect(() => {
     if (!open && restoreTriggerFocus.current) {
       restoreTriggerFocus.current = false;
-      document.querySelector<HTMLElement>('[data-cell-semantic-id="gallery-mobile-nav-trigger"]')?.focus();
+      document.querySelector<HTMLElement>(`[data-cell-semantic-id="${mobileNavigationItem.triggerId}"]`)?.focus();
     }
   }, [open]);
   const onCommand = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
-    if (command.type === "set-expanded" && command.targetId === "gallery-mobile-nav-item") setOpen(command.expanded);
+    accordion.dispatch(command);
     if (command.type === "open-link") {
-      setOpen(false);
+      close();
       openLink(command.href, command.target);
     }
   };
@@ -156,12 +161,12 @@ function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, 
     event.preventDefault();
     event.stopPropagation();
     restoreTriggerFocus.current = true;
-    setOpen(false);
+    close();
   };
   const content = <Root><Box id="gallery-mobile-nav-content" style={{ width: "100%" }}>
     <Accordion style={{ width: "100%" }}>
-    <AccordionItem id="gallery-mobile-nav-item" expanded={open} style={{ width: "100%" }}>
-      <AccordionTrigger id="gallery-mobile-nav-trigger" label={`Browse documentation: ${category} / ${pageTitle}`}>
+    <AccordionItem id={mobileNavigationItem.id} expanded={open} style={{ width: "100%" }}>
+      <AccordionTrigger id={mobileNavigationItem.triggerId} label={`Browse documentation: ${category} / ${pageTitle}`}>
         <Text>{`${category} / ${visibleTitle}`}</Text>
       </AccordionTrigger>
       <AccordionContent id="gallery-mobile-nav-panel">
@@ -183,7 +188,8 @@ function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, 
   </Box></Root>;
   return <nav className="gallery-nav gallery-nav--mobile" aria-label={label} onKeyDownCapture={onKeyDownCapture}>
     <CellArticleSurface label="Documentation navigation" probeId="gallery-mobile-nav"
-      content={content} anchorIds={noAnchors} focusedId={focusedId} onCommand={onCommand} />
+      content={content} anchorIds={noAnchors} focusedId={focusedId} onCommand={onCommand}
+      renderSemanticNode={accordion.renderSemanticNode} />
   </nav>;
 }
 

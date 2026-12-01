@@ -9,16 +9,18 @@
       "title": "Cell UI",
       "description": "Editable headless and browser Cell UI source.",
       "dependencies": [
-        "@chardesk/cell-core@^0.6.0",
-        "@chardesk/fonts@^0.6.0",
-        "@chardesk/protocol@^0.6.0",
-        "@chardesk/rendering@^0.6.0",
+        "@chardesk/cell-core@^0.7.0",
+        "@chardesk/fonts@^0.7.0",
+        "@chardesk/protocol@^0.7.0",
+        "@chardesk/rendering@^0.7.0",
         "@codemirror/state@^6.7.4",
         "@react-stately/collections@^3.13.1",
         "@react-stately/list@^3.14.1",
         "@shikijs/core@3.23.0",
         "@shikijs/engine-javascript@3.23.0",
         "@shikijs/langs@3.23.0",
+        "@ui-sdk/core@0.1.0-beta.19",
+        "@ui-sdk/react@0.1.0-beta.19",
         "marked@^16.4.1",
         "yoga-layout@^3.2.1"
       ],
@@ -64,6 +66,11 @@
           "target": "@lib/cell-ui/border.ts"
         },
         {
+          "path": "registry/cell-ui/browser-accordion.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-accordion.ts"
+        },
+        {
           "path": "registry/cell-ui/browser-animation.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-animation.ts"
@@ -92,6 +99,16 @@
           "path": "registry/cell-ui/browser-debug.tsx",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-debug.tsx"
+        },
+        {
+          "path": "registry/cell-ui/browser-discrete-controls.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-discrete-controls.tsx"
+        },
+        {
+          "path": "registry/cell-ui/browser-field.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-field.tsx"
         },
         {
           "path": "registry/cell-ui/browser-focus.ts",
@@ -159,6 +176,21 @@
           "target": "@lib/cell-ui/browser-scroll.ts"
         },
         {
+          "path": "registry/cell-ui/browser-select-sdk.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-select-sdk.tsx"
+        },
+        {
+          "path": "registry/cell-ui/browser-single-selection.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-single-selection.ts"
+        },
+        {
+          "path": "registry/cell-ui/browser-slider.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-slider.tsx"
+        },
+        {
           "path": "registry/cell-ui/browser-surface-geometry.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-surface-geometry.ts"
@@ -167,6 +199,11 @@
           "path": "registry/cell-ui/browser-svg-icons.tsx",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-svg-icons.tsx"
+        },
+        {
+          "path": "registry/cell-ui/browser-tabs.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-tabs.ts"
         },
         {
           "path": "registry/cell-ui/browser-theme.ts",
@@ -182,6 +219,11 @@
           "path": "registry/cell-ui/browser-tooltip.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/browser-tooltip.ts"
+        },
+        {
+          "path": "registry/cell-ui/browser-tree.tsx",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/browser-tree.tsx"
         },
         {
           "path": "registry/cell-ui/browser-viewport.ts",
@@ -334,6 +376,16 @@
           "target": "@lib/cell-ui/markdown.ts"
         },
         {
+          "path": "registry/cell-ui/menu-interaction.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/menu-interaction.ts"
+        },
+        {
+          "path": "registry/cell-ui/overlay-interaction.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/overlay-interaction.ts"
+        },
+        {
           "path": "registry/cell-ui/paint.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/paint.ts"
@@ -409,6 +461,11 @@
           "target": "@lib/cell-ui/runtime.ts"
         },
         {
+          "path": "registry/cell-ui/scene-drag.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/scene-drag.ts"
+        },
+        {
           "path": "registry/cell-ui/scene.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/scene.ts"
@@ -454,6 +511,11 @@
           "target": "@lib/cell-ui/single-line-text.ts"
         },
         {
+          "path": "registry/cell-ui/slider-behavior.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/slider-behavior.ts"
+        },
+        {
           "path": "registry/cell-ui/slider.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/slider.ts"
@@ -484,6 +546,11 @@
           "target": "@lib/cell-ui/tabs.ts"
         },
         {
+          "path": "registry/cell-ui/testing-tooltip.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/testing-tooltip.ts"
+        },
+        {
           "path": "registry/cell-ui/testing.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/testing.ts"
@@ -512,6 +579,11 @@
           "path": "registry/cell-ui/tooltip.ts",
           "type": "registry:file",
           "target": "@lib/cell-ui/tooltip.ts"
+        },
+        {
+          "path": "registry/cell-ui/tree-navigation.ts",
+          "type": "registry:file",
+          "target": "@lib/cell-ui/tree-navigation.ts"
         },
         {
           "path": "registry/cell-ui/tree.ts",

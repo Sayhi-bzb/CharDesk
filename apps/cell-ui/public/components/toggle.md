@@ -9,22 +9,19 @@ Install the full editable source in a React project with components.json and ali
 ## Usage
 
 ```tsx
-import { useState } from "react";
 import { Root, Toggle, Text } from "@/lib/cell-ui";
-import { CellSurface } from "@/lib/cell-ui/browser";
+import { CellSurface, useCellToggleState } from "@/lib/cell-ui/browser";
 
 export function ToggleExample() {
-  const [pressed, setPressed] = useState(false);
+  const bold = useCellToggleState("bold");
   return (
     <CellSurface
       viewport={{ width: 12, height: 1 }}
-      onCommand={(command) => {
-        if (command.type === "activate" && command.targetId === "bold")
-          setPressed((value) => !value);
-      }}
+      onCommand={bold.dispatch}
+      renderSemanticNode={bold.renderSemanticNode}
     >
       <Root>
-        <Toggle id="bold" label="Bold" pressed={pressed}>
+        <Toggle id="bold" label="Bold" pressed={bold.pressed}>
           <Text>Bold</Text>
         </Toggle>
       </Root>
@@ -42,6 +39,7 @@ export function ToggleExample() {
 
 | Prop | Type | Description |
 | --- | --- | --- |
+| `useCellToggleState` | `(id, options?)` | Supplies SDK press state, Cell command dispatch, and a semantic host. |
 | `pressed?` | `boolean` | Persistent pressed state; defaults to false. |
 | `disabled?` | `boolean` | Prevents focus and activation. |
 | `children / label` | `ReactNode / string` | Cell content and accessible name. |

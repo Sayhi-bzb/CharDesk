@@ -5,6 +5,7 @@ import {
   CELL_SURFACE_GUARD_CELLS,
   CellSurface,
   DEFAULT_CELL_UI_METRICS,
+  useCellButtonAction,
 } from "@chardesk/cell-ui/browser";
 import { FUSION_FONT_PROFILE } from "@chardesk/font-fusion";
 import { CharDeskMark } from "../../../assets/logo/mark";
@@ -71,13 +72,16 @@ export function Site() {
 
   const wide = width >= 72;
   const height = wide ? 28 : 25;
-  const onCommand = (command: WidgetCommand) => {
-    if (command.type === "focus") setFocusedId(command.targetId);
-    if (command.type === "activate" && command.targetId === "site-theme") {
+  const themeButton = useCellButtonAction("site-theme", {
+    onActivate: () => {
       const next = mode === "light" ? "dark" : "light";
       setMode(next);
       try { localStorage.setItem(themePreferenceKey, next); } catch { /* empty */ }
-    }
+    },
+  });
+  const onCommand = (command: WidgetCommand) => {
+    if (command.type === "focus") setFocusedId(command.targetId);
+    themeButton.dispatch(command);
     if (command.type === "open-link") {
       if (command.target === "_blank") window.open(command.href, "_blank", "noopener,noreferrer");
       else window.location.assign(command.href);
@@ -88,6 +92,7 @@ export function Site() {
     <CellSurface className="site-surface" label="CharDesk product navigation" probeId="site-home"
       viewport={{ width, height }} focusedId={focusedId} onCommand={onCommand} linearSelection
       fontProfile={FUSION_FONT_PROFILE} theme={theme}
+      renderSemanticNode={themeButton.renderSemanticNode}
       svgIcons={{ "site-brand-mark": <CharDeskMark width={16} /> }}>
       <Root id="site-root" style={{ width: "100%", height }}>
         <Box id="site-window" variant="ghost"

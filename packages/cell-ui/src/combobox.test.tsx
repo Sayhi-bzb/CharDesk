@@ -223,6 +223,8 @@ it("projects one focused Combobox with a separate active option", () => {
   const input = frame.semantics.nodes.get("font-input")!;
   expect(input.role).toBe("combobox");
   expect(input.controlsId).toBe("font-content");
+  expect(frame.semantics.nodes.get("font-content")).toMatchObject({ role: "listbox", label: "Font options" });
+  expect(frame.semantics.nodes.get("font-content")?.labelledById).toBeUndefined();
   expect(input.activeDescendantId).toBe("jetbrains");
   expect(frame.semantics.nodes.get("jetbrains")?.focused).toBe(false);
   expect(frame.layout.entries.get("font-input")).toMatchObject({
@@ -240,6 +242,26 @@ it("projects one focused Combobox with a separate active option", () => {
   expect(formatCellBuffer(frame.buffer, { trimEnd: true })).toContain("JetBrains Mono");
   expect(auditSemanticSnapshot(frame.semantics)).toEqual([]);
   runtime.dispose();
+});
+
+it.each([
+  { content: "  ", input: "Font", expected: "Font" },
+  { content: undefined, input: undefined, expected: "Options" },
+])("names the Combobox popup without using the current query ($expected)", ({ content, input, expected }) => {
+  const runtime = new CellUiRuntime({ viewport: { width: 24, height: 8 } });
+  const editor = new CellTextEditor({ value: "query text" });
+  try {
+    const frame = runtime.render(<Root><Combobox>
+      <ComboboxInput id="input" state={editor.snapshot()} label={input} expanded />
+      <ComboboxContent id="popup" label={content}><Text>No matches</Text></ComboboxContent>
+    </Combobox></Root>);
+
+    expect(frame.semantics.nodes.get("popup")?.label).toBe(expected);
+    expect(frame.semantics.nodes.get("popup")?.labelledById).toBeUndefined();
+    expect(frame.semantics.nodes.get("input")?.controlsId).toBe("popup");
+  } finally {
+    runtime.dispose();
+  }
 });
 
 it("rejects composition that can split focus and candidate ownership", () => {

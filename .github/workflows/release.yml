@@ -163,48 +163,7 @@ jobs:
 
       - name: Check package publication status
         id: package-status
-        run: |
-          version="${RELEASE_TAG#v}"
-          if npm view "@chardesk/protocol@$version" version >/dev/null 2>&1; then
-            echo "protocol_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "protocol_published=false" >> "$GITHUB_OUTPUT"
-          fi
-          if npm view "@chardesk/cell-core@$version" version >/dev/null 2>&1; then
-            echo "cell_core_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "cell_core_published=false" >> "$GITHUB_OUTPUT"
-          fi
-          if npm view "@chardesk/rendering@$version" version >/dev/null 2>&1; then
-            echo "rendering_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "rendering_published=false" >> "$GITHUB_OUTPUT"
-          fi
-          if npm view "@chardesk/fonts@$version" version >/dev/null 2>&1; then
-            echo "fonts_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "fonts_published=false" >> "$GITHUB_OUTPUT"
-          fi
-          if npm view "@chardesk/font-maple@$version" version >/dev/null 2>&1; then
-            echo "font_maple_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "font_maple_published=false" >> "$GITHUB_OUTPUT"
-          fi
-          if npm view "@chardesk/cli@$version" version >/dev/null 2>&1; then
-            echo "cli_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "cli_published=false" >> "$GITHUB_OUTPUT"
-          fi
-          if npm view "@chardesk/mcp@$version" version >/dev/null 2>&1; then
-            echo "mcp_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "mcp_published=false" >> "$GITHUB_OUTPUT"
-          fi
-          if npm view "@chardesk/canvas-capabilities@$version" version >/dev/null 2>&1; then
-            echo "capabilities_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "capabilities_published=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/release/check-npm-publication.mjs "${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
 
       # Release tags are created only after the main commit passes Verify.
       # Publish validates and smoke-tests the packed artifacts below; rerunning
@@ -234,35 +193,35 @@ jobs:
           release-assets/chardesk-canvas-capabilities-${RELEASE_TAG#v}.tgz
 
       - name: Publish protocol to npm
-        if: steps.package-status.outputs.protocol_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/protocol') }}
         run: npm publish --workspace @chardesk/protocol --access public --provenance
 
       - name: Publish Cell Core to npm
-        if: steps.package-status.outputs.cell_core_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/cell-core') }}
         run: npm publish --workspace @chardesk/cell-core --access public --provenance
 
       - name: Publish fonts to npm
-        if: steps.package-status.outputs.fonts_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/fonts') }}
         run: npm publish --workspace @chardesk/fonts --access public --provenance
 
       - name: Publish Maple font pack to npm
-        if: steps.package-status.outputs.font_maple_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/font-maple') }}
         run: npm publish --workspace @chardesk/font-maple --access public --provenance
 
       - name: Publish rendering to npm
-        if: steps.package-status.outputs.rendering_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/rendering') }}
         run: npm publish --workspace @chardesk/rendering --access public --provenance
 
       - name: Publish Canvas capabilities to npm
-        if: steps.package-status.outputs.capabilities_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/canvas-capabilities') }}
         run: npm publish --workspace @chardesk/canvas-capabilities --access public --provenance
 
       - name: Publish CLI to npm
-        if: steps.package-status.outputs.cli_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/cli') }}
         run: npm publish --workspace @chardesk/cli --access public --provenance
 
       - name: Publish MCP server to npm
-        if: steps.package-status.outputs.mcp_published != 'true'
+        if: ${{ !contains(fromJSON(steps.package-status.outputs.published), '@chardesk/mcp') }}
         run: npm publish --workspace @chardesk/mcp --access public --provenance
 
       - name: Upload package artifacts to the GitHub release

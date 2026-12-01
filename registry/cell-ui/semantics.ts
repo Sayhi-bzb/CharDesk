@@ -268,6 +268,7 @@ const buildSemanticSnapshot = (
       ...(node.columnIndex !== null ? { columnIndex: node.columnIndex } : {}),
       ...(node.rowCount !== null ? { rowCount: node.rowCount } : {}),
       ...(node.columnCount !== null ? { columnCount: node.columnCount } : {}),
+      ...(node.kind === "list" && node.multipleSelection ? { multiselectable: true } : {}),
       ...(node.positionInSet !== null ? { positionInSet: node.positionInSet } : {}),
       ...(node.setSize !== null ? { setSize: node.setSize } : {}),
       ...(node.orientation ? { orientation: node.orientation } : {}),

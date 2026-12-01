@@ -1,10 +1,12 @@
+import { clamp, stepFromKey, wrap } from "@ui-sdk/core/number";
 import { hitTest } from "./scene.js";
 import { isDescendantOf } from "./tree.js";
 import { accordionItem, accordionTriggers, accordionFocusCandidates } from "./accordion.js";
 import { isWidgetHidden } from "./widget-visibility.js";
 import { gridEntry, gridOwnerId, gridTarget } from "./grid-navigation.js";
+import { treeBranchFocus } from "./tree-navigation.js";
 import { commandForComboboxKey } from "./combobox.js";
-import { clampScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
+import { boundScrollOffset, clampScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
 import type {
   CellPoint,
   FrameSnapshot,
@@ -17,6 +19,7 @@ import type {
 import type { CellTextCommand } from "./text.js";
 import type { KeyInput } from "@chardesk/keyboard";
 import { acceptsWidgetKeyInput } from "./keyboard.js";
+import { outsideOverlayEffect } from "./overlay-interaction.js";
 import {
   isActionableKind,
   isCollectionItemKind,
@@ -43,6 +46,7 @@ export type EngineInput =
   | Readonly<{
       type: "pointer";
       phase: "down" | "move" | "up" | "cancel";
+      shift?: boolean;
       point: CellPoint;
       button: number;
     }>
@@ -53,16 +57,25 @@ export type WidgetCommand =
   | Readonly<{
       type: "focus";
       targetId: WidgetId;
+      selectionAnchorId?: WidgetId | null;
       reveal?: Readonly<{ targetId: WidgetId; scrollX: number; scrollY: number }>;
       reveals?: readonly Readonly<{ targetId: WidgetId; scrollX: number; scrollY: number }>[];
     }>
-  | Readonly<{ type: "activate"; targetId: WidgetId }>
+  | Readonly<{ type: "activate"; targetId: WidgetId; selectionAnchorId?: WidgetId | null }>
   | Readonly<{ type: "open-link"; targetId: WidgetId; href: string; target?: "_blank" }>
   | Readonly<{ type: "select-radio"; targetId: WidgetId }>
   | Readonly<{ type: "set-active"; targetId: WidgetId }>
-  | Readonly<{ type: "dismiss"; targetId: WidgetId }>
+  | Readonly<{ type: "dismiss"; targetId: WidgetId; source?: "outside-combobox-blank" }>
   | Readonly<{ type: "set-expanded"; targetId: WidgetId; expanded: boolean }>
-  | Readonly<{ type: "set-value"; targetId: WidgetId; value: number }>
+  | Readonly<{
+      type: "set-value";
+      targetId: WidgetId;
+      value: number;
+      slider?: Readonly<{
+        pointerId: number;
+        phase: "tap" | "begin" | "preview" | "commit" | "cancel";
+      }>;
+    }>
   | Readonly<{ type: "reorder"; targetId: WidgetId; toIndex: number }>
   | Readonly<{ type: "text"; targetId: WidgetId; command: CellTextCommand }>
   | Readonly<{ type: "text-preview-scroll"; targetId: WidgetId; scrollX: number; scrollY: number }>
@@ -227,14 +240,14 @@ const moveInCollection = (
   items: readonly WidgetNode[],
   focusedId: WidgetId | null,
   delta: -1 | 1,
-  wrap = false
+  loop = false
 ) => {
   if (items.length === 0) return null;
   const current = items.findIndex(({ id }) => id === focusedId);
   if (current < 0) return delta > 0 ? items[0]!.id : items.at(-1)!.id;
   const candidate = current + delta;
-  if (wrap) return items[(candidate + items.length) % items.length]!.id;
-  return items[Math.max(0, Math.min(items.length - 1, candidate))]!.id;
+  const index = loop ? wrap(candidate, 0, items.length) : clamp(candidate, 0, items.length - 1);
+  return items[index]!.id;
 };
 
 export class FocusManager {
@@ -358,7 +371,7 @@ export class FocusManager {
       || (current?.kind === "radio-item" && item.kind === "radio-item" && item.parentId === current.parentId));
     let next = index < 0 ? delta > 0 ? 0 : stops.length - 1 : index + delta;
     const scope = tree.nodes.get(this.#scopes.at(-1)?.id ?? "");
-    if (scope?.dialog && scope.modal && stops.length) next = (next + stops.length) % stops.length;
+    if (scope?.dialog && scope.modal && stops.length) next = wrap(next, 0, stops.length);
     return stops[next]?.id ?? null;
   }
 
@@ -368,7 +381,7 @@ export class FocusManager {
     const index = items.findIndex(({ id }) => id === this.#focusedId);
     const next = index < 0
       ? (delta > 0 ? 0 : items.length - 1)
-      : Math.max(0, Math.min(items.length - 1, index + delta));
+      : clamp(index + delta, 0, items.length - 1);
     return items[next]?.id ?? null;
   }
 
@@ -407,7 +420,7 @@ export const textEditorAtPoint = (
   frame: FrameSnapshot,
   point: CellPoint
 ): WidgetNode | undefined => {
-  let id = hitTest(frame.scene, point)[0];
+  let id: WidgetId | undefined = hitTest(frame.scene, point)[0];
   if (!id || !isInFocusScope(frame.tree, id)) return undefined;
   while (id) {
     const node = frame.tree.nodes.get(id);
@@ -458,9 +471,10 @@ const scrollCommand = (
 ): WidgetCommand | null => {
   const scroll = scrollAncestor(frame, targetId);
   if (!scroll) return null;
-  const range = getScrollRange(frame, scroll.id);
-  const scrollX = Math.max(range.x.min, Math.min(range.x.max, scroll.scrollOffset.x + delta.x));
-  const scrollY = Math.max(range.y.min, Math.min(range.y.max, scroll.scrollOffset.y + delta.y));
+  const { x: scrollX, y: scrollY } = boundScrollOffset({
+    x: scroll.scrollOffset.x + delta.x,
+    y: scroll.scrollOffset.y + delta.y,
+  }, frame.scene.entries.get(scroll.id)?.scrollMetrics?.maxOffset);
   return scrollX === scroll.scrollOffset.x && scrollY === scroll.scrollOffset.y && !page
     ? null
     : {
@@ -484,8 +498,9 @@ const focusCommand = (
   while (id) {
     const scroll = frame.tree.nodes.get(id);
     if (!scroll) break;
-    const viewport = frame.scene.entries.get(id)?.scrollMetrics?.viewport;
-    if (viewport) {
+    const metrics = frame.scene.entries.get(id)?.scrollMetrics;
+    if (metrics) {
+      const { viewport, maxOffset } = metrics;
       const deltaX = bounds.x < viewport.x
         ? bounds.x - viewport.x
         : bounds.x + bounds.width > viewport.x + viewport.width
@@ -496,9 +511,10 @@ const focusCommand = (
         : bounds.y + bounds.height > viewport.y + viewport.height
           ? bounds.y + bounds.height - viewport.y - viewport.height
           : 0;
-      const range = getScrollRange(frame, id);
-      const scrollX = Math.max(range.x.min, Math.min(range.x.max, scroll.scrollOffset.x + deltaX));
-      const scrollY = Math.max(range.y.min, Math.min(range.y.max, scroll.scrollOffset.y + deltaY));
+      const { x: scrollX, y: scrollY } = boundScrollOffset({
+        x: scroll.scrollOffset.x + deltaX,
+        y: scroll.scrollOffset.y + deltaY,
+      }, maxOffset);
       if (scrollX !== scroll.scrollOffset.x || scrollY !== scroll.scrollOffset.y) {
         reveals.push({ targetId: id, scrollX, scrollY });
         bounds = {
@@ -528,6 +544,10 @@ export const revealCommandForTarget = (
   return command.type === "focus" && command.reveal ? command : null;
 };
 
+export const isVirtualMultiListItem = (node: WidgetNode): boolean =>
+  node.kind === "list-item" && node.multipleSelection === true
+  && node.positionInSet !== null && node.setSize !== null;
+
 export const commandForInput = (
   input: EngineInput,
   frame: FrameSnapshot,
@@ -546,18 +566,15 @@ export const commandForInput = (
     const comboboxAnchor = dismissable?.kind === "combobox-content"
       ? ancestorOfKind(frame.tree, hit, "combobox-input") : undefined;
     const onComboboxAnchor = !!comboboxAnchor && comboboxAnchor.parentId === dismissable?.parentId;
-    if (
-      dismissableScopeId
-      && (!hit || !isDescendantOf(frame.tree, hit, dismissableScopeId)
-        || (dismissable?.kind === "overlay"
-          && (!isActionableKind(frame.tree.nodes.get(hit)?.kind ?? "root")
-            || hit === dismissableScopeId)))
-      && !onComboboxAnchor
-    ) {
-      if (dismissable?.closeOnOutsideClick !== false) {
-        return { type: "dismiss", targetId: dismissableScopeId };
+    if (dismissable) {
+      const inside = onComboboxAnchor || (!!hit && isDescendantOf(frame.tree, hit, dismissable.id)
+        && (dismissable.kind !== "overlay"
+          || (hit !== dismissable.id && isActionableKind(frame.tree.nodes.get(hit)?.kind ?? "root"))));
+      const effect = outsideOverlayEffect(inside, dismissable);
+      if (effect === "dismiss" || effect === "dismiss-and-block") {
+        return { type: "dismiss", targetId: dismissable.id };
       }
-      if (dismissable?.modal) return null;
+      if (effect === "block") return null;
     }
     if (focusScopeId && (!hit || !isDescendantOf(frame.tree, hit, focusScopeId))) return null;
     const comboboxInput = ancestorOfKind(frame.tree, hit, "combobox-input");
@@ -602,12 +619,18 @@ export const commandForInput = (
     }
     const item = interactiveItem(frame.tree, hit);
     if (!item || item.disabled) return null;
-    if (input.phase === "down") return item.kind === "combobox-item"
-      ? { type: "set-active", targetId: item.id }
-      : focusCommand(frame, item.id);
+    if (input.phase === "down") {
+      if (isVirtualMultiListItem(item)) return null;
+      return item.kind === "combobox-item"
+        ? { type: "set-active", targetId: item.id }
+        : focusCommand(frame, item.id);
+    }
     const semantic = frame.semantics.nodes.get(item.id);
     const action = semantic ? primarySemanticAction(semantic) : null;
-    return action ? commandForSemanticAction(frame, item.id, action, focusScopeId) : null;
+    const command = action ? commandForSemanticAction(frame, item.id, action, focusScopeId) : null;
+    return command?.type === "activate" && isVirtualMultiListItem(item) && input.shift
+      ? { ...command, selectionAnchorId: focus.focusedId }
+      : command;
   }
 
   if (input.type === "wheel") {
@@ -669,15 +692,21 @@ export const commandForInput = (
     const targetId = focus.tab(frame.tree, input.modifiers.shift ? -1 : 1);
     return targetId ? focusCommand(frame, targetId) : null;
   }
-  if (focused?.kind === "resize-handle") {
-    const positive = focused.orientation === "vertical" ? input.key === "ArrowRight" : input.key === "ArrowDown";
-    const negative = focused.orientation === "vertical" ? input.key === "ArrowLeft" : input.key === "ArrowUp";
-    const resize = focused.resize;
-    const reverse = resize?.direction === "reverse";
-    const value = resize && (input.key === "Home" ? resize.min : input.key === "End" ? resize.max
-      : positive ? Math.min(resize.max, resize.value + (reverse ? -1 : 1))
-        : negative ? Math.max(resize.min, resize.value + (reverse ? 1 : -1)) : null);
-    if (value !== null && value !== undefined && value !== resize?.value) return { type: "set-value", targetId: focused.id, value };
+  if (focused?.kind === "resize-handle" && focused.resize) {
+    const { resize } = focused;
+    const horizontal = focused.orientation === "vertical";
+    const move = stepFromKey({ key: input.key }, { arrows: horizontal ? "horizontal" : "vertical" });
+    if (move?.bound || move?.size === "step") {
+      let value: number;
+      if (move.bound) {
+        value = resize[move.bound];
+      } else {
+        const direction = move.direction * (horizontal ? 1 : -1);
+        const next = resize.value + direction * (resize.direction === "reverse" ? -1 : 1);
+        value = direction > 0 ? Math.min(resize.max, next) : Math.max(resize.min, next);
+      }
+      if (value !== resize.value) return { type: "set-value", targetId: focused.id, value };
+    }
   }
   if (focused?.kind === "slider" || focused?.kind === "range-slider-thumb") {
     const context = focused.kind === "range-slider-thumb"
@@ -726,22 +755,15 @@ export const commandForInput = (
   ) {
     return { type: "set-expanded", targetId: focused.id, expanded: true };
   }
-  if (focused?.kind === "tree-item" && input.key === "ArrowRight") {
-    if (focused.hasChildren && !focused.expanded) {
-      return { type: "set-expanded", targetId: focused.id, expanded: true };
+  if (focused?.kind === "tree-item" && (input.key === "ArrowRight" || input.key === "ArrowLeft")) {
+    const expand = input.key === "ArrowRight";
+    if (focused.hasChildren && focused.expanded !== expand) {
+      return { type: "set-expanded", targetId: focused.id, expanded: expand };
     }
-    const child = [...frame.tree.nodes.values()].find(
-      (node) => node.parentItemId === focused.id && !node.disabled
-    );
-    return child ? focusCommand(frame, child.id) : null;
-  }
-  if (focused?.kind === "tree-item" && input.key === "ArrowLeft") {
-    if (focused.hasChildren && focused.expanded) {
-      return { type: "set-expanded", targetId: focused.id, expanded: false };
-    }
-    return focused.parentItemId
-      ? focusCommand(frame, focused.parentItemId)
-      : null;
+    const items = [...frame.tree.nodes.values()].filter((node) => node.kind === "tree-item"
+      && collectionOwner(frame.tree, node.id)?.id === owner?.id);
+    const targetId = treeBranchFocus(items, focused, input.key);
+    return targetId ? focusCommand(frame, targetId) : null;
   }
   if (owner?.kind === "grid" && focused?.kind === "grid-cell" && (
     input.key === "ArrowUp"
@@ -779,10 +801,16 @@ export const commandForInput = (
           input.key === "ArrowUp" ? -1 : 1
         )
       : focus.move(frame.tree, input.key === "ArrowUp" ? -1 : 1);
-    return targetId ? focusCommand(frame, targetId) : null;
+    if (!targetId) return null;
+    const command = focusCommand(frame, targetId);
+    return command.type === "focus" && focused && isVirtualMultiListItem(focused)
+      && input.modifiers.shift && targetId !== focused.id
+      ? { ...command, selectionAnchorId: focused.id }
+      : command;
   }
   if ((input.key === "Enter" || input.key === " ") && focus.focusedId) {
     const semantic = frame.semantics.nodes.get(focus.focusedId);
+    if (input.key === " " && semantic?.role === "link") return null;
     const action = semantic ? primarySemanticAction(semantic) : null;
     return action
       ? commandForSemanticAction(frame, focus.focusedId, action, focusScopeId)

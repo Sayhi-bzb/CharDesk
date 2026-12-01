@@ -15,6 +15,23 @@ export type CellTextOptions = Readonly<{
   trimEnd?: boolean;
 }>;
 
+export const clipCellBufferEdges = (
+  size: CellSize,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+) => {
+  const x = Math.max(0, Math.min(size.width, left));
+  const y = Math.max(0, Math.min(size.height, top));
+  return {
+    left: x,
+    top: y,
+    right: Math.max(x, Math.min(size.width, right)),
+    bottom: Math.max(y, Math.min(size.height, bottom)),
+  };
+};
+
 const emptyCell = (): Cell => ({
   text: " ",
   width: 1,
@@ -167,12 +184,13 @@ export class CellBuffer {
 
   normalizeRegion(requested?: CellRect): CellRect {
     if (!requested) return { x: 0, y: 0, width: this.width, height: this.height };
-    const clamp = (value: number, min: number, max: number) =>
-      Math.max(min, Math.min(max, Math.trunc(value)));
-    const left = clamp(requested.x, 0, this.width);
-    const top = clamp(requested.y, 0, this.height);
-    const right = clamp(requested.x + Math.max(0, requested.width), left, this.width);
-    const bottom = clamp(requested.y + Math.max(0, requested.height), top, this.height);
+    const { left, top, right, bottom } = clipCellBufferEdges(
+      this,
+      Math.trunc(requested.x),
+      Math.trunc(requested.y),
+      Math.trunc(requested.x + Math.max(0, requested.width)),
+      Math.trunc(requested.y + Math.max(0, requested.height)),
+    );
     return { x: left, y: top, width: right - left, height: bottom - top };
   }
 

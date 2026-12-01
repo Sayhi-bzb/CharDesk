@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import { Box } from "./react.js";
 import type { BoxProps } from "./react.js";
 export * from "./drag.js";
+export { reorderCellItems } from "./reorder.js";
 export * from "./selection.js";
 export * from "./interaction-transaction.js";
 export * from "./viewport.js";

@@ -1,11 +1,13 @@
-import { useState, type MouseEvent } from "react";
+import { useState, useSyncExternalStore, type MouseEvent } from "react";
+import { menu, type MenuPayloadChangeReason } from "@ui-sdk/core/menu";
+import { usePrimitive } from "@ui-sdk/react/primitive";
 import {
-  Box, Button, Menu, MenuItem, Root, Text, Toast, cellTextWidth,
+  Box, Button, Menu, MenuItem, Root, Text, Toast, cellTextWidth, menuCommandEffect,
   type BadgeTone, type CellBorderShape, type CellFrame, type CellUiPresentation, type SurfaceVariant, type WidgetCommand,
 } from "@chardesk/cell-ui";
 import {
   CellContextMenu, CellOverlayHost, CellPopover, CellSurface, CellToastViewport,
-  DEFAULT_CELL_UI_METRICS, useCellSelectState, useCellToastState, type CellSurfaceProps,
+  DEFAULT_CELL_UI_METRICS, useCellSelectState, useCellToastState, type CellOverlayDismissReason, type CellSurfaceProps,
 } from "@chardesk/cell-ui/browser";
 import { useGalleryAppearance } from "../appearance";
 import { ComponentPlayground } from "../component-playground";
@@ -23,6 +25,7 @@ function HostedSurface(props: CellSurfaceProps) {
 
 const menuTitles = ["File", "Edit", "View"] as const;
 type MenuTitle = typeof menuTitles[number];
+type ActiveMenu = Readonly<{ title: MenuTitle; anchor: Element }>;
 type MenuEntry = Readonly<{ label: string; id: string; submenu?: boolean }>;
 const menuEntries: Readonly<Record<MenuTitle, readonly MenuEntry[]>> = {
   File: [
@@ -40,7 +43,10 @@ const menuItemText = (entry: MenuEntry, innerWidth: number) => entry.submenu
   : entry.label;
 const menuTriggerId = (title: MenuTitle) => `component-menu-${title.toLowerCase()}-trigger`;
 const menuItemId = (id: string) => `component-menu-${id}`;
+const menuActionItem = ({ id, submenu }: MenuEntry) => ({ id: menuItemId(id), submenu });
+const menuActionItems = [...Object.values(menuEntries).flat(), ...submenuEntries].map(menuActionItem);
 const menuAnchor = (id: string) => document.querySelector(`[data-cell-semantic-id="${id}"]`);
+const menuDismissReason = (reason: CellOverlayDismissReason) => reason === "escape" ? "escape-key" : "outside-press";
 
 export function MenuComponentDemo() {
   const [presentation, setPresentation] = useState<CellUiPresentation>("rich");
@@ -49,59 +55,73 @@ export function MenuComponentDemo() {
   const frame = useCellSelectState("component-menu-frame", frameItems, { defaultSelectedId: "none" });
   const borderShape = useCellSelectState("component-menu-border-shape", borderShapeItems, { defaultSelectedId: "square" });
   const focus = usePlaygroundFocus(menuTriggerId("File"), [variant, frame, borderShape]);
-  const [activeMenu, setActiveMenu] = useState<{ title: MenuTitle; anchor: Element } | null>(null);
-  const [submenuAnchor, setSubmenuAnchor] = useState<Element | null>(null);
+  const submenu = usePrimitive(menu, { modal: false });
+  const submenuState = useSyncExternalStore(submenu.instance.subscribe, submenu.instance.get, submenu.instance.get);
+  const submenuAnchor = submenuState.open ? submenuState.payload as Element : null;
+  const { api, instance } = usePrimitive(menu, {
+    modal: false,
+    onOpenChange(open) {
+      if (!open) applyMenuEffect(menuCommandEffect({ type: "parent-close" }, menuActionItems));
+    },
+  });
+  const menuState = useSyncExternalStore(instance.subscribe, instance.get, instance.get);
+  const activeMenu = menuState.open ? menuState.payload as ActiveMenu : null;
   const popupFrame: CellFrame = presentation === "text" ? "bordered" : frame.selectedId as CellFrame;
   const popupBorderShape = presentation === "text" ? "square" : borderShape.selectedId as CellBorderShape;
   const popupInset = popupFrame === "bordered" ? 2 : 0;
   const mainEntries = menuEntries[activeMenu?.title ?? "File"];
   const mainWidth = menuNaturalWidth(mainEntries);
   const submenuWidth = menuNaturalWidth(submenuEntries);
-  const dismiss = () => { setSubmenuAnchor(null); setActiveMenu(null); };
-  const openMenu = (title: MenuTitle) => {
+  const openMenu = (title: MenuTitle, reason: MenuPayloadChangeReason) => {
     if (disabled) return;
     const anchor = menuAnchor(menuTriggerId(title));
     if (!anchor) return;
-    setSubmenuAnchor(null);
-    setActiveMenu({ title, anchor });
+    applyMenuEffect(menuCommandEffect({ type: "switch-parent" }, menuActionItems));
+    void api.open({ reason, payload: { title, anchor } satisfies ActiveMenu });
   };
   const switchMenu = (direction: -1 | 1) => {
     if (!activeMenu) return;
     const index = menuTitles.indexOf(activeMenu.title);
-    openMenu(menuTitles[(index + direction + menuTitles.length) % menuTitles.length]!);
+    openMenu(menuTitles[(index + direction + menuTitles.length) % menuTitles.length]!, "trigger-press");
   };
   const onHoverChange = (targetId: string | null) => {
     if (disabled || !activeMenu) return;
     const title = menuTitles.find((item) => menuTriggerId(item) === targetId);
-    if (title && title !== activeMenu.title) openMenu(title);
+    if (title && title !== activeMenu.title) openMenu(title, "trigger-hover");
+  };
+  const applyMenuEffect = (effect: ReturnType<typeof menuCommandEffect>) => {
+    if (!effect) return;
+    if (effect.type === "activate") {
+      api.close({ reason: "item-press" });
+    } else if (effect.type === "close-submenu") {
+      submenu.api.close({ reason: effect.reason });
+    } else {
+      const anchor = menuAnchor(effect.targetId);
+      if (!anchor) {
+        submenu.api.close({ reason: "submenu-switch" });
+        return;
+      }
+      const current = submenu.instance.get();
+      if (current.open && current.payload === anchor) return;
+      void submenu.api.open({ reason: effect.reason, payload: anchor, focus: "none" });
+    }
   };
   const onPopupHoverChange = (targetId: string | null) => {
-    if (disabled || !activeMenu || !targetId) return;
-    if (targetId === menuItemId("export")) {
-      setSubmenuAnchor(menuAnchor(targetId));
-    } else if (mainEntries.some((entry) => menuItemId(entry.id) === targetId)) {
-      setSubmenuAnchor(null);
-    }
+    if (disabled || !activeMenu) return;
+    applyMenuEffect(menuCommandEffect({ type: "hover", targetId }, mainEntries.map(menuActionItem)));
   };
   const onCommand = (command: WidgetCommand) => {
     focus.dispatch(command);
     if (command.type !== "activate") return;
     if (command.targetId === "component-menu-disabled") {
-      if (!disabled) dismiss();
+      if (!disabled) api.close({ reason: "imperative" });
       setDisabled((current) => !current);
       return;
     }
     if (disabled) return;
     const title = menuTitles.find((item) => menuTriggerId(item) === command.targetId);
-    if (title) { openMenu(title); return; }
-    if (command.targetId === menuItemId("export")) {
-      setSubmenuAnchor(menuAnchor(menuItemId("export")));
-      return;
-    }
-    const item = [...Object.values(menuEntries).flat(), ...submenuEntries]
-      .find((entry) => menuItemId(entry.id) === command.targetId);
-    if (!item) return;
-    dismiss();
+    if (title) { openMenu(title, "trigger-press"); return; }
+    applyMenuEffect(menuCommandEffect(command, menuActionItems));
   };
   return <CellOverlayHost>
     <ComponentPlayground id="component-menu-playground" label="Menu component" probeId="component-menu"
@@ -123,15 +143,16 @@ export function MenuComponentDemo() {
           ? [renderRichOnlySelectControl("border shape", borderShape, focus.focusedId)] : []),
         renderPlaygroundCheckboxControl("disabled", "component-menu-disabled", disabled, focus.focusedId),
       ]} />
-    <CellPopover open={activeMenu !== null} anchor={activeMenu?.anchor} onDismiss={dismiss}
+    <CellPopover open={activeMenu !== null} anchor={activeMenu?.anchor}
+      onDismiss={(reason) => api.close({ reason: menuDismissReason(reason) })}
       onKeyDown={(event) => {
-        if (event.key === "ArrowRight" && document.activeElement?.getAttribute("data-cell-semantic-id") === menuItemId("export")) {
-          event.preventDefault();
-          setSubmenuAnchor(document.activeElement);
-        } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-          event.preventDefault();
-          switchMenu(event.key === "ArrowRight" ? 1 : -1);
-        }
+        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+        event.preventDefault();
+        const targetId = document.activeElement?.getAttribute("data-cell-semantic-id") ?? null;
+        const effect = event.key === "ArrowRight"
+          ? menuCommandEffect({ type: "enter-submenu", targetId }, menuActionItems) : null;
+        if (effect) applyMenuEffect(effect);
+        else switchMenu(event.key === "ArrowRight" ? 1 : -1);
       }}>
       <HostedSurface label={`${activeMenu?.title ?? "File"} menu`} probeId="component-menu-popup"
         presentation={presentation}
@@ -151,8 +172,10 @@ export function MenuComponentDemo() {
       </HostedSurface>
     </CellPopover>
     <CellPopover open={submenuAnchor !== null} anchor={submenuAnchor} placement="right-item"
-      onDismiss={() => setSubmenuAnchor(null)} onKeyDown={(event) => {
-        if (event.key === "ArrowLeft") { event.preventDefault(); setSubmenuAnchor(null); }
+      onDismiss={(reason) => submenu.api.close({ reason: menuDismissReason(reason) })} onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft") return;
+        event.preventDefault();
+        applyMenuEffect(menuCommandEffect({ type: "leave-submenu" }, menuActionItems));
       }}>
       <HostedSurface label="Export" probeId="component-menu-submenu-popup"
         presentation={presentation} viewport={{ width: submenuWidth, height: submenuEntries.length + popupInset }}
@@ -171,16 +194,21 @@ export function MenuComponentDemo() {
 
 export function ContextMenuComponentDemo() {
   const [presentation, setPresentation] = useState<CellUiPresentation>("rich");
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const { api, instance } = usePrimitive(menu, { modal: false });
+  const menuState = useSyncExternalStore(instance.subscribe, instance.get, instance.get);
+  const anchor = menuState.open ? menuState.payload as DOMRect : null;
   const variant = useCellSelectState("component-context-menu-variant", surfaceVariantItems, { defaultSelectedId: "surface" });
   const frame = useCellSelectState("component-context-menu-frame", frameItems, { defaultSelectedId: "bordered" });
   const borderShape = useCellSelectState("component-context-menu-border-shape", borderShapeItems, { defaultSelectedId: "square" });
   const focus = usePlaygroundFocus("component-context-menu", [variant, frame, borderShape]);
-  const close = () => setAnchor(null);
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      setAnchor(new DOMRect(event.clientX, event.clientY, 0, 0));
-    };
+    event.preventDefault();
+    void api.open({
+      event: event.nativeEvent,
+      reason: "trigger-press",
+      payload: new DOMRect(event.clientX, event.clientY, 0, 0),
+    });
+  };
   const popupFrame: CellFrame = presentation === "text" ? "bordered" : frame.selectedId as CellFrame;
   const popupBorderShape = presentation === "text" ? "square" : borderShape.selectedId as CellBorderShape;
   const popupInset = popupFrame === "bordered" ? 2 : 0;
@@ -201,11 +229,12 @@ export function ContextMenuComponentDemo() {
         ...(frame.selectedId === "bordered"
           ? [renderRichOnlySelectControl("border shape", borderShape, focus.focusedId)] : []),
       ]} />
-    <CellContextMenu open={anchor !== null} anchor={anchor} onDismiss={close}>
+    <CellContextMenu open={menuState.open} anchor={anchor}
+      onDismiss={(reason) => api.close({ reason: menuDismissReason(reason) })}>
       <HostedSurface label="Context menu" probeId="component-context-menu-popup"
         presentation={presentation} viewport={{ width: menuWidth, height: popupHeight }} focusedId="component-context-menu-action"
         onCommand={(command) => {
-          if (command.type === "activate" && command.targetId === "component-context-menu-action") close();
+          if (command.type === "activate" && command.targetId === "component-context-menu-action") api.close({ reason: "item-press" });
         }}>
         <Root><Box variant={variant.selectedId as SurfaceVariant} frame={popupFrame}
           borderShape={popupBorderShape} style={{ width: menuWidth }}>

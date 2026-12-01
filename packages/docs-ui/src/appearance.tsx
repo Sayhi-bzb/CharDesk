@@ -191,6 +191,7 @@ export function useDocumentationFontControl() {
   const [open, setOpen] = useState(false);
   const select = useCellSelectState("gallery-font", galleryFontItems, {
     selectedId: fontItemId(font),
+    disabled: fontStatus === "loading",
     open,
     onOpenChange: setOpen,
     onSelectionChange: (itemId) => {
@@ -235,9 +236,11 @@ export function DocumentationSurface(props: CellSurfaceProps) {
       onHoverChange: props.onHoverChange,
       onContextMenu: props.onContextMenu,
       svgIcons: props.svgIcons,
+      renderSemanticNode: props.renderSemanticNode,
+      renderNativeTextarea: props.renderNativeTextarea,
     });
   }, [register, props.children, props.focusedId, props.label, props.onCommand, props.onHoverChange, props.svgIcons, props.presentation,
-    props.onContextMenu, props.probeId, props.viewport]);
+    props.onContextMenu, props.probeId, props.viewport, props.renderSemanticNode, props.renderNativeTextarea]);
   useLayoutEffect(() => {
     if (!register || !props.probeId) return;
     const id = props.probeId;

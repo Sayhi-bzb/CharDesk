@@ -42,6 +42,7 @@ const sameChildContext = (left: WidgetNode | undefined, right: WidgetNode | unde
     && left.kind === right.kind
     && left.disabled === right.disabled
     && left.reorderable === right.reorderable
+    && left.multipleSelection === right.multipleSelection
     && left.radioValue === right.radioValue
     && left.tabsVariant === right.tabsVariant
     && left.presentation === right.presentation
@@ -178,6 +179,8 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
       ...(current.drag ? { drag: current.drag } : {}),
       ...(current.drop ? { drop: current.drop } : {}),
       reorderable: current.reorderable || (current.kind === "list-item" && parent?.kind === "list" && parent.reorderable),
+      multipleSelection: current.multipleSelection
+        || (current.kind === "list-item" && parent?.kind === "list" && parent.multipleSelection === true),
       active: current.active,
       checked: current.kind === "radio-item" ? current.radioValue === parent?.radioValue : current.checked,
       pressed: current.pressed,
@@ -198,6 +201,7 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
       sliderMin: current.sliderMin,
       sliderMax: current.sliderMax,
       sliderStep: current.sliderStep,
+      ...(current.sliderTransactional ? { sliderTransactional: true } : {}),
       sliderValueText: current.sliderValueText,
       expanded: current.expanded,
       hasChildren: current.hasChildren,
@@ -214,6 +218,7 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
       activeDescendantId: current.activeDescendantId,
       labelledById: current.labelledById,
       describedById: current.describedById,
+      ...(current.field ? { field: current.field } : {}),
       textEditor: current.textEditor,
       readOnly: current.readOnly,
       overlayPosition: current.overlayPosition,
@@ -258,6 +263,7 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
           sliderMin: range.min,
           sliderMax: range.max,
           sliderStep: range.step,
+          ...(parentNode.sliderTransactional ? { sliderTransactional: true } : {}),
         });
       });
     }
@@ -284,7 +290,8 @@ const materializeTree = (descriptor: WidgetDescriptor | null, previous?: WidgetT
           throw new TypeError("Combobox must have at most one active Item matching Input.activeDescendantId.");
         }
         nodes.set(input.id, { ...input, controlsId: content.expanded ? content.id : null });
-        nodes.set(content.id, { ...content, labelledById: input.id });
+        const popupLabel = content.label?.trim() || input.label?.trim() || "Options";
+        nodes.set(content.id, { ...content, label: popupLabel });
       }
     }
     if (current.kind === "combobox-content" && childIds.some((child) => {

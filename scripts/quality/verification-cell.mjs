@@ -3,6 +3,9 @@ import path from 'node:path'
 
 export const isCellInput = file => file.startsWith('packages/cell-ui/')
   || file.startsWith('apps/cell-ui/')
+  || file === 'scripts/cell-ui/browser-batch.mjs'
+  || file === 'scripts/cell-ui/browser-startup-reporter.mjs'
+  || file === 'scripts/cell-ui/run-browser-tests.mjs'
   || file.startsWith('packages/docs-ui/')
 
 const leafTests = {
@@ -51,6 +54,7 @@ export function cellVerificationScope(files, { mode, selected, root, global = fa
     } else if (file.startsWith('apps/cell-ui/e2e/')) {
       if (/\.spec\.ts$/u.test(file)) addBrowser(file.slice('apps/cell-ui/'.length))
       else fallback('shared Cell browser probe/helper')
+      if (name === 'virtual-list-multiple-pointer-focus.spec.ts') dualBrowser = true
       reasons.add('explicit browser test')
     } else if (file.startsWith('apps/cell-ui/src/')) {
       gallery = true

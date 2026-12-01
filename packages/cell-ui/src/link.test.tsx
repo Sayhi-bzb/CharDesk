@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { CLASSIC_MAC_DARK_THEME, CLASSIC_MAC_LIGHT_THEME, CellUiRuntime, FocusManager, Link, Root, auditSemanticSnapshot, commandForInput } from "./index.js";
+import { CLASSIC_MAC_DARK_THEME, CLASSIC_MAC_LIGHT_THEME, Button, CellUiRuntime, FocusManager, Link, Markdown, Root, auditSemanticSnapshot, commandForInput, createKeyInput } from "./index.js";
 
 it("renders a navigation link with a full name, current state, and the normal open-link command", () => {
   const runtime = new CellUiRuntime({ viewport: { width: 24, height: 2 } });
@@ -76,5 +76,32 @@ it("keeps an explicitly inverted current link inverted on hover", () => {
   expect(focused.buffer.get(0, 0)?.style).toMatchObject({
     ...CLASSIC_MAC_LIGHT_THEME.selectedStyle, bold: true,
   });
+  runtime.dispose();
+});
+
+it.each([
+  ["CharDesk on GitHub", "https://github.com/Sayhi-bzb/CharDesk", "_blank"],
+  ["search", "/editing/search/", undefined],
+] as const)("uses Enter and one open-link command for %s", (label, href, target) => {
+  const runtime = new CellUiRuntime({ viewport: { width: 30, height: 4 } });
+  const frame = runtime.render(<Root>
+    <Link id="site" href="https://github.com/Sayhi-bzb/CharDesk" target="_blank">CharDesk on GitHub</Link>
+    <Markdown source="See [search](/editing/search/) to find distant content." />
+    <Button id="button" label="Action" />
+  </Root>);
+  const focus = new FocusManager();
+  const link = [...frame.semantics.nodes.values()].find((node) => node.role === "link" && node.label === label)!;
+  const entry = frame.scene.entries.get(link.id)!;
+  const hit = entry.hitRegions?.[0] ?? entry.decorationBounds;
+  const expected = { type: "open-link", targetId: link.id, href, ...(target ? { target } : {}) };
+  focus.sync(frame.tree, link.id);
+  expect(commandForInput(createKeyInput({ key: " ", phase: "down" }), frame, focus)).toBeNull();
+  expect(commandForInput(createKeyInput({ key: "Enter", phase: "down" }), frame, focus)).toEqual(expected);
+  expect(commandForInput({ type: "semantic", targetId: link.id, action: "activate" }, frame, focus)).toEqual(expected);
+  expect(commandForInput({ type: "pointer", phase: "up", point: { x: hit.x, y: hit.y }, button: 0 }, frame, focus))
+    .toEqual(expected);
+  focus.sync(frame.tree, "button");
+  expect(commandForInput(createKeyInput({ key: " ", phase: "down" }), frame, focus))
+    .toEqual({ type: "activate", targetId: "button" });
   runtime.dispose();
 });

@@ -77,6 +77,7 @@ export function DocumentationHeader({ brandHref = "#/guides/introduction", brand
     <div className="gallery-shell gallery-header__inner" ref={hostRef}>
       <DocumentationSurface className="gallery-header__surface" label={`${brandLabel} header`} probeId="gallery-header"
         svgIcons={galleryHeaderPixelIcons(mode)}
+        renderSemanticNode={font.select.renderSemanticNode}
         viewport={{ width, height: rows }}
         overlayViewport={{ width, height: rows + (font.open ? 3 : 1) }}
         focusedId={effectiveFocusedId} onCommand={onCommand}>

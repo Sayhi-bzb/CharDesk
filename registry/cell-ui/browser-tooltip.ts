@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { TOOLTIP_HOVER_DELAY_MS } from "./tooltip.js";
+import {
+  TOOLTIP_HOVER_DELAY_MS,
+  dismissTooltipTarget,
+  emptyTooltipTarget,
+  finishTooltipHoverWait,
+  syncTooltipTarget,
+  tooltipHoverWait,
+  tooltipTargetFor,
+} from "./tooltip.js";
 
 export const useCellTooltipTarget = (
   hoveredId: string | null,
@@ -7,35 +15,24 @@ export const useCellTooltipTarget = (
   focusVisible: boolean,
   pressActiveId: string | null,
 ) => {
-  const [hover, setHover] = useState({
-    hoveredId,
-    pressActiveId,
-    readyId: null as string | null,
-  });
-  const [dismissedId, setDismissedId] = useState<string | null>(null);
   const focusTargetId = focusVisible ? focusedId : null;
-
-  if (dismissedId && hoveredId !== dismissedId && focusTargetId !== dismissedId) {
-    setDismissedId(null);
-  }
-  if (hover.hoveredId !== hoveredId || hover.pressActiveId !== pressActiveId) {
-    setHover({ hoveredId, pressActiveId, readyId: null });
-  }
+  const [state, setState] = useState(() => syncTooltipTarget(emptyTooltipTarget, hoveredId, focusTargetId, pressActiveId));
+  const current = syncTooltipTarget(state, hoveredId, focusTargetId, pressActiveId);
+  if (current !== state) setState(current);
+  const waitId = tooltipHoverWait(current);
 
   useEffect(() => {
-    if (!hoveredId || pressActiveId || dismissedId === hoveredId) return;
-    const timer = window.setTimeout(() => setHover((current) => ({ ...current, readyId: hoveredId })), TOOLTIP_HOVER_DELAY_MS);
+    if (!waitId) return;
+    const timer = window.setTimeout(() => {
+      setState((previous) => finishTooltipHoverWait(previous, waitId));
+    }, TOOLTIP_HOVER_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [dismissedId, hoveredId, pressActiveId]);
+  }, [current.dismissedId, waitId]);
 
-  const candidateId = focusTargetId ?? (pressActiveId ? null : hover.readyId);
-  const targetId = candidateId === dismissedId ? null : candidateId;
+  const targetId = tooltipTargetFor(current, focusTargetId);
   return {
     targetId,
-    dismissedId,
-    dismiss: () => {
-      setDismissedId(targetId ?? hoveredId ?? focusTargetId);
-      setHover((current) => ({ ...current, readyId: null }));
-    },
+    dismissedId: current.dismissedId,
+    dismiss: () => setState((previous) => dismissTooltipTarget(previous, targetId, hoveredId, focusTargetId)),
   };
 };

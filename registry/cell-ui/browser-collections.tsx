@@ -1,14 +1,23 @@
 import { Item } from "@react-stately/collections";
 import { useListState } from "@react-stately/list";
+import { tree } from "@ui-sdk/core/tree";
+import { usePrimitive } from "@ui-sdk/react/primitive";
 import {
   useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import type { CellSemanticRenderer } from "./browser.js";
+import { useSdkSingleSelection } from "./browser-single-selection.js";
+import { useSdkSelectState, type SelectStateOptions } from "./browser-select-sdk.js";
 import type { WidgetCommand } from "./interaction.js";
+import { menuCommandEffect } from "./menu-interaction.js";
 import { selectCommandEffect } from "./primitive-behavior.js";
+import { renderCellTree } from "./browser-tree.js";
+import { createCellTreeProjection } from "./tree-navigation.js";
 import type { WidgetId } from "./types.js";
 
 export type CellListItem = Readonly<{
@@ -37,13 +46,14 @@ export const useCellListState = (
     children: (item) => (
       <Item key={item.id} textValue={item.label}>{item.label}</Item>
     ),
-    selectionMode: "single",
-    disallowEmptySelection: true,
+    selectionMode: "none",
     disabledKeys: items.filter(({ disabled }) => disabled).map(({ id }) => id),
-    defaultSelectedKeys: options.defaultSelectedId
-      ? [options.defaultSelectedId]
-      : undefined,
   });
+  const selection = useSdkSingleSelection(
+    options.defaultSelectedId,
+    () => items.map(({ id }) => id),
+    (id) => !!state.collection.getItem(id) && !state.disabledKeys.has(id),
+  );
   const initialized = useRef(false);
   useLayoutEffect(() => {
     if (initialized.current) return;
@@ -66,12 +76,10 @@ export const useCellListState = (
     state.selectionManager.setFocused(true);
     state.selectionManager.setFocusedKey(key);
     if (command.type === "activate") {
-      state.selectionManager.setSelectedKeys(new Set([key]));
+      selection.choose(key);
       options.onAction?.(String(key));
     }
-  }, [options, state]);
-
-  const selected = [...state.selectionManager.selectedKeys][0];
+  }, [options, selection, state]);
   return {
     items: [...state.collection]
       .map((node) => node.value)
@@ -79,7 +87,7 @@ export const useCellListState = (
     focusedId: state.selectionManager.focusedKey === null
       ? null
       : String(state.selectionManager.focusedKey),
-    selectedId: selected === undefined ? null : String(selected),
+    selectedId: selection.selectedId,
     dispatch,
   };
 };
@@ -95,6 +103,7 @@ export type CellSelectState = Readonly<{
   focusedId: WidgetId;
   selectedId: WidgetId | null;
   selectedItem: CellSelectItem | null;
+  renderSemanticNode?: CellSemanticRenderer;
   scrollY: number;
   dispatch: (command: WidgetCommand) => void;
 }>;
@@ -102,32 +111,14 @@ export type CellSelectState = Readonly<{
 export const useCellSelectState = (
   id: WidgetId,
   items: readonly CellSelectItem[],
-  options: Readonly<{
-    selectedId?: WidgetId | null;
-    defaultSelectedId?: WidgetId;
-    open?: boolean;
-    defaultOpen?: boolean;
-    onSelectionChange?: (id: WidgetId) => void;
-    onOpenChange?: (open: boolean) => void;
-  }> = {}
+  options: SelectStateOptions = {},
 ): CellSelectState => {
   const triggerId = `${id}-trigger`;
   const contentId = `${id}-content`;
-  const selectedControlled = Object.prototype.hasOwnProperty.call(options, "selectedId");
-  const openControlled = Object.prototype.hasOwnProperty.call(options, "open");
-  const { onOpenChange, onSelectionChange } = options;
-  const [internalSelectedId, setInternalSelectedId] = useState<WidgetId | null>(
-    options.defaultSelectedId ?? null
-  );
-  const [internalOpen, setInternalOpen] = useState(options.defaultOpen ?? false);
+  const sdk = useSdkSelectState(triggerId, items, options);
+  const { open, selectedItem, renderSemanticNode } = sdk;
+  const selectedId = selectedItem?.id ?? null;
   const [scrollY, setScrollY] = useState(0);
-  const selectedCandidate = selectedControlled
-    ? options.selectedId ?? null
-    : internalSelectedId;
-  const selectedId = items.some((item) => item.id === selectedCandidate)
-    ? selectedCandidate
-    : null;
-  const open = openControlled ? options.open === true : internalOpen;
   const enabledItems = useMemo(
     () => items.filter((item) => !item.disabled),
     [items]
@@ -145,31 +136,22 @@ export const useCellSelectState = (
     if (!open) setScrollY(0);
   }
 
-  const updateOpen = useCallback((next: boolean) => {
-    if (!openControlled) {
-      setInternalOpen(next);
-      setFocusedId(next ? preferredItemId : triggerId);
-    }
-    if (!next) setScrollY(0);
-    if (next !== open) onOpenChange?.(next);
-  }, [onOpenChange, open, openControlled, preferredItemId, triggerId]);
-
-  const dispatch = useCallback((command: WidgetCommand) => {
+  const dispatch = (command: WidgetCommand) => {
     const effect = selectCommandEffect(command, triggerId, contentId, enabledItems.map((item) => item.id));
     if (!effect) return;
     switch (effect.type) {
       case "scroll": setScrollY(effect.value); break;
-      case "open": updateOpen(effect.value); break;
+      case "open":
+        if (!effect.value) setScrollY(0);
+        sdk.setOpen(effect.value, command.type === "set-expanded");
+        break;
       case "focus":
         if (effect.scrollY !== undefined) setScrollY(effect.scrollY);
         setFocusedId(effect.targetId);
         break;
-      case "select":
-        if (!selectedControlled) setInternalSelectedId(effect.targetId);
-        if (effect.targetId !== selectedId) onSelectionChange?.(effect.targetId);
-        break;
+      case "select": sdk.activate(effect.targetId); break;
     }
-  }, [contentId, enabledItems, onSelectionChange, selectedControlled, selectedId, triggerId, updateOpen]);
+  };
 
   return {
     id,
@@ -179,7 +161,8 @@ export const useCellSelectState = (
     open,
     focusedId,
     selectedId,
-    selectedItem: items.find((item) => item.id === selectedId) ?? null,
+    selectedItem,
+    renderSemanticNode,
     scrollY,
     dispatch,
   };
@@ -201,44 +184,15 @@ export const useCellMenuState = (
   const base = useCellListState(items, { defaultFocusedId: options.defaultFocusedId });
   const dispatch = useCallback((command: WidgetCommand) => {
     if (command.type === "activate") {
-      if (!base.items.some((item) => item.id === command.targetId && !item.disabled)) return;
-      base.dispatch({ type: "focus", targetId: command.targetId });
-      options.onAction?.(command.targetId);
+      const effect = menuCommandEffect({ type: "activate-leaf", targetId: command.targetId }, base.items);
+      if (effect?.type !== "activate") return;
+      base.dispatch({ type: "focus", targetId: effect.focusId });
+      options.onAction?.(effect.focusId);
       return;
     }
     base.dispatch(command);
   }, [base, options]);
   return { items: base.items, focusedId: base.focusedId, dispatch };
-};
-
-export type CellTabItem = CellListItem & Readonly<{ panelId: WidgetId }>;
-
-export type CellTabsState = Readonly<{
-  items: readonly CellTabItem[];
-  focusedId: WidgetId | null;
-  selectedId: WidgetId | null;
-  dispatch: (command: WidgetCommand) => void;
-}>;
-
-export const useCellTabsState = (
-  items: readonly CellTabItem[],
-  options: Readonly<{
-    defaultSelectedId?: WidgetId;
-    onSelectionChange?: (id: WidgetId) => void;
-  }> = {}
-): CellTabsState => {
-  const base = useCellListState(items, {
-    defaultFocusedId: options.defaultSelectedId,
-    defaultSelectedId: options.defaultSelectedId,
-    onAction: options.onSelectionChange,
-  });
-  const ids = new Set(base.items.map(({ id }) => id));
-  return {
-    items: items.filter(({ id }) => ids.has(id)),
-    focusedId: base.focusedId,
-    selectedId: base.selectedId,
-    dispatch: base.dispatch,
-  };
 };
 
 export type CellTreeItem = CellListItem & Readonly<{
@@ -259,64 +213,68 @@ export type CellTreeState = Readonly<{
   selectedId: WidgetId | null;
   expandedIds: ReadonlySet<WidgetId>;
   dispatch: (command: WidgetCommand) => void;
+  renderSemanticNode: CellSemanticRenderer;
 }>;
 
 export const useCellTreeState = (
   items: readonly CellTreeItem[],
   options: Readonly<{
+    treeId?: WidgetId;
     defaultFocusedId?: WidgetId;
     defaultSelectedId?: WidgetId;
     defaultExpandedIds?: readonly WidgetId[];
     onAction?: (id: WidgetId) => void;
   }> = {}
 ): CellTreeState => {
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<WidgetId>>(
-    () => new Set(options.defaultExpandedIds ?? [])
-  );
-  const rows = useMemo(() => {
-    const result: CellTreeRow[] = [];
-    const visit = (
-      current: readonly CellTreeItem[],
-      level: number,
-      parentId: WidgetId | null
-    ) => {
-      for (const item of current) {
-        const hasChildren = (item.children?.length ?? 0) > 0;
-        const expanded = hasChildren && expandedIds.has(item.id);
-        result.push({ item, level, parentId, hasChildren, expanded });
-        if (expanded) visit(item.children!, level + 1, item.id);
+  const projection = useMemo(() => createCellTreeProjection(items), [items]);
+  const handle = usePrimitive(tree, {
+    items: projection.items,
+    mode: "none",
+    defaultExpanded: options.defaultExpandedIds ? [...options.defaultExpandedIds] : undefined,
+    onExpandedChange(next, details) {
+      const previous = new Set(handle.api.getExpanded());
+      const expanded = new Set(next);
+      for (const id of new Set([...previous, ...expanded])) {
+        if (previous.has(id) === expanded.has(id)) continue;
+        const item = projection.byId.get(id);
+        if (!item?.children?.length || item.disabled) {
+          details.cancel();
+          return;
+        }
       }
-    };
-    visit(items, 1, null);
-    return result;
-  }, [expandedIds, items]);
+    },
+    onValueChange(_value, details) { details.cancel(); },
+    onCheckedChange(_checked, details) { details.cancel(); },
+  });
+  const { instance, api } = handle;
+  const expanded = useSyncExternalStore(instance.subscribe, api.getExpanded, api.getExpanded);
+  const expandedIds = useMemo(() => new Set(expanded), [expanded]);
+  const rows = useMemo(() => projection.rows(expanded), [expanded, projection]);
   const base = useCellListState(rows.map(({ item }) => item), {
     defaultFocusedId: options.defaultFocusedId,
     defaultSelectedId: options.defaultSelectedId,
     onAction: options.onAction,
   });
+  const renderSemanticNode = renderCellTree(handle, options.treeId, rows);
   const dispatch = useCallback((command: WidgetCommand) => {
     if (command.type !== "set-expanded") {
       base.dispatch(command);
       return;
     }
-    if (!rows.some(({ item, hasChildren }) => item.id === command.targetId && hasChildren)) {
+    if (!rows.some(({ item, hasChildren }) => item.id === command.targetId && hasChildren && !item.disabled)) {
       return;
     }
     base.dispatch({ type: "focus", targetId: command.targetId });
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (command.expanded) next.add(command.targetId);
-      else next.delete(command.targetId);
-      return next;
-    });
-  }, [base, rows]);
+    if (command.expanded) api.expand(command.targetId);
+    else api.collapse(command.targetId);
+  }, [api, base, rows]);
   return {
     rows,
     focusedId: base.focusedId,
     selectedId: base.selectedId,
     expandedIds,
     dispatch,
+    renderSemanticNode,
   };
 };
 

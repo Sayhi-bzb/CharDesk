@@ -1,6 +1,7 @@
+import { stepValue } from "@ui-sdk/core/number";
 import type { WidgetNode, WidgetTree } from "./types.js";
 
-type CellSliderRange = Readonly<{
+export type CellSliderRange = Readonly<{
   min: number;
   max: number;
   step: number;
@@ -58,7 +59,17 @@ export const stepCellSliderValue = (
   count = 1
 ): number => {
   let current = normalizeCellSliderValue(value, range);
-  for (let index = 0; index < Math.max(1, Math.trunc(count)); index += 1) {
+  const steps = Math.max(1, Math.trunc(count));
+  if (
+    Number.isInteger(range.min) && Number.isInteger(range.max) && Number.isInteger(range.step)
+    && !Object.is(range.min, -0) && !Object.is(range.max, -0)
+    && range.min >= -1e12 && range.max <= 1e12
+    && range.step > 0 && range.max > range.min && (range.max - range.min) % range.step === 0
+    && steps <= 10
+  ) {
+    return stepValue(current, direction * steps, range);
+  }
+  for (let index = 0; index < steps; index += 1) {
     if (direction > 0) {
       if (current >= range.max) return range.max;
       const nextIndex = Math.floor((current - range.min) / range.step + 1e-12) + 1;
@@ -133,6 +144,52 @@ export const cellRangeSliderThumbIndexAtCoordinate = (
   if (firstDistance === secondDistance) return focusedIndex ?? 0;
   return firstDistance < secondDistance ? 0 : 1;
 };
+
+export type CellSliderValue = number | readonly [number, number];
+export type CellSliderThumbIndex = 0 | 1;
+export type CellSliderTarget = number | "min" | "max";
+
+type CellSliderEdit = Readonly<{
+  thumb: CellSliderThumbIndex;
+  start: number;
+  offers: readonly number[];
+}>;
+
+export const cellSliderThumbValue = (value: CellSliderValue, thumb: CellSliderThumbIndex) =>
+  typeof value === "number" ? (thumb === 0 ? value : undefined) : value[thumb];
+
+export function beginCellSliderEdit(value: CellSliderValue, thumb: CellSliderThumbIndex): CellSliderEdit | null {
+  const start = cellSliderThumbValue(value, thumb);
+  return start === undefined || !Number.isFinite(start) ? null : { thumb, start, offers: [] };
+}
+
+export function previewCellSliderEdit(
+  edit: CellSliderEdit,
+  value: CellSliderValue,
+  target: CellSliderTarget,
+  range: CellSliderRange,
+): Readonly<{ edit: CellSliderEdit; value: CellSliderValue }> | null {
+  const current = cellSliderThumbValue(value, edit.thumb);
+  if (current === undefined || (typeof target === "number" && !Number.isFinite(target))) return null;
+  const candidate = target === "min" ? range.min : target === "max" ? range.max : target;
+  const next = typeof value === "number"
+    ? normalizeCellSliderValue(candidate, range)
+    : constrainCellRangeSliderThumbValue(candidate, edit.thumb, value, range);
+  if (next === current) return { edit, value };
+  return {
+    edit: edit.offers.includes(next) ? edit : { ...edit, offers: [...edit.offers, next] },
+    value: typeof value === "number" ? next
+      : edit.thumb === 0 ? [next, value[1]] : [value[0], next],
+  };
+}
+
+export function commitCellSliderEdit(edit: CellSliderEdit | null, value: CellSliderValue) {
+  const current = edit ? cellSliderThumbValue(value, edit.thumb) : undefined;
+  const accepted = edit && current !== undefined && current !== edit.start && edit.offers.includes(current);
+  return { edit: null, value: accepted ? value : null };
+}
+
+export const cancelCellSliderEdit = (edit: CellSliderEdit | null) => ({ edit: null, canceled: edit !== null });
 
 type CellRangeSliderThumbContext = Readonly<{
   parent: WidgetNode;

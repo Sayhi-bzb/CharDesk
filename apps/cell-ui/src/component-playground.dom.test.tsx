@@ -204,11 +204,11 @@ describe("ComponentPlayground controls layout", () => {
     fireEvent.wheel(surface.querySelector("canvas")!, {
       clientX: 10 * DEFAULT_CELL_UI_METRICS.cellWidth,
       clientY: 3 * DEFAULT_CELL_UI_METRICS.cellHeight,
-      deltaX: 100,
+      deltaX: 0.125,
     });
     await waitFor(() => expect(readCellSurfaceProbe(surface)!.cells
       .filter((cell) => cell.ownerId === "wide-preview")
-      .sort((left, right) => left.x - right.x)[0]?.text).not.toBe("a"));
+      .sort((left, right) => left.x - right.x)[0]?.text).toBe("b"));
     expect(readCellSurfaceProbe(surface)?.text).toContain("variant");
   });
 

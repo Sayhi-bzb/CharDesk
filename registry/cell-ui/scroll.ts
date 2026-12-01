@@ -1,6 +1,15 @@
+import { clamp } from "@ui-sdk/core/number";
 import { thumbAxis, thumbCellSpan } from "./scrollbar.js";
 import type { CellPoint, CellRect, CellSize, FrameSnapshot, ScrollMetrics, WidgetId, WidgetNode } from "./types.js";
 import type { WidgetCommand } from "./interaction.js";
+
+type ScrollOffsetChange = Readonly<{ targetId: WidgetId; scrollX: number; scrollY: number }>;
+
+export const scrollOffsetsForCommand = (command: WidgetCommand): readonly ScrollOffsetChange[] => {
+  if (command.type === "scroll") return [command];
+  if (command.type === "focus") return command.reveals ?? (command.reveal ? [command.reveal] : []);
+  return [];
+};
 
 export const scrollCommandForOffset = (frame: FrameSnapshot, targetId: WidgetId, offset: CellPoint): WidgetCommand | null => {
   const node = frame.tree.nodes.get(targetId);
@@ -21,10 +30,13 @@ export const scrollOffsetFor = (node: WidgetNode): CellPoint => node.textEditor
   ? { x: node.textEditor.scrollX, y: node.textEditor.scrollY }
   : node.scrollOffset;
 
-export const clampScrollOffset = (offset: CellPoint, metrics: ScrollMetrics): CellPoint => ({
-  x: Math.max(0, Math.min(metrics.maxOffset.x, Math.trunc(offset.x))),
-  y: Math.max(0, Math.min(metrics.maxOffset.y, Math.trunc(offset.y))),
+export const boundScrollOffset = (offset: CellPoint, maximum: CellPoint = { x: 0, y: 0 }): CellPoint => ({
+  x: clamp(offset.x, 0, maximum.x),
+  y: clamp(offset.y, 0, maximum.y),
 });
+
+export const clampScrollOffset = (offset: CellPoint, metrics: ScrollMetrics): CellPoint =>
+  boundScrollOffset({ x: Math.trunc(offset.x), y: Math.trunc(offset.y) }, metrics.maxOffset);
 
 export const scrollViewportCommands = (frame: FrameSnapshot): readonly WidgetCommand[] => {
   const commands: WidgetCommand[] = [];
@@ -64,10 +76,7 @@ export const computeScrollMetrics = (
     x: Math.max(0, (fitWidth ? viewport.width : extent.width) - viewport.width),
     y: Math.max(0, (fitHeight ? viewport.height : extent.height) - viewport.height),
   };
-  const effectiveOffset = {
-    x: Math.max(0, Math.min(maxOffset.x, offset.x)),
-    y: Math.max(0, Math.min(maxOffset.y, offset.y)),
-  };
+  const effectiveOffset = boundScrollOffset(offset, maxOffset);
   const horizontalTrack = horizontal
     ? { x: railBounds.x, y: railBounds.y + railBounds.height - 1,
         width: Math.max(0, railBounds.width - (vertical ? 1 : 0)), height: 1 }

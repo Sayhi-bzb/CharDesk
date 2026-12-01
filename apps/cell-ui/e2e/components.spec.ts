@@ -36,6 +36,10 @@ test("header links route to the product home and Cell UI introduction", async ({
     const point = await cellPoint(header, bounds.x + Math.floor(bounds.width / 2), bounds.y);
     await page.mouse.click(point.x, point.y);
   };
+  const introduction = header.getByRole("link", { name: "Cell UI", exact: true });
+  await introduction.focus();
+  await page.keyboard.press("Space");
+  await expect(page).toHaveURL(/#\/components\/button$/);
   await clickHeaderLink("gallery-header-cell-ui");
   await expect(page).toHaveURL(/#\/guides\/introduction$/);
 

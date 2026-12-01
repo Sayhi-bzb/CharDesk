@@ -1,11 +1,12 @@
 import { cellRectContainsPoint } from "@chardesk/cell-core";
+import { clamp } from "@ui-sdk/core/number";
 import type { FocusManager, WidgetCommand } from "./interaction.js";
-import { commandForInput, getScrollRange, topFocusScopeId, isInFocusScope } from "./interaction.js";
+import { commandForInput, topFocusScopeId, isInFocusScope } from "./interaction.js";
 import type { GestureCandidate, GestureSignal } from "./gestures.js";
 import { getEventPath, hitTestCell } from "./scene.js";
 import type { CellPoint, FrameSnapshot, WidgetId } from "./types.js";
 import { cellCenter } from "./scrollbar.js";
-import { scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
+import { boundScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./scroll.js";
 import { isActionableKind, isPortalKind, supportsPressFeedback } from "./widget-capabilities.js";
 import { isMountedDragSource, isWidgetHidden } from "./widget-visibility.js";
 import {
@@ -228,7 +229,8 @@ export const reorderDropForPoint = (
 export const commandForGestureSignal = (
   frame: FrameSnapshot,
   signal: GestureSignal,
-  focus: FocusManager
+  focus: FocusManager,
+  shift = false,
 ): WidgetCommand | null => {
   if (!validGestureCandidate(frame, signal)) return null;
   if (signal.kind === "tap" && signal.phase === "end") {
@@ -256,8 +258,9 @@ export const commandForGestureSignal = (
             context.range,
           )
         : candidate;
-      return value === node.sliderValue
-        ? null
+      if (value === node.sliderValue) return null;
+      return node.sliderTransactional
+        ? { type: "set-value", targetId: node.id, value, slider: { pointerId: signal.pointerId, phase: "tap" } }
         : { type: "set-value", targetId: node.id, value };
     }
     if (node && entry?.scrollMetrics && signal.part) {
@@ -278,7 +281,7 @@ export const commandForGestureSignal = (
       return scrollCommandForOffset(frame, signal.targetId, { x: horizontal ? next : offset.x, y: horizontal ? offset.y : next });
     }
     const command = commandForInput(
-      { type: "pointer", phase: "up", point: signal.point, button: 0 },
+      { type: "pointer", phase: "up", point: signal.point, button: 0, shift },
       frame,
       focus
     );
@@ -295,7 +298,7 @@ export const commandForGestureSignal = (
     const delta = node.orientation === "vertical" ? signal.totalDelta?.x : signal.totalDelta?.y;
     if (!signal.resize || delta === undefined) return null;
     const signedDelta = node.resize.direction === "reverse" ? -Math.round(delta) : Math.round(delta);
-    const value = Math.max(node.resize.min, Math.min(node.resize.max, signal.resize.value + signedDelta));
+    const value = clamp(signal.resize.value + signedDelta, node.resize.min, node.resize.max);
     return value === node.resize.value ? null : { type: "set-value", targetId: node.id, value };
   }
   if (
@@ -335,6 +338,17 @@ export const commandForGestureSignal = (
           context.range,
         )
       : candidate;
+    if (node.sliderTransactional) {
+      return {
+        type: "set-value",
+        targetId: node.id,
+        value,
+        slider: {
+          pointerId: signal.pointerId,
+          phase: signal.phase === "start" ? "begin" : signal.phase === "end" ? "commit" : "preview",
+        },
+      };
+    }
     return value === node.sliderValue
       ? null
       : { type: "set-value", targetId: node.id, value };
@@ -366,9 +380,10 @@ export const commandForGestureSignal = (
   ) return null;
   const node = frame.tree.nodes.get(signal.targetId);
   if (!node || node.kind !== "scroll-area") return null;
-  const range = getScrollRange(frame, signal.targetId);
-  const scrollX = Math.max(range.x.min, Math.min(range.x.max, node.scrollOffset.x - signal.delta.x));
-  const scrollY = Math.max(range.y.min, Math.min(range.y.max, node.scrollOffset.y - signal.delta.y));
+  const { x: scrollX, y: scrollY } = boundScrollOffset({
+    x: node.scrollOffset.x - signal.delta.x,
+    y: node.scrollOffset.y - signal.delta.y,
+  }, frame.scene.entries.get(signal.targetId)?.scrollMetrics?.maxOffset);
   return scrollX === node.scrollOffset.x && scrollY === node.scrollOffset.y
     ? null
     : { type: "scroll", targetId: signal.targetId, scrollX, scrollY };

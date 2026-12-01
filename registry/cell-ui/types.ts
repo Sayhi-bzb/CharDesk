@@ -124,6 +124,8 @@ export type WidgetKind =
   | "text-input"
   | "text-area";
 
+export type CellFieldProjection = Readonly<{ id: WidgetId; label: string; error?: string }>;
+
 export type WidgetNode = Readonly<{
   id: WidgetId;
   key: string | null;
@@ -171,6 +173,7 @@ export type WidgetNode = Readonly<{
   drag?: import("./react.js").BoxProps["drag"];
   drop?: import("./react.js").BoxProps["drop"];
   reorderable: boolean;
+  multipleSelection?: boolean;
   active: boolean;
   checked: CellCheckboxState;
   pressed: boolean;
@@ -191,6 +194,7 @@ export type WidgetNode = Readonly<{
   sliderMin: number;
   sliderMax: number;
   sliderStep: number;
+  sliderTransactional?: boolean;
   sliderValueText: string | null;
   expanded: boolean;
   hidden: boolean;
@@ -215,6 +219,7 @@ export type WidgetNode = Readonly<{
   dialogPart?: "title" | "description";
   closeOnOutsideClick?: boolean;
   describedById?: WidgetId;
+  field?: CellFieldProjection;
   scrollOffset: CellPoint;
   scrollAxis?: "x" | "y" | "both";
   children: readonly WidgetId[];
@@ -400,6 +405,7 @@ export type SemanticNode = Readonly<{
   columnIndex?: number;
   rowCount?: number;
   columnCount?: number;
+  multiselectable?: boolean;
   positionInSet?: number;
   setSize?: number;
   orientation?: "horizontal" | "vertical";

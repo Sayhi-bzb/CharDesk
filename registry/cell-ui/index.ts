@@ -114,6 +114,9 @@ export {
   normalizeCellRange,
 } from "./range.js";
 export type { CellRangeCommand, CellRangeSnapshot } from "./range.js";
+export { cellSliderBehavior as createCellSliderBehavior } from "./slider-behavior.js";
+export type { CellSliderOptions } from "./slider-behavior.js";
+export type { CellSliderValue } from "./slider.js";
 export { composeScene, getEventPath, hitTest, hitTestCell } from "./scene.js";
 export { CellUiRuntime } from "./runtime.js";
 export { cellDebugReference, cellDebugRefFor, inspectCellFrame, inspectCellWidget, verifyCellFrame } from "./debug.js";
@@ -130,6 +133,7 @@ export {
   textEditorAtPoint,
 } from "./interaction.js";
 export type { EngineInput, WidgetCommand } from "./interaction.js";
+export { scrollOffsetsForCommand } from "./scroll.js";
 export { createKeyInput } from "./keyboard/index.js";
 export type {
   KeyInput,
@@ -173,6 +177,7 @@ export {
   resolveCellAnimationFramePolicy,
 } from "./animation.js";
 export type { CellAnimationClock, CellAnimationFramePolicy } from "./animation.js";
+export { menuCommandEffect } from "./menu-interaction.js";
 export { resolveCellBoundaryTopology } from "./split-topology.js";
 export type { CellBoundarySegment, CellBoundaryTopology } from "./split-topology.js";
 export type { BadgeTone } from "./badge.js";

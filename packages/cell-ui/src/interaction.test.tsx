@@ -12,6 +12,8 @@ import {
   getScrollRange,
 } from "./index.js";
 import { List, ListItem, Overlay, Select, SelectContent, SelectItem, SelectTrigger } from "./react.js";
+import { commandForGestureSignal } from "./pointer.js";
+import { scrollCommandForOffset } from "./scroll.js";
 
 const renderFixture = (scrollY = 0) => {
   const runtime = new CellUiRuntime({ viewport: { width: 20, height: 7 } });
@@ -133,7 +135,37 @@ it("reveals focus through every enclosing scroll viewport", () => {
       { targetId: "outer", scrollX: 0, scrollY: 1 },
     ],
   });
+  const row = frame.scene.entries.get("row-4")!;
+  const entries = new Map(frame.scene.entries).set(row.id, {
+    ...row, layoutBounds: { ...row.layoutBounds, y: row.layoutBounds.y - 0.5 },
+  });
+  expect(revealCommandForTarget({ ...frame, scene: { ...frame.scene, entries } }, "row-4")).toEqual({
+    type: "focus",
+    targetId: "row-4",
+    reveal: { targetId: "inner", scrollX: 0, scrollY: 2.5 },
+    reveals: [
+      { targetId: "inner", scrollX: 0, scrollY: 2.5 },
+      { targetId: "outer", scrollX: 0, scrollY: 1 },
+    ],
+  });
   runtime.dispose();
+});
+
+it("truncates absolute scroll requests and preserves fractional content-drag deltas", () => {
+  const { runtime, frame } = renderFixture();
+  try {
+    const focus = new FocusManager();
+    focus.sync(frame.tree, "one");
+    expect(scrollCommandForOffset(frame, "files", { x: 0, y: 1.75 })).toEqual({
+      type: "scroll", targetId: "files", scrollX: 0, scrollY: 1,
+    });
+    expect(commandForGestureSignal(frame, {
+      kind: "scroll", phase: "update", targetId: "files", pointerId: 1,
+      point: { x: 2, y: 4 }, delta: { x: 0, y: -1.75 },
+    }, focus)).toEqual({ type: "scroll", targetId: "files", scrollX: 0, scrollY: 1.75 });
+  } finally {
+    runtime.dispose();
+  }
 });
 
 describe("cell interaction", () => {
@@ -210,6 +242,31 @@ describe("cell interaction", () => {
         page: { direction: 1, cellCount: 2 },
       });
     runtime.dispose();
+  });
+
+  it("keeps page metadata at a clamped boundary and steps wheel input from the visible offset", () => {
+    const { runtime, frame } = renderFixture(2);
+    const stale = renderFixture(999);
+    const focus = new FocusManager();
+    try {
+      focus.sync(frame.tree, "four");
+      expect(commandForInput(createKeyInput({ key: "PageDown" }), frame, focus)).toEqual({
+        type: "scroll", targetId: "files", scrollX: 0, scrollY: 2,
+        page: { direction: 1, cellCount: 2 },
+      });
+      expect(commandForInput(createKeyInput({ key: "PageUp" }), stale.frame, focus)).toEqual({
+        type: "scroll", targetId: "files", scrollX: 0, scrollY: 2,
+        page: { direction: -1, cellCount: 2 },
+      });
+      expect(resolveWheelInput(stale.frame, {
+        type: "wheel", point: { x: 2, y: 4 }, deltaX: 0, deltaY: -0.125,
+      })).toEqual({
+        consumed: true, command: { type: "scroll", targetId: "files", scrollX: 0, scrollY: 1 },
+      });
+    } finally {
+      runtime.dispose();
+      stale.runtime.dispose();
+    }
   });
 
   it("reveals an arrow-focused item with the same command", () => {

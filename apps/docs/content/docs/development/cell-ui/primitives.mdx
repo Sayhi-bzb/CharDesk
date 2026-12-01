@@ -11,16 +11,25 @@ description: Input, behavior, feedback, appearance, and rendering ownership.
 
 [Widget 状态规范](/development/cell-ui/widgets) · [公开集成](https://ui.chardesk.com/#/guides/integration)
 
+## 共享状态与操作
+
+Canvas 输入、Semantic DOM 和 TestPilot 以真实宿主的输入事实进入既有命令路由。新增交互在现有组件或逻辑作用域持有状态与操作。宿主把输入翻译为操作，从组件提交的状态派生呈现。
+
+公开 UI SDK 行为在满足 Cell 契约时直接复用。需由 Cell 维护的通用行为放在与宿主无关的模块，并由真实入口验证状态转换及投影。依赖配对、升级和消费者验收见 [UI SDK 维护](/development/cell-ui/ui-sdk-maintenance)。
+
 ## 所有权
 
 | 模块 | 权威职责 | 禁止依赖 |
 | --- | --- | --- |
-| Browser adapter | DOM 焦点、坐标换算、遮挡、指针捕获、原生编辑 | 不私有化确认计时与按压编排 |
-| `CellInteractionController` | 共享焦点、按压、手势、输入命令、确认调度；Browser 与 TestPilot 共用 | Theme、Canvas、DOM |
-| Primitive behavior | Select 命令解释与延迟关闭、Menu 延迟执行与菜单归属；业务值由受控调用方／React adapter 持有 | 外观、Theme、Canvas |
+| Browser adapter 与 TestPilot | Browser 归一坐标、DOM 焦点、指针捕获和原生输入；TestPilot 提供可脚本化的输入、时钟与 Buffer 提交 | 不私有化确认计时与按压编排 |
+| `CellInteractionController` 与 `WidgetCommand` | Browser 与 TestPilot 共用输入路由和命令发出；各 Surface 的 FocusManager、GestureManager、PressManager 与确认会话管理当前输入 | Theme、Canvas、DOM |
+| Primitive behavior | 每个控件或逻辑作用域拥有值、选择、事务及浮层开合。受控值由调用方确认；组件操作负责把确认和取消落到当前会话 | React、外观、Canvas |
 | `ConfirmationSequence` | 纯闪烁阶段；`ActivationFeedbackManager` 适配目标和完成策略 | Widget、命令、Theme、宿主 |
 | State projection / appearance | 从状态派生导航高亮与编辑活动，消费主题输出内容及边框最终样式；不持有第二份业务值 | 命令派发、输入副作用 |
-| Runtime / Scene | 布局、裁剪、浮层与同次提交的 Buffer／SemanticSnapshot | 不把 Canvas 作为状态来源 |
+| Runtime / Scene | Yoga 和整数 Cell 几何提供布局、命中与裁剪；同一帧修订产生 Cell Buffer 与 SemanticSnapshot | 绘制不写入行为状态 |
+| Semantic DOM 与 Agent | Semantic DOM 投影角色、标签、值和 DOM 焦点；可用 SDK Agent 通过真实绑定进入组件操作，权限检查留在入口；无 DOM 验证使用 TestPilot | Agent 读取与呈现均不持有独立业务值 |
+
+[命令与焦点](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/interaction.ts) · [输入控制器](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/interaction-controller.ts) · [帧提交](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/runtime.ts) · [TestPilot](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/testing.ts)
 
 统一外观覆盖 Button、Checkbox、Select、Toggle、RadioGroup/RadioItem、Slider 单值与双端模式、Tabs、Grid、TextInput/TextArea；List、Menu、Tree 保留为内部 fixture 机制。能力表区分整控件反色、thumb 字符强调与编辑区域；编辑器在同一外观出口消费实际焦点，规则由 [Widget 规范](/development/cell-ui/widgets)拥有，painter 不再覆盖边框颜色。`collection-chrome.ts` 统一选择标记、树展开列和内容缩进。`grid-navigation.ts` 拥有坐标导航与入口选择，FocusManager 保存 Grid 入口 ID。TestPilot 代表活跃宿主，Browser adapter 提供真实宿主焦点，两者独立投影输入来源。底座仍属于同一个包，内部控制器不是新的公开插件 API。
 
