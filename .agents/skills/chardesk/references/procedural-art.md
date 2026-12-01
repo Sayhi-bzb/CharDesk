@@ -12,9 +12,9 @@ subject, generator and encoding remain task choices.
 
 | Input or computation | Projection |
 | --- | --- |
-| Line drawings, floor plans, diagrams or literal Unicode rows | Generate native line junctions, symbols and text; use `canvas.write({ at, content, style })`. |
-| Color samples, optionally with a coverage mask | Encode as truecolor half-block ANSI; use `canvas.render({ at, source, format: "ansi", writeMode: "patch" })` for transparent placement. |
-| Existing ANSI artifact | Local MCP `canvas_render({ at, sourceRef, format: "ansi", writeMode: "patch" })`; pass the artifact rather than copying it through the agent. |
+| Line drawings, floor plans, diagrams or literal Unicode rows | Use `canvas.write({ at, content, format: "raw", writeMode: "patch", style })`. |
+| Color samples, optionally with a coverage mask | Encode as truecolor half-block ANSI and use `canvas.write({ at, content, format: "ansi", writeMode: "patch" })`. |
+| Existing ANSI artifact | Pass the file to local MCP with `canvas_write({ at, sourceRef, format: "ansi", writeMode: "patch" })`. |
 | Module dependencies, browser/GPU rendering, or expensive simulation | Generate outside Code Mode and project the resulting artifact. |
 
 Code Mode is a bounded computation/composition call, not a playback loop. Each
@@ -44,12 +44,12 @@ transfer can have different costs. A preview timeout does not establish a fixed
 frame-size limit or justify blindly repeating a mutation. Inspect the error and
 actual surface impact; reduce work or use the external-artifact path as needed.
 Prefer one full-frame patch projection. For computation outside Code Mode, emit
-an ANSI artifact and submit it once through `canvas_render` with `sourceRef` and
-`writeMode:"patch"`. Use strips only after a demonstrated payload or execution
+an ANSI artifact and submit it once through `canvas_write` with `sourceRef`,
+`format:"ansi"`, and `writeMode:"patch"`. Use strips after a demonstrated payload or execution
 limit, preserving original offsets and styles; there is no universal strip size.
 
 The MCP process and browser execution page can run different versions. When
-support is uncertain, a non-mutating Code Mode preview using `source:" X "`,
+support is uncertain, a non-mutating Code Mode preview using `content:" X "`,
 `format:"raw"` and `writeMode:"patch"` should report one written Cell and two skipped positions.
 If it reports three written Cells, that preview path is ignoring the mode. If
 Code Mode times out, distinguish pure generation from a small capability call.
@@ -78,9 +78,9 @@ After generating a frame and selecting placement, append:
 
 ```js
 const material = encodeHalfBlocks(frame);
-const result = await canvas.render({
+const result = await canvas.write({
   at: chosenAt, // Bind from the inspected target before executing.
-  source: material.source, format: material.format, writeMode: "patch",
+  content: material.source, format: material.format, writeMode: "patch",
   // Add pageId here when targeting a specific Slide page.
 });
 if (result.ok === false) return { code: result.code, message: result.message };

@@ -46,6 +46,7 @@ export type TextRenderProfile = CharDeskTextRenderProfile;
 export type TextRenderContext = {
   themeMode: TextRenderThemeMode;
   rendererMode?: TextRendererMode;
+  defaultForeground?: string;
   semanticSpans?: readonly CharDeskSemanticSpan[];
 };
 

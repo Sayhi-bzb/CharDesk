@@ -51,7 +51,7 @@ export const createChardeskAgentToolGroups = (
     ...(dependencies.readOnly
       ? []
       : [
-          createCanvasWriteTool(dependencies.canvas),
+          createCanvasWriteTool(dependencies.canvas, dependencies.rendering),
           createCanvasEraseTool(dependencies.canvas),
           createCanvasFillTool(dependencies.canvas),
           createCanvasRenderTool(dependencies.canvas, dependencies.rendering),
@@ -64,11 +64,11 @@ export const createChardeskAgentToolGroups = (
             manage: createCanvasManageTool(dependencies.canvas),
             read: createCanvasReadTool(dependencies.canvas, dependencies.rendering),
             search: createCanvasSearchTool(dependencies.canvas),
-            write: createCanvasWriteTool(dependencies.canvas),
+            write: createCanvasWriteTool(dependencies.canvas, dependencies.rendering),
             erase: createCanvasEraseTool(dependencies.canvas),
             fill: createCanvasFillTool(dependencies.canvas),
             render: createCanvasRenderTool(dependencies.canvas, dependencies.rendering),
-            previewWrite: createCanvasPreviewWriteTool(dependencies.canvas),
+            previewWrite: createCanvasPreviewWriteTool(dependencies.canvas, dependencies.rendering),
             previewRender: createCanvasPreviewRenderTool(
               dependencies.canvas,
               dependencies.rendering

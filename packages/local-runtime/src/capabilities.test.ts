@@ -29,6 +29,25 @@ const host = (persistentHistory = true) => {
   return { model, workspace, execute: tools.execute };
 };
 
+it('unified local write and the legacy render alias produce the same ANSI Cells', async () => {
+  const unified = host();
+  const legacy = host();
+  const content = '[38;2;255;0;0m界[0m X';
+  const options = { at: [-2, 3], format: 'ansi', writeMode: 'patch' };
+  const baseline = await legacy.execute('canvas_render', { ...options, source: content });
+  const current = await unified.execute('canvas_write', { ...options, content });
+  expect(current).toMatchObject({ changed: true, writtenCells: 3, skippedWhitespaceCells: 1, persistence: 'saved' });
+  expect(current).toMatchObject({ bounds: (baseline as { bounds: unknown }).bounds });
+  expect(unified.model.plane.materialize()).toEqual(legacy.model.plane.materialize());
+  const markdown = await unified.execute('canvas_code', {
+    mode: 'apply',
+    script: 'return await canvas.write({at:[0,0],content:"**警告** A",format:"markdown",writeMode:"replace",style:{color:"#921234"}});',
+  });
+  expect(markdown).toMatchObject({ changed: true, result: { bounds: [0, 0, 6, 1] } });
+  expect(unified.model.plane.get({ x: 0, y: 0 })).toMatchObject({ char: '警', attrs: { bold: true } });
+  expect(unified.model.plane.get({ x: 5, y: 0 })).toMatchObject({ char: 'A', color: '#921234' });
+});
+
 it.each(['atomic', 'code'])(
   'the local %s host forwards the shared undoable receipt',
   async (mode) => {
@@ -170,9 +189,10 @@ it.each([true, false])(
         })
     );
     const baseVersion = model.documents.getContentVersion();
-    const pending = execute('canvas_render', {
+    const pending = execute('canvas_write', {
       at: [0, 0],
-      source: 'AGENT',
+      content: 'AGENT',
+      format: 'markdown',
       ...(explicit ? { baseVersion } : {}),
     });
     model.commands.insert('HUMAN');

@@ -11,7 +11,7 @@ Use `canvas_manage` to:
 - call `rename_page`, `delete_page`, or `reorder_page` to maintain sequence.
 
 Pass `pageId` to `canvas_read`, `canvas_search`, `canvas_write`,
-`canvas_erase`, `canvas_fill`, or `canvas_render` when operating on a specific
+`canvas_erase` or `canvas_fill` when operating on a specific
 page. Omitting `pageId`
 uses the active page; page-targeted operations do not change the user's active
 page.

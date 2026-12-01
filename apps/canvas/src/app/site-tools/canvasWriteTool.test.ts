@@ -106,6 +106,30 @@ describe("Canvas writing tool", () => {
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
   });
 
+  it("uses the same placement rules for unified preview and apply and preserves legacy defaults", async () => {
+    const canvas = host();
+    const write = createCanvasWriteTool(canvas, rendering);
+    const preview = createCanvasPreviewWriteTool(canvas, rendering);
+    const read = canvas.getState().contentSurface.reader;
+    await write.execute({ at: [0, 0], content: "ABCDE" });
+    await write.execute({ at: [0, 0], content: "X   Y" });
+    expect([0, 1, 2, 3, 4].map(x => read.getCell({ x, y: 0 })?.char).join("")).toBe("XBCDY");
+    const replace = { at: [0, 0], content: "X   Y", format: "raw", writeMode: "replace" };
+    expect(await preview.execute(replace)).toMatchObject({ writtenCells: 5, skippedWhitespaceCells: 0 });
+    expect(await write.execute(replace)).toMatchObject({ impact: { clearedCells: 3 } });
+
+    const markdown = {
+      at: [0, 2], content: "正文 **警告** [文档](https://example.com)",
+      format: "markdown", writeMode: "replace", style: { color: "#921234", attrs: { italic: true } },
+    };
+    const projected = await preview.execute(markdown);
+    const applied = await write.execute(markdown);
+    expect(applied).toMatchObject({ bounds: (projected as { bounds: unknown }).bounds });
+    expect(read.getCell({ x: 0, y: 2 })).toMatchObject({ char: "正", color: "#921234", attrs: { italic: true } });
+    expect(read.getCell({ x: 5, y: 2 })).toMatchObject({ char: "警", attrs: { bold: true, italic: true } });
+    expect(read.getCell({ x: 10, y: 2 })).toMatchObject({ char: "文", href: "https://example.com" });
+  });
+
   it("renders Markdown, searches exact glyph positions, and reads styles without changing editor state", async () => {
     const canvas = host();
     const runtime = createTextRenderingRuntime();
@@ -198,6 +222,23 @@ describe("Canvas writing tool", () => {
     const read = createCanvasReadTool(canvas, rendering);
     expect(await read.execute({ pageId: firstPageId, viewport: [0, 0, 10, 6] })).toMatchObject({ pageId: firstPageId, content: expect.stringContaining("first") });
     expect(canvas.getState().slideDeck?.activeSlideId).toBe(activePageId);
+  });
+
+  it("rejects a formatted write if the active Slide changes during rendering", async () => {
+    const canvas = host();
+    canvas.commands.sessions.create("slide");
+    const oldPage = canvas.getState().slideDeck?.activeSlideId;
+    const write = createCanvasWriteTool(canvas, {
+      ...rendering,
+      render: async (...args) => {
+        canvas.commands.slides.addWithOptions("Other page");
+        return await rendering.render(...args);
+      },
+    });
+    expect(await write.execute({ at: [0, 0], content: "**Late**", format: "markdown" }))
+      .toMatchObject({ ok: false, code: "write_failed" });
+    expect(canvas.getState().slideDeck?.activeSlideId).not.toBe(oldPage);
+    expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
   });
 
   it("manages Slide pages and duplicates a Scene without activation", async () => {

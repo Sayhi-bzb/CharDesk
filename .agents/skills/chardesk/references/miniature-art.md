@@ -54,8 +54,8 @@ const raster = createMiniatureRaster({
 });
 const frame = drawMiniatureCafe(raster);
 const material = encodeHalfBlocks(frame);
-const result = await canvas.render({
-  at: chosenAt, source: material.source, format: material.format, writeMode: "patch",
+const result = await canvas.write({
+  at: chosenAt, content: material.source, format: material.format, writeMode: "patch",
 });
 if (result.ok === false) return { code: result.code, message: result.message };
 return {

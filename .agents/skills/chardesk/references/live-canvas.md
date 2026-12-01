@@ -39,7 +39,7 @@ parallel dimension; do not default to appending below the lowest content.
 Use `canvas_code` when one task needs conditional, repeated, or
 clipboard-aware Canvas operations. Its script receives only
 `canvas.read`, `canvas.search`, `canvas.write`, `canvas.erase`, `canvas.fill`,
-`canvas.render`, `canvas.manage`, `canvas.undo`, and `canvas.clipboard`. `preview` is the default and does not persist writes; use
+`canvas.manage`, `canvas.undo`, and `canvas.clipboard`. `preview` is the default and does not persist writes; use
 `mode: "apply"` when the requested edit is ready to commit. An applied script
 is one undoable checkpoint and returns an `operationId`; a later apply call can
 call `canvas.undo({ operationId })` while that operation is still the latest
@@ -56,21 +56,12 @@ a shell and not a general MCP dispatcher. If Code Mode reports
 locate → read context → write → read returned bounds → verify
 ```
 
-Treat `canvas.write` as one continuous literal-Unicode stroke: non-whitespace
-graphemes overwrite existing Cells with one optional style, while whitespace is
-transparent. Use `canvas.erase` for explicit clearing and `canvas.fill` to style
-existing characters without changing their content. Use `canvas.render` when the
-input is Markdown, ANSI, or another material format.
-
-`canvas.render` accepts `writeMode:"patch"` for sparse material placement or
-`"replace"` (the default) for material whitespace. See the
-[projection contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/mcp/README.md) for exact semantics.
-Updated Code Mode preview and apply honor the same mode; check actual execution
-when the tool process and browser page may be on different versions.
-
-Literal ASCII art, code, and Unicode drawings can be written directly. If the
-input is Markdown or ANSI material, use `canvas.render` so the material renderer
-is explicit. Read the returned bounds immediately after the write to verify the
+Use `canvas.write` for literal Unicode and formatted material. Set `format` to
+`markdown` or `ansi` for material input. Use `writeMode: "replace"` to place
+material whitespace or `"patch"` to skip unstyled whitespace. For literal Unicode
+strokes, use `raw` and `patch`. See the [Canvas writing contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/docs/content/docs/development/architecture/canvas-writing.mdx).
+Use `canvas.erase` for clearing and `canvas.fill` to style existing characters.
+Read the returned bounds immediately after the write to verify the
 rendered characters. Mutation results also include a compact `impact` summary
 (`overwrittenCells`/`overwrittenBounds`, `clearedCells`/`clearedBounds`, and
 `styledCells`/`styledBounds`) and, when history is available, an `operationId`.
@@ -80,12 +71,10 @@ edit on its Canvas/page.
 
 Keep content production separate from Canvas projection. When an external
 artifact already exists, prefer passing its reference so Canvas can consume it
-directly; use inline `content` or `source` only for short, transient input.
+directly; use inline `content` for short, transient input.
 Do not reread, copy, or rewrite a complete artifact merely to call a Canvas
-tool. In the local MCP, pass the artifact path as `sourceRef` to `canvas.write`
-or `canvas.render`; the corresponding inline field and `sourceRef` are mutually
-exclusive. Browser-only WebMCP calls do not have local filesystem access and
-must use inline input.
+tool. Local MCP accepts `sourceRef` or inline `content` for `canvas_write`.
+Browser-only WebMCP calls use inline input.
 
 After writing, use the returned bounds for verification. If the result is a
 sampled projection, narrow the viewport before judging text. If the write is

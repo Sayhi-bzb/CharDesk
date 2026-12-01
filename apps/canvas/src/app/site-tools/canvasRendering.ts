@@ -16,5 +16,5 @@ export const describeCanvasWriteRendering = (rendering: CanvasToolRendering): st
     ? "markdown=all"
     : `markdown=${features.length - disabled.length}/${features.length};disabled=${disabled.join(",")}`;
   const wrap = profile.markdownWrapEnabled ? `wrap=${profile.markdownWrapWidth}` : "wrap=off";
-  return `Write rendering (current settings, not content provenance): mode=${profile.mode} theme=${rendering.getContext().themeMode} ${wrap} ${featureSummary}\nWrite accepts text using these settings; only rendered Cells are stored, not the input source. Source-backed Canvases require source-file editing.`;
+  return `Write rendering (current settings, not content provenance): mode=${profile.mode} theme=${rendering.getContext().themeMode} ${wrap} ${featureSummary}\nChoose the material format with canvas_write.format. Writes store Cells. Source-backed Canvases require source-file editing.`;
 };

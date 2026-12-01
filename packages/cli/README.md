@@ -12,6 +12,10 @@ Structured operations use `chardesk canvas <manage|read|search|write|erase|fill|
 A live TUI owner executes changes in its existing history; unopened files use a temporary
 runtime. See [routing and host limits](../local-runtime/README.md).
 
+Use `canvas write` for literal text or formatted material. For Markdown, send
+`{"at":[0,0],"content":"**Ready**","format":"markdown","writeMode":"replace"}`.
+See the [Canvas writing contract](../../apps/docs/content/docs/development/architecture/canvas-writing.mdx).
+
 Read/search responses include `version`. For a read/modify/write mutation, send it
 back as `baseVersion`; add a stable `requestId` when the request may be retried.
 Both fields belong in the JSON input. A conflict requires rereading; a lost owner

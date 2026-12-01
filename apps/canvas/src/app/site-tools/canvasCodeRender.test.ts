@@ -6,7 +6,7 @@ import { createCanvasCodeTool } from "./canvasCode";
 import frameHelpers from "../../../../../.agents/skills/chardesk/assets/procedural-frame.js?raw";
 import miniatureRaster from "../../../../../.agents/skills/chardesk/assets/miniature-raster.js?raw";
 import cafeScene from "../../../../../.agents/skills/chardesk/assets/miniature-cafe.js?raw";
-import { createCanvasManageTool, createCanvasReadTool, createCanvasRenderTool, createCanvasPreviewRenderTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
+import { createCanvasManageTool, createCanvasReadTool, createCanvasRenderTool, createCanvasPreviewRenderTool, createCanvasPreviewWriteTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
 
 describe("Code Mode material projection", () => {
   const canvases: CanvasRuntime[] = [];
@@ -23,10 +23,11 @@ describe("Code Mode material projection", () => {
     const runtime = createTextRenderingRuntime({ storage: false });
     const rendering = { render: runtime.renderCompact, getProfile: runtime.getProfile, getContext: () => ({ themeMode: "light" as const }) };
     const render = createCanvasRenderTool(canvas, rendering);
-    const execute = vi.spyOn(render, "execute");
+    const write = createCanvasWriteTool(canvas, rendering);
+    const execute = vi.spyOn(write, "execute");
     const code = createCanvasCodeTool({
       read: createCanvasReadTool(canvas, rendering), search: createCanvasSearchTool(canvas),
-      write: createCanvasWriteTool(canvas), manage: createCanvasManageTool(canvas),
+      write, previewWrite: createCanvasPreviewWriteTool(canvas, rendering), manage: createCanvasManageTool(canvas),
       render, previewRender: createCanvasPreviewRenderTool(canvas, rendering),
       history: canvas.commands.history,
     });
@@ -63,7 +64,7 @@ describe("Code Mode material projection", () => {
       const raster=createMiniatureRaster({width:220,height:180,scale:10,origin:[110,112]});
       const frame=drawMiniatureCafe(raster);
       const material=encodeHalfBlocks(frame);
-      const result=await canvas.render({at:[0,0],source:material.source,format:material.format,writeMode:'patch'});
+      const result=await canvas.write({at:[0,0],content:material.source,format:material.format,writeMode:'patch'});
       return {writtenCells:result.writtenCells,skippedWhitespaceCells:result.skippedWhitespaceCells};
     `].join("\n");
     const preview = await code.execute({ script, timeoutMs: 10000 });

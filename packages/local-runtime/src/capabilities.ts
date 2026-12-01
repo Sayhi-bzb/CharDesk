@@ -2,6 +2,8 @@ import {
   literalRows,
   isCanvasStrokeStyle,
   fillRows,
+  parseCanvasWriteMaterial,
+  styleCanvasWriteRows,
 } from '../../canvas-capabilities/src/projection.ts';
 import {
   parseCanvasReadRequest,
@@ -32,6 +34,24 @@ import { WelcomeAppearance } from '@chardesk/canvas-templates/welcome-appearance
 import { normalizeContentRgb } from '@chardesk/rendering/theme';
 import { contentFailure, requestFingerprint, type LocalRequestContext } from './request.ts';
 import { runCodeTransaction } from './codeTransaction.ts';
+
+function prepareLocalWrite(input: Record<string, unknown>, legacyRender: boolean) {
+  const at = input.at;
+  if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isSafeInteger))
+    throw new Error('Expected at: [x,y].');
+  const material = parseCanvasWriteMaterial(input, legacyRender);
+  const { content, format, style, writeMode } = material;
+  const position = { x: at[0], y: at[1] };
+  if (!legacyRender && format === 'raw')
+    return prepareCanvasRowsWrite(position, literalRows(content, style ?? {}, COLOR_PRIMARY_TEXT), writeMode);
+  return compileCharDeskText(content, {
+    format: format === 'raw' ? 'plain' : (format ?? 'auto'),
+  }).then(({ rows }) => prepareCanvasRowsWrite(
+    position,
+    styleCanvasWriteRows(rows, style, COLOR_PRIMARY_TEXT),
+    writeMode
+  ));
+}
 
 export function localCapabilities(
   workspace: LocalCanvasHost,
@@ -309,29 +329,9 @@ function buildLocalCapabilities(
                 );
                 prepared = prepareCanvasRowsWrite({ x: x!, y: y! }, rows, 'patch');
               }
-            } else if (contract.name === 'canvas_render') {
-              if (typeof input.source !== 'string')
-                return { ok: false, code: 'invalid_input', message: 'Expected source.' };
-              const rendered = await compileCharDeskText(input.source, {
-                format: (input.format === 'raw' ? 'plain' : (input.format ?? 'auto')) as 'auto',
-              });
-              prepared = prepareCanvasRowsWrite(
-                { x: x!, y: y! },
-                rendered.rows.map((row) => ({
-                  ...row,
-                  spans: row.spans.map((span) => ({
-                    ...span,
-                    color: span.color ?? COLOR_PRIMARY_TEXT,
-                  })),
-                })),
-                input.writeMode === 'patch' ? 'patch' : 'replace'
-              );
             } else {
-              if (typeof input.content !== 'string')
-                return { ok: false, code: 'invalid_input', message: 'Expected literal content.' };
-              if (!isCanvasStrokeStyle(input.style)) throw new Error('Invalid style.');
-              const rows = literalRows(input.content, input.style ?? {}, COLOR_PRIMARY_TEXT);
-              prepared = prepareCanvasRowsWrite({ x: x!, y: y! }, rows, 'patch');
+              const preparation = prepareLocalWrite(input, contract.name === 'canvas_render');
+              prepared = preparation instanceof Promise ? await preparation : preparation;
             }
             const impact =
               contract.name === 'canvas_fill'
@@ -385,7 +385,7 @@ function buildLocalCapabilities(
             if (transition && receipt && context?.agent && canvasId)
               sessions.agents.publishActivity({
                 kind:
-                  contract.name === 'canvas_render'
+                  contract.name === 'canvas_render' || (contract.name === 'canvas_write' && input.format !== undefined && input.format !== 'raw')
                     ? 'render'
                     : contract.name === 'canvas_erase'
                       ? 'erase'
@@ -456,38 +456,15 @@ function buildLocalCapabilities(
     manage: tool('manage'),
     previewWrite: {
       ...tool('write'),
-      execute: (input) => {
-        if (
-          !Array.isArray(input.at) ||
-          typeof input.content !== 'string' ||
-          !isCanvasStrokeStyle(input.style)
-        )
-          throw new Error('Invalid stroke.');
-        const prepared = prepareCanvasRowsWrite(
-          { x: input.at[0] as number, y: input.at[1] as number },
-          literalRows(input.content, input.style ?? {}, COLOR_PRIMARY_TEXT),
-          'patch'
-        );
+      execute: async (input) => {
+        const prepared = await prepareLocalWrite(input, false);
         return { ...prepared, patch: undefined, preview: true };
       },
     },
     previewRender: {
       ...tool('render'),
       execute: async (input) => {
-        if (!Array.isArray(input.at) || typeof input.source !== 'string')
-          throw new Error('Invalid render input.');
-        const rendered = await compileCharDeskText(input.source, {
-          format: (input.format === 'raw' ? 'plain' : (input.format ?? 'auto')) as 'auto',
-        });
-        const rows = rendered.rows.map((row) => ({
-          ...row,
-          spans: row.spans.map((span) => ({ ...span, color: span.color ?? COLOR_PRIMARY_TEXT })),
-        }));
-        const prepared = prepareCanvasRowsWrite(
-          { x: input.at[0] as number, y: input.at[1] as number },
-          rows,
-          input.writeMode === 'patch' ? 'patch' : 'replace'
-        );
+        const prepared = await prepareLocalWrite(input, true);
         return { ...prepared, patch: undefined, preview: true };
       },
     },

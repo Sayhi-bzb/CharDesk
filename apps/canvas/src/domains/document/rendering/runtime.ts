@@ -215,7 +215,7 @@ export class TextRenderingRuntime {
       semanticSpans: context.semanticSpans,
       defaultStyle: { color: defaultColor },
       pipelineDefaultStyles: {
-        markdown: { color: theme.foreground },
+        markdown: { color: context.defaultForeground ?? theme.foreground },
       },
       markdown: {
         ...createTextProfileMarkdownOptions(profile, {

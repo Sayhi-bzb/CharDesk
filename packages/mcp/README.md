@@ -157,19 +157,11 @@ Canvas management also exposes Slide pages through `canvas_manage`:
 use `list_pages` to discover stable `pageId` and `name` values, then pass
 `pageId` to content tools without changing the user's active page.
 
-Canvas editing is split into Projection operations: `canvas_write` draws
-one literal-Unicode stroke with one optional style; whitespace is transparent.
-It accepts either `content` or `sourceRef`. `sourceRef` is a local file path;
-the local MCP reads the UTF-8 file and forwards the result as the stroke, so an
-agent can send script output without copying it into a tool argument.
-`canvas_erase` clears a rectangle, `canvas_fill` styles existing characters, and
-`canvas_render` converts material such as Markdown or
-ANSI into Projection Cells. `render` accepts either `source` or `sourceRef` using
-the same local-file rule. `canvas_render` accepts `writeMode: "replace" | "patch"`
-(default `"replace"`). Patch skips whitespace without a visible background or text
-decoration, preserving existing content there; colored half-blocks and explicitly
-styled spaces remain content. It does not clear an old image footprint. Code Mode
-passes this mode to both preview and apply.
+`canvas_write` accepts inline `content` or a UTF-8 `sourceRef` path. Specify
+`format: "markdown"` or `"ansi"` for formatted materials. The default is `raw`.
+`writeMode` defaults to `patch` and accepts `replace`. The [Canvas writing contract](../../apps/docs/content/docs/development/architecture/canvas-writing.mdx)
+defines styles, whitespace, and the `canvas_render` compatibility entry.
+`canvas_erase` clears a rectangle and `canvas_fill` styles existing characters.
 
 
 ## Code Mode

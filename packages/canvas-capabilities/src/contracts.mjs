@@ -88,13 +88,15 @@ const localToolContracts = [
   },
   {
     name: 'canvas_write', title: 'Write Canvas text', readOnly: false,
-    description: 'Write one continuous literal-Unicode stroke at [x,y] in the Projection layer. Pass pageId for a specific Slide page. Provide content or sourceRef (a local file path); the local MCP reads sourceRef and forwards its text without requiring the agent to copy or rewrite it. Non-whitespace graphemes overwrite existing Cells with one optional style. Whitespace without bgColor, href, or enabled text attributes is transparent; styled whitespace is written and can replace existing characters. Results report affected logical Cell counts/bounds and persistence. Checkpoint-capable hosts also report changed; operationId identifies a retained undoable change. Use canvas_erase to remove Cells, canvas_fill to style existing characters, and canvas_render for material input.',
+    description: 'Write text or formatted material at [x,y] in the Projection layer. Pass pageId for a specific Slide page. Provide content or a local sourceRef. Format defaults to raw and also accepts markdown, ansi, and auto. The optional style supplies defaults for new Cells. Patch is the default and skips unstyled whitespace. Replace writes material whitespace within its footprint. Results report affected Cells and persistence. Checkpoint-capable hosts also report changed and an operationId for undo. Use canvas_fill to style existing characters.',
     inputSchema: { type: 'object', properties: {
       at: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2 },
       canvasId: { type: 'string', minLength: 1, description: 'Optional short persistent Canvas ID.' },
       pageId: { type: 'string', minLength: 1, description: 'Optional stable Slide page ID.' },
-      content: { type: 'string', description: 'Literal Unicode text. Mutually exclusive with sourceRef.' },
-      sourceRef: { type: 'string', minLength: 1, description: 'Local file path whose UTF-8 text is used as the stroke. Mutually exclusive with content.' },
+      content: { type: 'string', description: 'Inline text or material. Mutually exclusive with sourceRef.' },
+      sourceRef: { type: 'string', minLength: 1, description: 'Local UTF-8 text file. Mutually exclusive with content.' },
+      format: { type: 'string', enum: ['auto', 'raw', 'ansi', 'markdown'], default: 'raw' },
+      writeMode: { type: 'string', enum: ['replace', 'patch'], default: 'patch' },
       style: cellStyle,
     }, required: ['at'], additionalProperties: false },
   },

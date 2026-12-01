@@ -1,8 +1,44 @@
 import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
 import type { Point } from '@chardesk/cell-plane/types';
 import { getTextCellWidth } from '@chardesk/protocol';
-import { CanvasWriteError, type CanvasStrokeStyle } from '@chardesk/editor-core/writeText';
+import { CanvasWriteError, type CanvasStrokeStyle, type CanvasWriteMode } from '@chardesk/editor-core/writeText';
 import type { RichTextRow } from '@chardesk/editor-core/textCommandTypes';
+
+export function parseCanvasWriteMaterial(input: Record<string, unknown>, legacyRender = false): {
+  content: string;
+  format: 'raw' | 'markdown' | 'ansi' | 'auto' | undefined;
+  writeMode: CanvasWriteMode;
+  style: CanvasStrokeStyle | undefined;
+} {
+  const content = legacyRender ? input.source : input.content;
+  const format = input.format === undefined && !legacyRender ? 'raw' : input.format;
+  const writeMode = input.writeMode === undefined
+    ? (legacyRender ? 'replace' : 'patch')
+    : input.writeMode;
+  if (
+    typeof content !== 'string' || !isCanvasStrokeStyle(input.style) ||
+    (format !== undefined && format !== 'raw' && format !== 'auto' && format !== 'markdown' && format !== 'ansi') ||
+    (writeMode !== 'patch' && writeMode !== 'replace')
+  ) throw new CanvasWriteError('invalid_input', 'Expected text, an optional style, format raw|auto|markdown|ansi, and writeMode patch|replace.');
+  return { content, format, writeMode, style: input.style };
+}
+
+export function styleCanvasWriteRows(
+  rows: readonly { y: number; spans: readonly (Omit<RichTextRow['spans'][number], 'color'> & { color?: string })[] }[],
+  style: CanvasStrokeStyle | undefined,
+  fallbackColor: string,
+): RichTextRow[] {
+  return rows.map((row) => ({
+    y: row.y,
+    spans: row.spans.map((span) => ({
+      ...span,
+      color: span.color ?? style?.color ?? fallbackColor,
+      bgColor: span.bgColor ?? style?.bgColor,
+      href: span.href ?? style?.href,
+      attrs: style?.attrs ? { ...style.attrs, ...span.attrs } : span.attrs,
+    })),
+  }));
+}
 export const isCanvasStrokeStyle = (value: unknown): value is CanvasStrokeStyle => {
   if (value === undefined) return true;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;

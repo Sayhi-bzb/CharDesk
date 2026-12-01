@@ -550,7 +550,7 @@ const CANVAS_WRITE_TOOL_RAW = {
   name: CANVAS_WRITE_TOOL_NAME,
   title: 'Write Canvas stroke',
   description:
-    'Write one continuous literal-Unicode stroke at [x,y] in the Projection layer. Pass pageId for a specific Slide page; omit it for the active page. Non-whitespace graphemes are written with one optional style and overwrite existing Cells. Unstyled whitespace is transparent; whitespace with a background, link or enabled text attribute is written. Results report impact counts/bounds and an operationId when the edit can be undone with canvas_undo. Use canvas_erase to remove Cells, canvas_fill to style existing characters, and canvas_render for Markdown/ANSI/material input. Source-backed Canvases require source-file editing; Slide overflow is rejected without writing.',
+    'Write literal Unicode or formatted material at [x,y] in the Projection layer.',
   readOnly: false,
   inputSchema: {
     type: 'object',
@@ -575,9 +575,10 @@ const CANVAS_WRITE_TOOL_RAW = {
       },
       content: {
         type: 'string',
-        description:
-          'Literal Unicode text. Markdown, ANSI, and other material syntax are not parsed by this operation.',
+        description: 'Inline text or material.',
       },
+      format: { enum: ['auto', 'raw', 'ansi', 'markdown'], default: 'raw' },
+      writeMode: { enum: ['patch', 'replace'], default: 'patch' },
       style: {
         type: 'object',
         properties: {

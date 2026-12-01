@@ -23,6 +23,7 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
   for (const [name, input, resolved] of [
     ['canvas_write', { at: [4, 2], content: 'GPU' }, { at: [4, 2], content: 'GPU' }],
     ['canvas_write', { at: [4, 3], sourceRef: sourcePath }, { at: [4, 3], content: 'script output\nsecond line' }],
+    ['canvas_write', { at: [4, 3], sourceRef: sourcePath, format: 'markdown', writeMode: 'replace', style: { color: '#aabbcc' } }, { at: [4, 3], content: 'script output\nsecond line', format: 'markdown', writeMode: 'replace', style: { color: '#aabbcc' } }],
     ['canvas_render', { at: [4, 6], sourceRef: sourcePath, format: 'raw' }, { at: [4, 6], source: 'script output\nsecond line', format: 'raw' }],
     ['canvas_render', { at: [4, 6], sourceRef: sourcePath, format: 'ansi', writeMode: 'patch' }, { at: [4, 6], source: 'script output\nsecond line', format: 'ansi', writeMode: 'patch' }],
     ['canvas_render', { at: [4, 6], source: ' X ', writeMode: 'replace' }, { at: [4, 6], source: ' X ', writeMode: 'replace' }],

@@ -1,22 +1,21 @@
 ---
 title: Canvas Writing
-description: Draw a literal Projection stroke at an original Cell coordinate.
+description: Write literal text or formatted material at an original Cell coordinate.
 ---
 
-| Read this page when | An Agent needs to draw literal text at a known Canvas coordinate. |
+| Read this page when | An Agent needs to place text or formatted material at a known Canvas coordinate. |
 | --- | --- |
-| First answer | `canvas_write` appends one literal Unicode stroke to the Projection layer. |
-| Boundary | It does not parse Markdown or ANSI; use `canvas_render` for material input. |
+| First answer | `canvas_write` converts input into Projection Cells and applies one write. |
+| Boundary | The source format and whitespace policy are independent. |
 | Follow-up | Read the [WebMCP contract](/development/architecture/webmcp), then verify coordinate and style handling. |
 
 `canvas_write` belongs to the Canvas group in the [WebMCP contract](/development/architecture/webmcp).
-It draws one continuous literal-Unicode stroke into the Projection layer.
-For Markdown, ANSI, or other material input, use `canvas_render`.
+Its format selection follows the [text rendering pipeline](/development/architecture/text-rendering-pipeline).
 
 ## Position and content
 
 ```json
-{ "at": [100, 50], "content": "ABC\nDE", "style": { "color": "red" } }
+{ "at": [100, 50], "content": "**Ready**", "format": "markdown", "writeMode": "replace" }
 ```
 
 `at` is the required starting `[x,y]` in original Cell coordinates. For a Slide
@@ -36,14 +35,15 @@ stroke. `content` and `sourceRef` are mutually exclusive. This lets a local
 script produce output once and write it to Canvas without the agent copying the
 output into a second tool call. Browser-only WebMCP calls must provide `content`.
 
-`canvas_render` follows the same contract with `source` and
-`sourceRef`, then applies the selected `format` (`raw`, `ansi`, or `markdown`).
+`format` defaults to `raw` and accepts `markdown`, `ansi`, and `auto`.
+`writeMode` defaults to `patch`, which skips unstyled whitespace. `replace`
+writes whitespace in the input footprint. `style` supplies defaults for new
+Cells. Styles from the material take precedence for the fields they set.
+Use `canvas_erase` to clear a rectangle and `canvas_fill` to style existing
+characters. Slide overflow rejects the complete write before mutation.
 
-Non-whitespace graphemes overwrite existing Cells. Whitespace is transparent and
-does not erase existing content. `style` applies one brush style to the entire
-stroke. Use `canvas_erase` to clear a rectangle and
-`canvas_fill` to style existing characters without changing them.
-Slide overflow rejects the complete stroke before mutation.
+The compatibility entry `canvas_render` takes `source` or `sourceRef`, uses
+`replace` by default, and retains its host's format default.
 
 Only Projection Cells persist; the literal input is not retained as editable
 source. This is not a source-document write API.
