@@ -1,5 +1,5 @@
 import { captureSelectionSnapshot, renderSelectionSnapshot } from './snapshot.ts';
-import type { PasteEvent, KeyEvent } from '@opentui/core';
+import { KeyEvent, type PasteEvent } from '@opentui/core';
 import { connectBindings } from '@chardesk/editor-input';
 import { createTerminalInput } from '@chardesk/editor-input/terminal';
 import type { TerminalClipboardAccess } from './clipboard.ts';
@@ -26,6 +26,18 @@ const unavailableClipboard: TerminalClipboardAccess = {
   read: async () => ({ error: 'clipboard-failed' }),
   write: async () => ({ status: 'unavailable' }),
 };
+
+function isUnmodifiedKey(key: KeyEvent, name: string) {
+  return (
+    key.name === name &&
+    !key.ctrl &&
+    !key.shift &&
+    !key.meta &&
+    !key.option &&
+    !key.super &&
+    !key.hyper
+  );
+}
 
 export function attachControls(
   surface: CanvasSurface,
@@ -217,7 +229,7 @@ export function attachControls(
     () => surface.activateDock(),
     () => Boolean(surface.focusedDockControl)
   );
-  const clipboardAction = (kind: 'copy' | 'cut' | 'paste', providedText?: string, ansi = false) => {
+  const clipboardAction = (kind: 'copy' | 'cut' | 'paste', providedText?: string, format?: 'ansi' | 'markdown') => {
     if (inspector.clipboardAction(kind)) return;
     if (surface.panel) {
       workspaceControls?.clipboardAction(kind);
@@ -227,7 +239,7 @@ export function attachControls(
     const request = ++clipboardRequest;
     let result: ReturnType<typeof model.commands.copy>;
     if (providedText !== undefined) result = model.commands.pasteProvided(providedText);
-    else if (kind === 'copy') result = model.commands.copy({ ansi, rich: !ansi });
+    else if (kind === 'copy') result = model.commands.copy({ ansi: format === 'ansi', markdown: format === 'markdown', rich: !format });
     else result = model.commands[kind]();
     if (result.status === 'pending') {
       surface.feedback.show(() => copy.clipboardWorking, 'progress');
@@ -392,15 +404,27 @@ export function attachControls(
       },
       () => Boolean(!surface.placement && model.selectionStyle.attributes)
     );
-  bind('escape', ['Escape'], () => {
-    if (surface.clearDockFocus()) return;
-    if (surface.help) surface.help = false;
-    else if (model.gestureState.type !== 'idle') surface.cancelGesture();
-    else {
+  const cancelCanvas = () => {
+    if (surface.clearDockFocus()) return true;
+    if (surface.hasActiveGesture) {
       surface.cancelGesture();
-      model.commands.escape();
+      return true;
     }
-  });
+    if (model.selection || model.inserting) {
+      model.commands.escape();
+      return true;
+    }
+    return false;
+  };
+  bind(
+    'escape',
+    ['Escape'],
+    () => {
+      if (!cancelCanvas() && editOnly()) surface.setTool('hand');
+    },
+    undefined,
+    false
+  );
   for (const kind of ['copy', 'cut'] as const)
     action(
       kind,
@@ -418,10 +442,11 @@ export function attachControls(
     () => model.commands.erase(),
     () => Boolean(model.selection)
   );
+  bind('copy-markdown', [], () => clipboardAction('copy', undefined, 'markdown'), () => Boolean(model.selection));
   bind(
     'copy-ansi',
     [],
-    () => clipboardAction('copy', undefined, true),
+    () => clipboardAction('copy', undefined, 'ansi'),
     () => Boolean(model.selection)
   );
   bind(
@@ -450,14 +475,10 @@ export function attachControls(
         try {
           const appearance = await surface.appearance.ensurePalette();
           if (!current()) throw new Error('stale-target');
-          if (appearance.status !== 'ready' || !appearance.palette)
-            throw new Error('palette-unavailable');
+          if (!appearance.artifactPalette) throw new Error('palette-unavailable');
           appearanceRevision = appearance.revision;
-          const snapshot = captureSelectionSnapshot(model, surface.contentReader);
-          const image = renderSelectionSnapshot(snapshot, {
-            color: appearance.palette.foreground,
-            background: appearance.palette.background,
-          });
+          const snapshot = captureSelectionSnapshot(model, surface.contentReader, appearance.resolveColor);
+          const image = renderSelectionSnapshot(snapshot, appearance.artifactPalette);
           if (!current()) throw new Error('stale-target');
           copying = true;
           const result = await clipboardPort.writeImage!(image, current);
@@ -584,36 +605,62 @@ export function attachControls(
       }
     })
   );
-  const detachIntercept = keymap.intercept('key', ({ event: key, consume }) => {
+  const handCanvasHasFocus = () =>
+    surface.tool === 'hand' &&
+    !surface.panel &&
+    !surface.placement &&
+    !menu.isOpen &&
+    !surface.input.dockFocus &&
+    !surface.input.focusOwner &&
+    !surface.hasActiveGesture;
+  const acceptsDefaultKey = (binding: { id: string; userDefined?: boolean }, key: KeyEvent) =>
+    binding.userDefined ||
+    !(
+      (binding.id === 'terminal.edit' && isUnmodifiedKey(key, 'i')) ||
+      (binding.id === 'terminal.quit' && isUnmodifiedKey(key, 'q'))
+    ) ||
+    handCanvasHasFocus();
+  const showQuitShortcut = () => {
+    const shortcut = surface.shortcuts.quit;
+    if (shortcut.keys.length) {
+      const label = shortcut.keys.includes('Ctrl+Q') ? 'Ctrl+Q' : shortcut.label;
+      surface.feedback.show(() => surface.t`${label} to quit`);
+    }
+  };
+  const detachIntercept = keymap.intercept('key', ({ event, consume }) => {
     surface.activityEffects?.finishMutations();
-    if (surface.inputModifiers.observeKey(key, surface.inputPolicy)) {
+    if (surface.inputModifiers.observeKey(event, surface.inputPolicy)) {
       consume();
       return;
     }
+    const binding = bindings.resolveEvent(event);
+    const unboundCtrlC =
+      !binding &&
+      event.ctrl &&
+      event.name === 'c' &&
+      !event.shift &&
+      !event.meta &&
+      !event.option &&
+      !event.super &&
+      !event.hyper &&
+      !surface.closing &&
+      !settingsDialog.recordingShortcut;
+    const interrupt = unboundCtrlC && surface.platform === 'darwin';
+    if (event.eventType === 'repeat' && (interrupt || isUnmodifiedKey(event, 'escape'))) {
+      consume();
+      return;
+    }
+    const key = interrupt ? new KeyEvent({ ...event, name: 'escape', ctrl: false }) : event;
     if (key.eventType === 'repeat' && key.name === dockClosingKey) {
       consume();
       return;
     }
     dockClosingKey = null;
-    const binding = bindings.resolveEvent(key);
-    if (
-      !binding &&
-      key.name === 'c' &&
-      key.ctrl &&
-      !key.shift &&
-      !key.meta &&
-      !key.option &&
-      !key.super &&
-      !surface.closing &&
-      !settingsDialog.recordingShortcut
-    ) {
-      const quitShortcut = surface.shortcuts.quit;
-      if (quitShortcut.keys.length) {
-        keymap.clearPendingSequence();
-        surface.feedback.show(() => surface.t`${quitShortcut.label} to quit`);
-        consume();
-        return;
-      }
+    if (unboundCtrlC) keymap.clearPendingSequence();
+    if (unboundCtrlC && !interrupt && surface.shortcuts.quit.keys.length) {
+      showQuitShortcut();
+      consume();
+      return;
     }
     if (!surface.input.admit('key', binding?.id.replace(/^terminal\./, '') ?? key.name)) {
       consume();
@@ -635,6 +682,11 @@ export function attachControls(
       return;
     }
     if (inspector.key(key, binding?.id.replace(/^terminal\./, ''))) {
+      consume();
+      return;
+    }
+    if (interrupt) {
+      if (!workspaceControls?.key(key) && !cancelCanvas()) showQuitShortcut();
       consume();
       return;
     }
@@ -664,6 +716,7 @@ export function attachControls(
       targetKind: 'canvas-surface' as const,
       phase: 'keydown' as const,
     }),
+    acceptsEvent: acceptsDefaultKey,
     repeat: (key) => key.eventType === 'repeat',
     execute: (binding, key) => {
       if (

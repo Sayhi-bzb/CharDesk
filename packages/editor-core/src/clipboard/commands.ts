@@ -1,3 +1,4 @@
+import type { MarkdownBlock } from '../markdownBlocks.js';
 import {
   buildClipboardPayload,
   hasClipboardSource,
@@ -70,6 +71,7 @@ export const createClipboardCommands = (options: {
   isActive?: () => boolean;
   requests?: ClipboardRequestScope;
   getState: () => ClipboardState;
+  getMarkdownBlocks?: () => readonly MarkdownBlock[];
   mutations: ClipboardMutationPort;
   port: ClipboardPort;
   onFailure?: (reason: 'clipboard-failed' | 'stale-target' | 'prepare-failed') => void;
@@ -87,7 +89,7 @@ export const createClipboardCommands = (options: {
   };
   const applied = (changed: boolean): ClipboardCommandResult => ({ status: 'applied', changed });
   const payload = (state: ClipboardState, format: ClipboardPayloadFormat = 'plain') =>
-    buildClipboardPayload(state.reader, state.selections, state.cursor, state.foreground, format);
+    buildClipboardPayload(state.reader, state.selections, state.cursor, state.foreground, format, format === 'markdown' ? options.getMarkdownBlocks?.() : undefined);
 
   const paste = async (
     read: (state: ClipboardState) => ReturnType<ClipboardPort['read']>
@@ -160,17 +162,17 @@ export const createClipboardCommands = (options: {
       return hasClipboardSource(s.selections, s.cursor);
     },
     copy: async (
-      request: { rich?: boolean; ansi?: boolean } = {}
+      request: { rich?: boolean; ansi?: boolean; markdown?: boolean } = {}
     ): Promise<ClipboardCommandResult> => {
       let data: ClipboardPayload | null;
       try {
-        data = payload(getState(), request.ansi ? 'ansi' : 'plain');
+        data = payload(getState(), request.markdown ? 'markdown' : request.ansi ? 'ansi' : 'plain');
       } catch {
         return fail('prepare-failed');
       }
       if (!data) return { status: 'noop', reason: 'empty-source' };
       try {
-        const result = await port.write(data, { rich: !!request.rich, ansi: !!request.ansi });
+        const result = await port.write(data, { rich: !!request.rich && !request.markdown, ansi: !!request.ansi && !request.markdown });
         if (result.status === 'written')
           return { ...applied(false), ...(result.warning ? { warning: result.warning } : {}) };
         if (result.status === 'dispatched') return { status: 'dispatched', changed: false };

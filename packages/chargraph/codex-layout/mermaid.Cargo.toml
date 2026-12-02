@@ -1,0 +1,6 @@
+[package]
+name = "codex-mermaid"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+unicode-width = "0.2"

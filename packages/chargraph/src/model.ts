@@ -29,6 +29,8 @@ export type CharGraphDiagnostic = {
   length?: number;
 };
 
+export type CharGraphTableFragment = readonly [row: number, column: number, y: number, x: number, width: number];
+
 export type CharGraphRenderResult = {
   fragments: CharGraphFragment[];
   recognized: boolean;
@@ -36,6 +38,7 @@ export type CharGraphRenderResult = {
   preferredInlineAlignment?: CharGraphInlineAlignment;
   visualGroups?: CharGraphVisualGroup[];
   headings?: CharGraphHeading[];
+  tableFragments?: CharGraphTableFragment[];
 };
 
 export interface CharGraphRenderer<TOptions = undefined> {

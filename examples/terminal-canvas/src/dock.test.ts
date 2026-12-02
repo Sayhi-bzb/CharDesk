@@ -144,7 +144,7 @@ test('Enter and Space activate the same dock commands without leaking repeat key
     expect(f.surface.focusedDockControl).toBeNull();
     expect(f.model.plane.materialize()).toEqual(content);
     await f.setup.renderOnce();
-    expect(f.setup.renderer.getCursorState().visible).toBe(true);
+    expect(f.setup.renderer.getCursorState().visible).toBe(false);
     f.setup.mockInput.pressTab();
     f.setup.mockInput.pressKey(' ');
     f.repeat('space', ' ');

@@ -8,6 +8,16 @@ import { useDocumentSource } from "./useDocumentSource";
 
 const hosts: ApplicationEditorHost[] = [];
 
+const mockReaderFetch = (documentFetch: (url: URL, init?: RequestInit) => Promise<Response>) => {
+  const ready = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", (url: URL, init?: RequestInit) => {
+    if (url.href === new URL("ready", document.baseURI).href) return ready(url, init);
+    if (url.href === new URL("document", document.baseURI).href) return documentFetch(url, init);
+    return Promise.resolve(new Response(null, { status: 404 }));
+  });
+  return ready;
+};
+
 const createHost = () => {
   const host = createApplicationEditorHost({
     initialSessions: [{
@@ -40,7 +50,7 @@ describe("Native document projection", () => {
         },
       }))
       .mockResolvedValue(new Response(null, { status: 304 }));
-    vi.stubGlobal("fetch", fetchMock);
+    const ready = mockReaderFetch(fetchMock);
     const host = createHost();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <CanvasRuntimeProvider runtime={host.canvas}>{children}</CanvasRuntimeProvider>
@@ -62,7 +72,8 @@ describe("Native document projection", () => {
 
     const reader = host.canvas.getState().contentSurface.reader;
     await act(async () => vi.advanceTimersByTimeAsync(500));
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ready).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pathname: "/ready" }), { method: "POST" });
     expect(host.canvas.getState().contentSurface.reader).toBe(reader);
   });
 
@@ -73,12 +84,11 @@ describe("Native document projection", () => {
         status: 200,
         headers: { ETag: '"valid"' },
       }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response("[999mbroken", {
         status: 200,
         headers: { ETag: '"broken"' },
       }));
-    vi.stubGlobal("fetch", fetchMock);
+    mockReaderFetch(fetchMock);
     const host = createHost();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <CanvasRuntimeProvider runtime={host.canvas}>{children}</CanvasRuntimeProvider>
@@ -103,12 +113,11 @@ describe("Native document projection", () => {
         status: 200,
         headers: { ETag: '"first"' },
       }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response("B", {
         status: 200,
         headers: { ETag: '"second"' },
       }));
-    vi.stubGlobal("fetch", fetchMock);
+    mockReaderFetch(fetchMock);
     const host = createHost();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <CanvasRuntimeProvider runtime={host.canvas}>{children}</CanvasRuntimeProvider>
@@ -158,12 +167,11 @@ describe("Native document projection", () => {
         status: 200,
         headers: { ETag: '"first"' },
       }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response(deck("Details v2"), {
         status: 200,
         headers: { ETag: '"second"' },
       }));
-    vi.stubGlobal("fetch", fetchMock);
+    mockReaderFetch(fetchMock);
     const host = createHost();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <CanvasRuntimeProvider runtime={host.canvas}>{children}</CanvasRuntimeProvider>
@@ -184,6 +192,8 @@ describe("Native document projection", () => {
     const current = host.canvas.getState().canvasSessions[0];
     if (current?.mode !== "slide") throw new Error("Expected a Slide session");
     const currentDeck = host.canvas.getState().slideDeck!;
+    expect(Array.from(host.canvas.getState().contentSurface.reader.materialize().values())
+      .some((cell) => cell.char === "2")).toBe(true);
     expect(currentDeck.slides.find(
       ({ id }) => id === currentDeck.activeSlideId,
     )?.name).toBe("Details");

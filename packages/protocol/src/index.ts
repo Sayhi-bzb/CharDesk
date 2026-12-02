@@ -1,3 +1,4 @@
+export { colorReferences, isColorReference } from "./style-references.js";
 export {
   CHARDESK_TEXT_PROTOCOL_VERSION,
   parseCharDeskText,

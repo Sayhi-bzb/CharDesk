@@ -1,4 +1,5 @@
-import type { GridCell, GridCellSource, NodeBounds, Point, TextAttributes } from './types.js';
+import { isColorReference } from "@chardesk/protocol";
+import type { ForegroundMode, GridCell, GridCellSource, NodeBounds, Point, TextAttributes } from './types.js';
 import type { CellChanges } from '@chardesk/cell-core';
 import {
   getGraphemeCellWidth as getCellOccupancy,
@@ -31,6 +32,9 @@ export type StyledCellSpan = {
   x: number;
   text: string;
   color: string;
+  foregroundMode?: ForegroundMode;
+  foregroundRef?: string;
+  backgroundRef?: string;
   bgColor?: string;
   attrs?: TextAttributes;
   href?: string;
@@ -54,6 +58,8 @@ export type EncodedCellPlaneOperation = {
   bounds: NodeBounds;
   format: typeof CELL_PLANE_BINARY_FORMAT;
   payload: Uint8Array;
+  foregroundModes?: Uint8Array;
+  colorRefs?: readonly (readonly [string | null, string | null])[];
 };
 
 export type CellPlaneOperation = LegacyCellPlaneOperation | EncodedCellPlaneOperation;
@@ -158,7 +164,10 @@ class BinaryReader {
 const styleKey = (span: StyledCellSpan) =>
   JSON.stringify([
     span.color,
+    span.foregroundMode ?? null,
     span.bgColor ?? null,
+    span.foregroundRef ?? null,
+    span.backgroundRef ?? null,
     span.href ?? null,
     span.attrs?.bold ?? false,
     span.attrs?.italic ?? false,
@@ -178,6 +187,9 @@ const encodeCellPlaneRows = (rows: readonly CellRowMutation[]) => {
       styleIds.set(key, styles.length);
       styles.push({
         color: span.color,
+        ...(span.foregroundMode ? { foregroundMode: span.foregroundMode } : {}),
+        ...(span.foregroundRef ? { foregroundRef: span.foregroundRef } : {}),
+        ...(span.backgroundRef ? { backgroundRef: span.backgroundRef } : {}),
         ...(span.bgColor ? { bgColor: span.bgColor } : {}),
         ...(span.attrs ? { attrs: { ...span.attrs } } : {}),
         ...(span.href ? { href: span.href } : {}),
@@ -216,7 +228,15 @@ const encodeCellPlaneRows = (rows: readonly CellRowMutation[]) => {
       writeString(output, span.text);
     }
   }
-  return Uint8Array.from(output);
+  const foregroundModes = Uint8Array.from(styles, style =>
+    style.foregroundMode === 'theme' ? 1 : style.foregroundMode === 'fixed' ? 2 : 0
+  );
+  const colorRefs = styles.map(style => [style.foregroundRef ?? null, style.backgroundRef ?? null] as const);
+  return {
+    payload: Uint8Array.from(output),
+    ...(colorRefs.some(([fg, bg]) => fg || bg) ? { colorRefs } : {}),
+    ...(foregroundModes.some(Boolean) ? { foregroundModes } : {}),
+  };
 };
 
 type EncodedOperationView = {
@@ -227,11 +247,19 @@ type EncodedOperationView = {
 
 const encodedViews = new WeakMap<EncodedCellPlaneOperation, EncodedOperationView>();
 
-const readEncodedStyles = (reader: BinaryReader) => {
+const readEncodedStyles = (reader: BinaryReader, { foregroundModes, colorRefs }: EncodedCellPlaneOperation) => {
   for (const byte of CELL_PLANE_BINARY_MAGIC) {
     if (reader.readByte() !== byte) throw new Error('Unsupported CellPlane payload');
   }
-  return Array.from({ length: reader.readUnsigned() }, () => {
+  const count = reader.readUnsigned();
+  if (foregroundModes !== undefined && (!(foregroundModes instanceof Uint8Array) ||
+    foregroundModes.length !== count || foregroundModes.some(mode => mode > 2)))
+    throw new Error('Invalid CellPlane foreground modes');
+  if (colorRefs !== undefined && (!Array.isArray(colorRefs) || colorRefs.length !== count ||
+    colorRefs.some(pair => !Array.isArray(pair) || pair.length !== 2 ||
+      !pair.every(ref => ref === null || isColorReference(ref)))))
+    throw new Error("Invalid CellPlane color references");
+  return Array.from({ length: count }, (_, index) => {
     const color = reader.readString();
     const bgColor = reader.readString();
     const href = reader.readString();
@@ -244,8 +272,13 @@ const readEncodedStyles = (reader: BinaryReader) => {
       ...(flags & 8 ? { strike: true } : {}),
       ...(flags & 16 ? { inverse: true } : {}),
     };
+    const [foregroundRef, backgroundRef] = colorRefs?.[index] ?? [];
     return {
       color,
+      ...(foregroundRef ? { foregroundRef } : {}),
+      ...(backgroundRef ? { backgroundRef } : {}),
+      ...(foregroundModes?.[index] === 1 ? { foregroundMode: 'theme' as const } :
+        foregroundModes?.[index] === 2 ? { foregroundMode: 'fixed' as const } : {}),
       ...(bgColor ? { bgColor } : {}),
       ...(href ? { href } : {}),
       ...(Object.keys(attrs).length ? { attrs } : {}),
@@ -276,7 +309,7 @@ const getEncodedOperationView = (operation: EncodedCellPlaneOperation) => {
   const cached = encodedViews.get(operation);
   if (cached) return cached;
   const reader = new BinaryReader(operation.payload);
-  const styles = readEncodedStyles(reader);
+  const styles = readEncodedStyles(reader, operation);
   const rowCount = reader.readUnsigned();
   const rowOffsets: number[] = [];
   let hasErase = false;
@@ -327,7 +360,7 @@ export const encodeCellPlaneOperation = (
   id,
   bounds,
   format: CELL_PLANE_BINARY_FORMAT,
-  payload: encodeCellPlaneRows(rows),
+  ...encodeCellPlaneRows(rows),
 });
 
 export const isEncodedCellPlaneOperation = (
@@ -392,6 +425,9 @@ export const isCellPlaneOperation = (value: unknown): value is CellPlaneOperatio
           typeof span.text === 'string' &&
           span.text.length > 0 &&
           typeof span.color === 'string' &&
+          (span.foregroundRef === undefined || isColorReference(span.foregroundRef)) &&
+          (span.backgroundRef === undefined || isColorReference(span.backgroundRef)) &&
+          (span.foregroundMode === undefined || span.foregroundMode === 'theme' || span.foregroundMode === 'fixed') &&
           (span.bgColor === undefined || typeof span.bgColor === 'string') &&
           (span.href === undefined || typeof span.href === 'string') &&
           (span.preserveTargetBackground === undefined ||
@@ -664,13 +700,17 @@ const unionBounds = (left: NodeBounds | null, right: NodeBounds) => {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 };
 
-const toCell = (span: StyledCellSpan, char: string, targetBackground?: string): GridCell => ({
+const toCell = (span: StyledCellSpan, char: string, target?: GridCell): GridCell => ({
   char,
   color: span.color,
+  ...(span.foregroundMode ? { foregroundMode: span.foregroundMode } : {}),
+  ...(span.foregroundRef ? { foregroundRef: span.foregroundRef } : {}),
+  ...(span.backgroundRef || (span.preserveTargetBackground && target?.backgroundRef)
+    ? { backgroundRef: span.backgroundRef ?? target?.backgroundRef } : {}),
   ...(span.bgColor
     ? { bgColor: span.bgColor }
-    : span.preserveTargetBackground && targetBackground
-      ? { bgColor: targetBackground }
+    : span.preserveTargetBackground && target?.bgColor
+      ? { bgColor: target.bgColor }
       : {}),
   ...(span.attrs ? { attrs: { ...span.attrs } } : {}),
   ...(span.href ? { href: span.href } : {}),
@@ -751,6 +791,9 @@ export const cellPlanePatchToOperation = (
 
 const sameCellStyle = (left: GridCell, right: GridCell) =>
   left.color === right.color &&
+  left.foregroundMode === right.foregroundMode &&
+  left.foregroundRef === right.foregroundRef &&
+  left.backgroundRef === right.backgroundRef &&
   left.bgColor === right.bgColor &&
   left.href === right.href &&
   left.attrs?.bold === right.attrs?.bold &&
@@ -807,6 +850,9 @@ export const gridEntriesToCellPlaneOperation = (
       x: entry.x,
       text: entry.cell.char,
       color: entry.cell.color,
+      ...(entry.cell.foregroundMode ? { foregroundMode: entry.cell.foregroundMode } : {}),
+      ...(entry.cell.foregroundRef ? { foregroundRef: entry.cell.foregroundRef } : {}),
+      ...(entry.cell.backgroundRef ? { backgroundRef: entry.cell.backgroundRef } : {}),
       ...(entry.cell.bgColor ? { bgColor: entry.cell.bgColor } : {}),
       ...(entry.cell.attrs ? { attrs: { ...entry.cell.attrs } } : {}),
       ...(entry.cell.href ? { href: entry.cell.href } : {}),
@@ -845,6 +891,9 @@ export const gridChangesToCellPlaneOperation = (
         x,
         text: change.after.char,
         color: change.after.color,
+        ...(change.after.foregroundMode ? { foregroundMode: change.after.foregroundMode } : {}),
+        ...(change.after.foregroundRef ? { foregroundRef: change.after.foregroundRef } : {}),
+        ...(change.after.backgroundRef ? { backgroundRef: change.after.backgroundRef } : {}),
         ...(change.after.bgColor ? { bgColor: change.after.bgColor } : {}),
         ...(change.after.attrs ? { attrs: { ...change.after.attrs } } : {}),
         ...(change.after.href ? { href: change.after.href } : {}),
@@ -1434,7 +1483,7 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
             for (let index = asciiSlice.start; index < asciiSlice.end; index += 1) {
               const x = span.x + index;
               const targetBackground = span.preserveTargetBackground
-                ? resolveGridSlot(projectionReader, { x, y: row.y })?.cell.bgColor
+                ? resolveGridSlot(projectionReader, { x, y: row.y })?.cell
                 : undefined;
               writeStyledCell(
                 projection,
@@ -1464,7 +1513,7 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
               continue;
             }
             const targetBackground = span.preserveTargetBackground
-              ? resolveGridSlot(projectionReader, { x, y: row.y })?.cell.bgColor
+              ? resolveGridSlot(projectionReader, { x, y: row.y })?.cell
               : undefined;
             writeStyledCell(projection, x, row.y, toCell(span, char, targetBackground));
             x += width;

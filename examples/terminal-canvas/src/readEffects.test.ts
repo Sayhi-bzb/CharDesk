@@ -143,7 +143,7 @@ test('real IPC read paints a transient fill including an emoji follower, preserv
     expect(f.bg(0).equals(f.bg(1))).toBe(true);
     expect(f.bg(4, 1).intent).toBe('rgb');
     expect(f.bg(7, 1).intent).toBe('default');
-    expect(canvasFrame()).toBe(frame);
+    expect(canvasFrame()).toContain('🦀界 text');
     const linked = f.setup
       .captureSpans()
       .lines[CANVAS_TOP - model.viewport.y]!.spans.find((span) => span.text.includes('🦀'))!;
@@ -151,6 +151,7 @@ test('real IPC read paints a transient fill including an emoji follower, preserv
     await f.advance(1500);
     expect(f.bg(0).intent).toBe('default');
     expect(f.bg(4, 1).intent).toBe('default');
+    expect(canvasFrame()).toBe(frame);
     expect({
       cursor: model.cursor,
       selection: model.selection,
@@ -159,6 +160,33 @@ test('real IPC read paints a transient fill including an emoji follower, preserv
       grid: model.plane.materialize(),
     }).toEqual(before);
     expect(f.sessions.agents.count(f.id)).toBe(1);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('live Agent titles follow reading and both stages of a small write', async () => {
+  const f = await fixture();
+  try {
+    await f.read([2, 1, 4, 2]);
+    await f.advance(50);
+    expect(f.setup.captureCharFrame()).toContain('reader');
+    await f.advance(2_000);
+    expect(f.setup.captureCharFrame()).not.toContain('reader');
+
+    await f.write([10, 3], 'XY');
+    await f.setup.renderOnce();
+    expect(f.setup.captureCharFrame()).toContain('writer');
+    const borderColor = f.bg(9, 3);
+    expect(borderColor.intent).toBe('indexed');
+    expect(f.bg(10, 3).intent).toBe('default');
+    await f.advance(125);
+    expect(f.setup.captureCharFrame()).toContain('writer');
+    expect(f.bg(10, 3).equals(borderColor)).toBe(true);
+    expect(f.bg(9, 3).intent).toBe('default');
+    await f.advance(3_000);
+    expect(f.setup.captureCharFrame()).toContain('XY');
+    expect(f.setup.captureCharFrame()).not.toContain('writer');
   } finally {
     await f.dispose();
   }
@@ -409,7 +437,7 @@ test('unchanged and rejected render, fill and erase calls do not animate or reta
   const f = await fixture();
   try {
     await f.api.execute('canvas_write', { at: [10, 3], content: 'SAME', format: 'markdown', writeMode: 'replace' });
-    await f.mutate('write', { at: [10, 3], content: 'SAME', format: 'ansi', writeMode: 'replace' });
+    await f.mutate('write', { at: [10, 3], content: 'SAME', format: 'markdown', writeMode: 'replace' });
     await f.mutate('fill', { at: [10, 3], size: [4, 1], style: {} });
     await f.mutate('erase', { at: [30, 5], size: [1, 1] });
     await f.mutate('fill', { at: [10, 3], size: [0, 1], style: { color: '#55aa88' } });

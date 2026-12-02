@@ -12,6 +12,7 @@ export type EditorActionId =
   | "copy"
   | "copy-rich"
   | "copy-ansi"
+  | "copy-markdown"
   | "cut"
   | "paste"
   | "fill-selection-char"

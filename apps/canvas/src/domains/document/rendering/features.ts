@@ -539,6 +539,7 @@ export const decodeFeatureSettings = (value: unknown): TextRenderFeatureSettings
         {
           enabled: typeof record.enabled === "boolean" ? record.enabled : definition.defaultEnabled,
           colors: decodeThemeColors(record.colors, definition),
+          ...(record.colorOverrides ? { colorOverrides: record.colorOverrides } : {}),
         },
       ];
     })

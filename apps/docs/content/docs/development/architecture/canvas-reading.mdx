@@ -1,139 +1,90 @@
 ---
-title: Canvas Reading
-description: Read a Canvas through a bounded, automatically scaled text viewport.
+title: Canvas read contract
+description: Semantic, spatial, and visual reads from the Canvas Cell plane.
 ---
 
-| Read this page when | An Agent needs to inspect a live Canvas or Slide as bounded text. |
+| Read this page when | An Agent needs to inspect Canvas Cells as Markdown, text, or an image. |
 | --- | --- |
-| First answer | `canvas_read` is read-only, preserves the user's view, and returns a bounded text projection. |
-| Boundary | It reads the Cell projection; it does not change camera, selection, or document state. |
-| Follow-up | Use the [WebMCP contract](/development/architecture/webmcp) for tool ownership and the nearest Canvas read tests for evidence. |
+| First answer | `canvas_read` returns the current Cell viewport and a continuation when available. |
+| Boundary | Reads preserve the editor state and describe the rendered Cell surface. |
+| Follow-up | Use the [Canvas search contract](/development/architecture/canvas-searching) to locate text before reading its surroundings. |
 
-`canvas_read` exposes a Canvas through WebMCP and Site Tools. `canvasId`
-is optional: full-access local MCP can target the short persistent ID returned by
-`canvas_manage` with the `list` action; that action returns
-`currentCanvas` for the page the user currently has open. Archived Canvases are
-omitted from `list` by default; pass `includeArchived: true` when archived
-pages are explicitly needed. Omitted input reads that active Canvas; use the
-full `canvases` list only for explicit cross-Canvas work.
-The local bridge is discovered and connected automatically when the Canvas page
-and Agent are running. Agent → Local MCP controls inspect, read, search, and
-write grants; a legacy Canvas-scoped pairing remains restricted to its original
-Canvas.
-It belongs to the spatial Canvas group in the [WebMCP contract](/development/architecture/webmcp).
-It reads the Cell surface without changing the user's camera, selection, or document.
-Freeform and local document previews use their current projection; Slides use the current page.
+`canvas_read` reads one Canvas page without changing editor state. Pass a
+`viewport` of `[x, y, width, height]` in Cells to read that rectangle. Omit it for
+a 100×40 exact window starting at the active view or, without a view, the
+first content coordinates. On the initial window, the read can widen once to
+fit one intersecting verified Markdown block, up to 300 columns. Height stays
+at 40 rows. Empty pages return a null viewport when no rectangle was requested.
 
-## Viewport
+The response carries the actual `viewport`, document `version` when available,
+and `level`. `markdownBlock` gives the selected block's bounds and clipped edges.
+`nextViewport` continues downward at the same width or suggests an exact read
+inside an overview. Pass it as the next request's viewport.
 
-```json
-{ "viewport": [100, 200, 800, 240], "representation": "text" }
+| `level` | Scope |
+| --- | --- |
+| `exact` | Precise Cells, up to 300×40. Oversized explicit exact requests return `read_limit` and a suggested viewport. |
+| `projection` | Outline of spatial content. Omit viewport for the content bounds. |
+| `density` | Content density across a large area. Omit viewport for the content bounds. |
+
+When level is omitted, the tool selects it from the requested rectangle.
+
+| `format` | Result |
+| --- | --- |
+| `markdown` (default) | Markdown from fully covered, verified blocks and from the retained semantics of visible Cells. |
+| `text` | Exact visible Unicode and spatial whitespace in `content`, with newlines between rows. A wide glyph clipped by an edge contributes spaces. |
+| `image` | PNG with current Canvas colors and layout. Use `detail` to select the resolution. |
+
+Markdown is a projection of rendered Cells. Formatting survives when the Cells
+retain the relevant attributes or semantic references. Read `text` for exact
+placement and `image` for visual comparison. Use `projection` and `density` for
+navigation. Exact results that exceed the response budget return `read_limit`
+with a smaller suggested viewport.
+
+Use `include` to request coordinate-indexed `spans` in an exact viewport. Omitted
+or empty `include` returns no spans.
+
+- `semantics` returns retained formatting and links.
+- `storedStyle` returns persisted Cell values and style references.
+- `appearance` resolves display colors under the current theme.
+
+## Selection export
+
+Copy as Markdown and `canvas_read` share the same exporter. Markdown written
+through the Canvas renderer can retain a block's source, Cell bounds and proof
+of the visible content. The document saves verified records in the page and
+native file. Whole-block moves translate the record. Text, link and markup
+edits invalidate the affected record, and undo restores it with its Cells.
+
+A fully covered and verified block exports its Markdown. A table with recorded
+layout fragments can export a subset of columns when the selection covers the
+header and every logical cell of those columns. Partial cells, body-only
+selections and legacy pages use Cell projection. Spatial content keeps selected
+spacing in a text fence. Clipboard selection includes the entire footprint of a touched
+wide glyph.
+
+The [page model](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/editor-core/src/canvasDocumentModel.ts)
+owns retained records. The [source-backed Codex copy prototype](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/chargraph/codex-layout/bridge.rs)
+verifies finer selection geometry separately.
+
+## Canvas Code
+
+One `canvas.read()` snapshot can feed several accessors. `rows()` preserves
+whitespace. `columns()` is column-major and identifies each slot as a Cell
+anchor, a wide Cell continuation, or an empty position. `cells()` returns
+logical Cells in row order, with coordinates and width, including anchors of
+wide glyphs intersecting the viewport. Requested attributes are available on
+Cell anchors. Sampled snapshots reject all three exact accessors.
+
+```js
+const view = await canvas.read({ bounds: [-4, -2, 8, 3] });
+return { markdown: view.content, rows: view.rows(), firstColumn: view.columns()[0] };
 ```
 
-The optional tuple is `[x, y, width, height]` in original Cell coordinates.
-Coordinates are signed safe integers; sizes are positive safe integers, and endpoints
-must remain safe integers. Bounds are half-open. `{}` fits all occupied content;
-an empty Canvas returns `viewport: null` and empty content.
+For a plain-text copy, join `rows()` with a newline and write with
+`format: "raw"` and `writeMode: "replace"`.
 
-Read nearby content by moving the rectangle, retaining overlap for orientation.
-Resize it around a target to zoom. Reading does not require titles, groups, or objects.
-
-## Projection
-
-The content grid is at most 80 columns by 24 rows. Coordinate decoration is outside
-that budget. Uniform sampling uses
-`sampleSize = max(1, ceil(width / 80), ceil(height / 24))`; partial edge buckets cover only
-the requested rectangle.
-
-| Step | Mode | Content |
-| --- | --- | --- |
-| 1 | `text` | Original Unicode, with incomplete boundary graphemes left blank |
-| 2–4 | `projection` | Four quadrant occupancy encoded as block characters |
-| 5+ | `density` | `·░▒▓█`: empty, then occupancy thresholds 1/16, 1/4, 1/2 |
-
-Non-whitespace characters, explicit backgrounds, and inverse/underlined/struck spaces
-count as occupied; wide
-graphemes occupy their Cell width. Any nonzero density remains visible. Projection
-symbols and coordinate rulers are navigation aids, not source characters. Text
-output preserves characters and interior spacing. Style information is an explicit
-read option, not part of the default text payload.
-
-## Coordinates and appearance
-
-At text precision, the open top ruler has ticks every 5 Cells and centred coordinate
-labels every 10; rows are labelled every 5 Cells. Negative coordinates use signed
-labels. Ticks align with absolute coordinates, not the viewport origin. Large labels
-and sampled maps use wider intervals to avoid overlap. In sampled maps a tick marks
-the bucket containing that coordinate; `viewport` and `sampleSize` still define each
-bucket's exact bounds. Wide graphemes occupy two columns. Pass
-`style: "appearance"` to append a compact spatial appearance map:
-
-The grid has no right or bottom border. Trailing ASCII spaces are omitted;
-`viewport` declares the full width and height. Leading and interior spaces and
-empty row positions remain unchanged. Style notes retain attributed trailing spaces.
-The active theme foreground is the default: light `#1f2328` and dark `#f0f6fc`
-are omitted from appearance regions; non-default colors and attributes remain.
-
-```text
-appearance:
-  y=20..21 x=10..12{fg:#ff0000;bold}
-  y=21 x=14{underline;link:"https://example.com"}
-```
-
-Ranges are inclusive original Canvas coordinates, not output offsets. Appearance regions include
-foreground, background, bold, italic, underline, strike, inverse, and links. Adjacent
-equal styles merge into horizontal runs and matching runs on consecutive rows merge
-vertically. Styled spaces are included; boundary-clipped graphemes are excluded with
-their text. At most 256 style regions are shown, with an explicit truncation notice.
-
-Projection and density modes omit appearance and ask the caller to read a smaller
-viewport; their symbols are navigation aids, not styled source content. The default
-text path omits appearance. `representation: "cells"` returns exact character/style
-records for precise edits. Reading source files or exporting ANSI is not part of this tool.
-
-`overviewOnly` makes this distinction machine-readable: it is `false` for exact
-`text` reads and `true` for `projection` or `density`. When it is `true`, do not
-describe the sampled symbols as the Canvas's actual characters. Use search or
-read a smaller viewport until `overviewOnly: false`.
-
-## Content blocks
-
-`representation` is optional and defaults to `text`; `style` is optional and defaults
-to `none`:
-
-| Representation | Blocks | Use |
-| --- | --- | --- |
-| `text` | text | Exact Unicode, coordinates, and write orientation |
-| `cells` | structured cells | Exact character/style records for precise edits |
-| `image` | image | Layout, color, and visual-density overview |
-| `both` | text + image | Explicit comparison; costs more context |
-
-`style: "appearance"` adds merged spatial style regions to text and
-`structuredContent`; it does not infer semantic roles such as heading or body.
-
-Image reads accept `detail: "low" | "high" | "original" | "auto"` and default to
-`auto`. Machine-readable metadata is exposed in `structuredContent`; visual material
-is exposed through `contentBlocks`. Existing callers can continue using the default
-top-level `content` text. Image data is a model-compatible PNG image block carrying
-the original Cell viewport and pixel scale; the internal SVG intermediate never leaves
-the Canvas tool boundary. Oversized images are omitted with a note; narrow the
-viewport or use `representation: "text"` instead.
-
-Appearance reads also include a compact [write rendering](/development/architecture/canvas-writing)
-note: mode, theme, Markdown wrap width, and feature state. These describe how a
-material render would behave, not the historical source or rendering profile of
-existing Cells.
-
-The response contains an optional `canvasId`, actual `viewport`, `sampleSize`, `mode`, `overviewOnly`, `representation`,
-`content`, and `contentBlocks`.
-Rulers use original coordinates; output column `c` and row `r` cover the region
-starting at `(x + c * sampleSize, y + r * sampleSize)`. Invalid input, missing active Canvas,
-and unavailable content return explicit errors.
-
-## Authorities
-
-- [Tool definition](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/app/site-tools/canvasTools.ts)
-- [Projection and sampling](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/domains/canvas/readViewport.ts)
-- [Projection verification](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/domains/canvas/readViewport.test.ts)
-- [Shared CLI and WebMCP style-note contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/protocol/README.md)
-- [Headless host verification](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/e2e/webmcp.spec.ts)
+The [shared tool contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/contracts.mjs)
+owns tool schemas. The [read pipeline](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/read.ts)
+projects Cells for Web and local hosts. The [projection tests](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/app/site-tools/canvasRead.test.ts)
+verify width, theme resolution, and PNG capture.

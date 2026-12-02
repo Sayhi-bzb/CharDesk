@@ -9,6 +9,7 @@ export default defineConfig([
   globalIgnores([
     '.worktrees/**',
     '.tmp/**',
+    'proofshot-artifacts/**',
     '**/dist',
     '**/coverage',
     'apps/docs/build',

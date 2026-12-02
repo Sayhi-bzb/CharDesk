@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { contentColorContrast } from '@chardesk/rendering/theme';
 import { RGBA, type TerminalColors } from '@opentui/core';
 import { createTestRenderer, ManualClock } from '@opentui/core/testing';
 import { serializeCanvasDocument } from '@chardesk/editor-core/documentText';
@@ -175,20 +176,20 @@ test('live local reads consume the TUI projection without modifying native file 
       () => ({ theme: 'dark', palette: { color: '#eeeeee', background: '#111111' } }),
       presenter.project
     );
-    const reply = (await capabilities.execute('canvas_read', {
-      viewport: [37, 2, 15, 2],
-      representation: 'cells',
-    })) as {
-      cells: Array<{ x: number; y: number; color: string }>;
-    };
-    expect(reply.cells.find((cell) => cell.x === 37 && cell.y === 2)?.color).toBe('#000000');
-    expect(reply.cells.find((cell) => cell.x === 37 && cell.y === 3)?.color).toBe('#a1a1a1');
+    const input = { viewport: [37, 2, 15, 2], include: ['storedStyle', 'appearance'] };
+    const reply = await capabilities.execute('canvas_read', input);
+    expect(reply).toMatchObject({ spans: expect.arrayContaining([
+      expect.objectContaining({ x: 37, y: 2, attributes: expect.objectContaining({
+        storedStyle: expect.objectContaining({ color: '#0f172a' }),
+        appearance: expect.objectContaining({ foreground: '#eeeeee' }),
+      }) }),
+      expect.objectContaining({ x: 37, y: 3, attributes: expect.objectContaining({
+        appearance: expect.objectContaining({ foreground: '#a1a1a1' }),
+      }) }),
+    ]) });
     const headless = localCapabilities(workspace, sessions, false,
       () => ({ theme: 'dark', palette: { color: '#eeeeee', background: '#111111' } }));
-    const sharedReply = await headless.execute('canvas_read', {
-      viewport: [37, 2, 15, 2], representation: 'cells',
-    }) as { cells: typeof reply.cells };
-    expect(sharedReply.cells).toEqual(reply.cells);
+    expect(await headless.execute('canvas_read', input)).toEqual(reply);
     expect(await readFile(path, 'utf8')).toBe(before);
     expect(workspace.dirty).toBe(false);
   } finally {
@@ -219,7 +220,9 @@ test('Welcome range movement keeps the shared preview and does not recolor the s
     expect(model.frame().source.get({ x: 42, y: 4 })?.char).toBe(original.get('37,2')?.char);
     setup.renderer.currentRenderBuffer.withBuffers((cells) => {
       const at = (CANVAS_TOP + 4) * cells.width + 42;
-      expect(RGBA.fromArray(cells.fg.slice(at * 4, at * 4 + 4)).intent).toBe('default');
+      const rgb = (plane: Uint16Array) => '#' + RGBA.fromArray(plane.slice(at * 4, at * 4 + 4))
+        .toInts().slice(0, 3).map(byte => byte.toString(16).padStart(2, '0')).join('');
+      expect(contentColorContrast(rgb(cells.fg), rgb(cells.bg))).toBeGreaterThanOrEqual(4.5);
     });
     expect(model.plane.materialize()).toEqual(original);
   } finally {

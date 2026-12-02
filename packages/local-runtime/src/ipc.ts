@@ -5,7 +5,7 @@ import { atomicWrite } from './storage.ts';
 import type { AppPaths } from './appPaths.ts';
 import type { TerminalWorkspace } from './workspace.ts';
 import type { LocalSessions } from './sessions.ts';
-import { localCapabilities } from './capabilities.ts';
+import { localCapabilities, type LocalMaterialCompiler } from './capabilities.ts';
 import type { CanvasReadAppearance } from '../../canvas-capabilities/src/read.ts';
 import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
 import {
@@ -29,14 +29,15 @@ export async function startLocalEndpoint(
   workspace: TerminalWorkspace,
   sessions: LocalSessions,
   readAppearance?: () => CanvasReadAppearance | undefined,
-  presentSurface?: (source: CanvasSurfaceReader) => CanvasSurfaceReader
+  presentSurface?: (source: CanvasSurfaceReader) => CanvasSurfaceReader,
+  compile?: LocalMaterialCompiler
 ) {
   const directory = join(paths.state, 'runtimes');
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const instance = randomUUID(),
     token = randomBytes(32).toString('hex'),
     path = join(directory, `${instance}.json`);
-  const capabilities = localCapabilities(workspace, sessions, true, readAppearance, presentSurface);
+  const capabilities = localCapabilities(workspace, sessions, true, readAppearance, presentSurface, compile, () => workspace.model.viewport);
   let closing = false;
   const pending = new Set<Promise<void>>();
   const server = Bun.serve({

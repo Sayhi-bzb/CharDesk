@@ -70,8 +70,12 @@ export function shortcutSections(
     {
       label: t('Canvas'),
       rows: [
-        action('edit', t('Edit: click and type; drag to select a rectangle'), 'Dock'),
-        action('hand', t('Hand: left-drag to pan the canvas'), 'Dock'),
+        action('edit', s.edit.keys.includes('i') ? t('i works in Hand') : undefined, 'Dock'),
+        action(
+          'hand',
+          t('From Edit, press Esc after clearing the current interaction'),
+          'Esc / Dock'
+        ),
         action('tools'),
         action('inspector'),
         action('characters'),
@@ -113,7 +117,15 @@ export function shortcutSections(
         action('export'),
         action('sources'),
         action('feedback-details'),
-        action('quit', t('Changes save automatically; closing and quitting wait for saving.')),
+        action(
+          'quit',
+          [
+            s.quit.keys.includes('q') ? t('q works in Hand') : '',
+            t('Changes save automatically; closing and quitting wait for saving.'),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        ),
         row(
           'Links',
           '—',

@@ -1,8 +1,4 @@
-import {
-  gridChangesToCellPlaneOperation,
-  decodeCellPlaneOperationRows,
-  type GridCell,
-} from '@chardesk/cell-plane';
+import { openCanvasCodeDraft } from '../../canvas-capabilities/src/codeDraft.ts';
 import { TerminalCanvas } from './model.ts';
 import type { LocalCanvasHost, LocalCodeDraft } from './host.ts';
 import type { LocalRequestContext } from './request.ts';
@@ -24,19 +20,18 @@ export async function runCodeTransaction(
       : host.files.find((file) => sessions.forFile(file)?.id === input.canvasId);
   if (!file?.address) return { ok: false, code: 'canvas_not_found', message: 'Canvas not found.' };
   const live = host.model.documents;
-  let fork: ReturnType<typeof live.forkContentDocument> | undefined;
+  let fork: ReturnType<typeof openCanvasCodeDraft> | undefined;
   let model: TerminalCanvas | undefined;
-  let snapshot: ReturnType<typeof live.captureContentAt> | undefined;
   try {
     if (file.ready) await file.ready;
     if (!host.files.includes(file))
       return { ok: false, code: 'canvas_not_found', message: 'Canvas is no longer open.' };
     const address = { ...file.address };
+    if (input.pageId !== undefined && input.pageId !== address.pageId)
+      return { ok: false, code: 'unsupported_capability', message: 'Local Slide operations are unavailable.' };
     const baseVersion = context?.baseVersion ?? live.getContentVersion(address.documentId);
     context?.signal?.throwIfAborted();
-    live.assertContentVersion(address.documentId, baseVersion);
-    fork = live.forkContentDocument(address.documentId);
-    snapshot = fork.documents.captureContentAt(address);
+    fork = openCanvasCodeDraft(live, address, baseVersion);
     model = new TerminalCanvas('', { documents: fork.documents, address });
     const draft = { undo: [] as string[] };
     const result = await executeDraft(
@@ -50,9 +45,11 @@ export async function runCodeTransaction(
     );
     if (!result || typeof result !== 'object' || ('ok' in result && result.ok === false))
       return result;
-    if (input.mode !== 'apply') return { ...result, version: baseVersion };
+    const { patch, bounds, changed } = fork.summarize();
+    if (input.mode !== 'apply') return { ...result, version: baseVersion, bounds, changed };
     context?.signal?.throwIfAborted();
-    if (!host.files.includes(file)) throw new Error('Canvas is no longer open.');
+    if (!host.files.includes(file) || file.address?.documentId !== address.documentId || file.address.pageId !== address.pageId)
+      throw new Error('Canvas is no longer open at the original address.');
     file.writeGuard?.();
     live.assertContentVersion(address.documentId, baseVersion);
     let receipt;
@@ -62,28 +59,14 @@ export async function runCodeTransaction(
           throw new Error('The operation is no longer undoable.');
       receipt = { changed: true, version: live.getContentVersion(address.documentId) };
     } else {
-      const before = snapshot.reader.materialize();
-      const after = fork.documents
-        .getContentReader(address.documentId, address.pageId)!
-        .materialize();
-      const changes = new Map<string, { before?: GridCell; after?: GridCell }>();
-      for (const key of new Set([...before.keys(), ...after.keys()])) {
-        const previous = before.get(key),
-          next = after.get(key);
-        if (JSON.stringify(previous) !== JSON.stringify(next))
-          changes.set(key, { before: previous, after: next });
-      }
-      const operation = gridChangesToCellPlaneOperation('prepared-code', changes);
       const operationId = persistentHistory ? `op-${randomUUID()}` : undefined;
       receipt = live.commitContentPatchAt(
         address,
-        {
-          rows: operation ? decodeCellPlaneOperationRows(operation) : [],
-        },
+        patch,
         { baseVersion, operationId }
       );
     }
-    const mutation = { ...result, operationId: undefined, ...receipt };
+    const mutation = { ...result, bounds, operationId: undefined, ...receipt };
     try {
       await host.saveFile(file);
       return { ...mutation, persistence: 'saved', persistedVersion: file.persistedVersion };
@@ -93,8 +76,7 @@ export async function runCodeTransaction(
   } catch (error) {
     return contentFailure(error);
   } finally {
-    snapshot?.dispose();
     model?.dispose();
-    fork?.documents.dispose();
+    fork?.dispose();
   }
 }

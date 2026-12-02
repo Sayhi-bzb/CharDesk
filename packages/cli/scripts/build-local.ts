@@ -70,6 +70,14 @@ await copyFile(
   resolve(directory, 'dist/tachyonfx.wasm')
 );
 await copyFile(
+  resolve(root, 'packages/chargraph/src/codex-layout.wasm'),
+  resolve(directory, 'dist/codex-layout.wasm')
+);
+await copyFile(
+  resolve(root, 'packages/chargraph/LICENSE.codex-layout'),
+  resolve(directory, 'dist/LICENSE.codex-layout')
+);
+await copyFile(
   resolve(root, 'packages/terminal/tachyonfx/THIRD-PARTY-LICENSES.txt'),
   resolve(directory, 'dist/LICENSE.tachyonfx')
 );

@@ -56,5 +56,5 @@ it('browser encoding paints the shared plan and WebMCP preserves the image block
     { name: 'canvas_read', description: 'Read', inputSchema: {}, execute },
     execute
   );
-  expect(await web.execute({ representation: 'image' })).toBe(result);
+  expect(await web.execute({ format: 'image' })).toBe(result);
 });

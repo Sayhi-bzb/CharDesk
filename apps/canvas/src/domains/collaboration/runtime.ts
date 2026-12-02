@@ -2,7 +2,7 @@ import { Awareness } from "y-protocols/awareness";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { WebsocketProvider } from "y-websocket";
 import type * as Y from "yjs";
-import { EncryptedRelayProvider } from "./encrypted-relay-provider";
+import { EncryptedRelayProvider } from "@chardesk/collaboration-protocol/encrypted-relay-provider";
 import {
   ensureCollaborationDocumentMeta,
   getCollaborationPersistenceName,

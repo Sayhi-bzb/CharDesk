@@ -1,3 +1,4 @@
+import { isColorReference } from "@chardesk/protocol";
 import { getGraphemeCellWidth, segmentGraphemes } from '@chardesk/protocol';
 import type { ClipboardPayload } from './payload.js';
 import type { RichTextCell } from '../textCommandTypes.js';
@@ -37,6 +38,9 @@ export function parseRichClipboardText(
         return null;
       if (
         (cell.bgColor !== undefined && !safeString(cell.bgColor, 128)) ||
+        (cell.foregroundRef !== undefined && !isColorReference(cell.foregroundRef)) ||
+        (cell.backgroundRef !== undefined && !isColorReference(cell.backgroundRef)) ||
+        (cell.foregroundMode !== undefined && cell.foregroundMode !== 'theme' && cell.foregroundMode !== 'fixed') ||
         (cell.href !== undefined && !safeString(cell.href, 8192))
       )
         return null;
@@ -55,6 +59,9 @@ export function parseRichClipboardText(
         y: Number(cell.y),
         char: cell.char,
         color: cell.color,
+        ...(cell.foregroundMode ? { foregroundMode: cell.foregroundMode } : {}),
+        ...(cell.foregroundRef ? { foregroundRef: cell.foregroundRef } : {}),
+        ...(cell.backgroundRef ? { backgroundRef: cell.backgroundRef } : {}),
         ...(typeof cell.bgColor === 'string' ? { bgColor: cell.bgColor } : {}),
         ...(typeof cell.href === 'string' ? { href: cell.href } : {}),
         ...(cell.attrs ? { attrs: { ...cell.attrs } } : {}),

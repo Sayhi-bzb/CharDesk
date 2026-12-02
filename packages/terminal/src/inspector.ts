@@ -116,7 +116,7 @@ export class TerminalInspector {
     };
   }
   #paletteColors() {
-    const mode = this.surface.appearance.getSnapshot().mode;
+    const mode = this.surface.appearance.getSnapshot().themeMode;
     return resolveColorPickerPalettes(mode === 'dark' ? 'dark' : 'light')[this.#paletteTab];
   }
   #paletteColumns(width: number) {
@@ -336,7 +336,7 @@ export class TerminalInspector {
       try {
         this.surface.model.commands.style(
           field.kind === 'foreground'
-            ? { kind: 'foreground', color: value || '#000000' }
+            ? { kind: 'foreground', color: value || null }
             : { kind: 'background', color: value || null }
         );
         this.blur();
@@ -564,12 +564,16 @@ export class TerminalInspector {
     if (!this.isVisible || !this.#color || this.layout.compact) return null;
     if (this.#color.mode === 'palette') return null;
     const l = this.colorLayout;
-    return { x: l.x + Math.min(l.width - 3, this.#color!.input.length + 2), y: l.y + 1 };
+    return {
+      x: l.x + Math.min(l.width - 3, this.#color.input.length + 2),
+      y: l.y + 1,
+      background: this.#color.all ? this.surface.colors.selection : this.surface.colors.chrome,
+    };
   }
   render(buffer: OptimizedBuffer, line: Line) {
     this.validate();
     if (!this.isVisible) return;
-    const { foreground, background, muted, selection, selectionForeground } = this.surface.colors;
+    const { foreground, chrome: background, muted, selection, selectionForeground } = this.surface.colors;
     const l = this.layout;
     if (l.compact) {
       buffer.fillRect(l.x, l.y, l.width, l.height, background);

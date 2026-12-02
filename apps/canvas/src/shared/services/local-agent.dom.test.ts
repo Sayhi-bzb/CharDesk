@@ -130,6 +130,17 @@ describe('local agent page connection', () => {
     expect(JSON.parse(socket.send.mock.calls[0][0]).error).toBeUndefined();
   });
 
+  it('requires read permission for search context on the browser port', async () => {
+    connectLocalAgent(url, false, { inspect: true, search: true, read: false, write: true });
+    const socket = Socket.instances[0];
+    socket.open();
+    const input = { query: 'Hello', context: { paddingX: 1, paddingY: 0 } };
+    socket.receive({ id: 'context', method: 'call', params: { name: 'canvas_search', input } });
+    await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(socket.send.mock.calls[0][0]).error).toContain('Permission denied: canvas.read');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('rejects oversized Canvas responses without closing the bridge', async () => {
     connectLocalAgent(url);
     const socket = Socket.instances[0];

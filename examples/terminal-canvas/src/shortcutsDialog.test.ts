@@ -73,8 +73,8 @@ test('shortcut guide reuses Settings dialog geometry and renders aligned labels 
     expect(f.surface.panel?.itemHints?.[0]).toBe('Ctrl+Y');
     const frame = f.setup.captureCharFrame().split('\n'),
       l = f.surface.panelLayout;
-    expect(frame[l.y]).toContain('┌ Shortcuts');
-    expect(frame[l.itemsY]).toContain('Copy');
+    expect(frame[l.y]?.indexOf('Shortcuts')).toBe(l.bodyX);
+    expect(frame[l.itemsY]?.indexOf('Copy')).toBe(l.bodyX);
     expect(frame[l.itemsY]).toContain('Ctrl+Y');
     expect(frame[CANVAS_TOP]).toContain('Underlay');
     expect(frame[f.surface.footerBounds.y]).toContain('Tab section');

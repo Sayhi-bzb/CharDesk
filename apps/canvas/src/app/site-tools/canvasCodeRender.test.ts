@@ -1,36 +1,162 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createSelectionCommandFactory } from "@/domains/actions/public";
 import { createCanvasRuntime, type CanvasRuntime } from "@/domains/canvas/public";
 import { createTextRenderingRuntime } from "@/domains/document/public";
-import { createCanvasCodeTool } from "./canvasCode";
+import { createTransactionalCanvasCodeTool } from "./canvasCode";
+import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraftScript, canvasCodeRegionErrors, canvasCodeRegionErrorsScript, canvasCodeRows, canvasCodeRowsScript } from "../../../../../tests/fixtures/canvas-code-draft";
 import frameHelpers from "../../../../../.agents/skills/chardesk/assets/procedural-frame.js?raw";
 import miniatureRaster from "../../../../../.agents/skills/chardesk/assets/miniature-raster.js?raw";
 import cafeScene from "../../../../../.agents/skills/chardesk/assets/miniature-cafe.js?raw";
-import { createCanvasManageTool, createCanvasReadTool, createCanvasPreviewWriteTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
+import { createCanvasManageTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
 
 describe("Code Mode material projection", () => {
   const canvases: CanvasRuntime[] = [];
   afterEach(() => canvases.splice(0).forEach(canvas => canvas.dispose()));
 
-  const host = () => {
+  const host = (welcome = false) => {
     const canvas = createCanvasRuntime({
       persistence: false,
       selectionCommands: createSelectionCommandFactory({ renderClipboardText: async () => ({ kind: "spans", renderer: "raw", pipeline: [], rows: [], width: 0, height: 0, diagnostics: [] }) }),
       parseSessionSource: async () => ({ mode: "freeform", grid: [] }),
-      initialSessions: [{ id: "canvas-a", name: "A", mode: "freeform", grid: [] }],
+      initialSessions: [welcome
+        ? { id: "welcome", name: "Welcome", mode: "freeform", storagePolicy: "ephemeral", grid: [] }
+        : { id: "canvas-a", name: "A", mode: "freeform", grid: [] }],
     });
     canvases.push(canvas);
     const runtime = createTextRenderingRuntime({ storage: false });
     const rendering = { render: runtime.renderCompact, getProfile: runtime.getProfile, getContext: () => ({ themeMode: "light" as const }) };
-    const write = createCanvasWriteTool(canvas, rendering);
-    const execute = vi.spyOn(write, "execute");
-    const code = createCanvasCodeTool({
-      read: createCanvasReadTool(canvas, rendering), search: createCanvasSearchTool(canvas),
-      write, previewWrite: createCanvasPreviewWriteTool(canvas, rendering), manage: createCanvasManageTool(canvas),
-      history: canvas.commands.history,
-    });
-    return {canvas,code,execute};
+    const code = createTransactionalCanvasCodeTool(canvas, rendering, createCanvasManageTool(canvas));
+    return { canvas, code, rendering };
   };
+
+  it("promotes only on apply and returns the copy's Canvas ID, version and undo receipt", async () => {
+    const { canvas, code } = host(true);
+    const script = `return await canvas.write({ at: [0, 0], content: "FIRST" });`;
+    expect(await code.execute({ canvasId: "welcome", script })).toMatchObject({ mode: "preview", changed: true });
+    expect(await code.execute({ mode: "apply", script: canvasCodeConditionalEraseScript }))
+      .toMatchObject({ changed: false });
+    expect(canvas.getState().activeCanvasId).toBe("welcome");
+    const result = await code.execute({ canvasId: "welcome", mode: "apply", script });
+    const canvasId = canvas.getState().activeCanvasId;
+    expect(canvasId).not.toBe("welcome");
+    expect(result).toMatchObject({
+      canvasId, changed: true, operationId: expect.any(String), version: canvas.documents.getContentVersion(canvasId),
+    });
+    const { operationId } = result as { operationId: string };
+    expect(await createCanvasUndoTool(canvas).execute({ canvasId, operationId })).toMatchObject({ undone: true });
+    expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
+  });
+
+  it("searches, styles and reads back the same draft before committing once", async () => {
+    const { canvas, code } = host();
+    await createCanvasWriteTool(canvas).execute({ at: [0, 0], content: "警告\n警告" });
+    const reader = canvas.getState().contentSurface.reader;
+    const before = reader.materialize();
+    expect(await code.execute({ script: canvasCodeDraftScript })).toMatchObject({
+      changed: true, bounds: [0, 0, 4, 2], result: canvasCodeDraftCells,
+    });
+    expect(reader.materialize()).toEqual(before);
+    const denied = await code.execute({ mode: 'apply', script: canvasCodeDraftScript }, {
+      authorize(name) { if (name === 'canvas_fill') throw new Error('Canvas write permission denied.'); },
+    });
+    expect(denied).toMatchObject({ ok: false, error: { code: 'permission_denied' } });
+    expect(reader.materialize()).toEqual(before);
+    const result = await code.execute({ mode: 'apply', script: canvasCodeDraftScript });
+    expect(result).toMatchObject({ changed: true, operationId: expect.any(String), result: canvasCodeDraftCells });
+    for (const cell of canvasCodeDraftCells) expect(reader.getCell(cell)).toMatchObject({ color: cell.color });
+    expect(await createCanvasUndoTool(canvas).execute({ operationId: (result as { operationId: string }).operationId }))
+      .toMatchObject({ undone: true });
+    expect(reader.materialize()).toEqual(before);
+    const caught = await code.execute({ script: `
+      try { await canvas.search({ query: '[', regex: true }); }
+      catch (error) { return error.code; }
+    ` });
+    expect(caught).toMatchObject({ result: 'invalid_input' });
+  });
+
+  it("stages search, write and erase on one Slide page", async () => {
+    const { canvas, code } = host();
+    await canvas.ready;
+    canvas.commands.sessions.create('slide');
+    const pageId = canvas.getState().slideDeck!.activeSlideId;
+    const write = createCanvasWriteTool(canvas);
+    await write.execute({ pageId, at: [0, 0], content: 'OLD' });
+    canvas.commands.slides.addWithOptions('Other page');
+    const activePageId = canvas.getState().slideDeck!.activeSlideId;
+    const script = `
+      const { matches } = await canvas.search({ query: 'OLD' });
+      await canvas.erase({ bounds: matches[0].bounds });
+      await canvas.write({ at: [0, 0], content: '新' });
+      return (await canvas.read({ viewport: [0, 0, 3, 1] })).cells().map(cell => cell.char);
+    `;
+    expect(await code.execute({ pageId, script })).toMatchObject({ changed: true, result: ['新'] });
+    const canvasId = canvas.getState().activeCanvasId;
+    expect((await canvas.materializeSession(canvasId, pageId))?.surface.getCell({ x: 0, y: 0 })?.char).toBe('O');
+    expect(await code.execute({ pageId, script, mode: 'apply' })).toMatchObject({ changed: true, result: ['新'] });
+    expect((await canvas.materializeSession(canvasId, pageId))?.surface.getCell({ x: 0, y: 0 })?.char).toBe('新');
+    expect(canvas.getState().slideDeck!.activeSlideId).toBe(activePageId);
+  });
+
+  it("copies exact rows and uses write receipts to conditionally erase a draft region", async () => {
+    const { canvas, code } = host();
+    await createCanvasWriteTool(canvas).execute({
+      at: [-4, -2], content: canvasCodeRows.join("\n"), format: "raw", writeMode: "replace",
+    });
+    expect(await code.execute({ mode: "apply", script: canvasCodeRowsScript })).toMatchObject({
+      changed: true, result: { source: canvasCodeRows, copy: canvasCodeRows, bounds: [10, 6, 8, 3] },
+    });
+    expect(await code.execute({ mode: "apply", script: canvasCodeConditionalEraseScript })).toMatchObject({
+      changed: false, result: { before: ["scratch"], after: ["       "] },
+    });
+    expect(await code.execute({ script: canvasCodeRegionErrorsScript })).toMatchObject({
+      result: canvasCodeRegionErrors,
+    });
+  });
+
+  it("keeps independent, coordinate-accurate accessors on the captured read after draft edits", async () => {
+    const { canvas, code } = host();
+    await createCanvasWriteTool(canvas).execute({ at: [-3, 0], content: "界 🦀" });
+    expect(await code.execute({ script: `
+      const view = await canvas.read({ bounds: [-2, 0, 4, 1], format: "image" });
+      await canvas.write({ at: [-3, 0], content: "XXXXX" });
+      const [left, empty, owner, right] = view.columns().map(column => column[0]);
+      return { rows: view.rows(), cells: view.cells().map(cell => cell.char), left, empty, owner, right };
+    ` })).toMatchObject({ result: {
+      rows: ["  🦀"], cells: ["界", "🦀"],
+      left: { x: -2, y: 0, kind: "continuation", anchor: [-3, 0] },
+      empty: { x: -1, y: 0, kind: "empty" },
+      owner: { x: 0, y: 0, kind: "cell", char: "🦀", width: 2 },
+      right: { x: 1, y: 0, kind: "continuation", anchor: [0, 0] },
+    } });
+  });
+
+  it("rejects a draft commit if the human edits during a render", async () => {
+    const { canvas, rendering } = host();
+    let started!: () => void;
+    let release!: () => void;
+    const renderingStarted = new Promise<void>((resolve) => { started = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const tool = createTransactionalCanvasCodeTool(canvas, {
+      ...rendering,
+      render: async (...args) => { started(); await gate; return rendering.render(...args); },
+    }, createCanvasManageTool(canvas));
+    const pending = tool.execute({ mode: 'apply', script: `
+      await canvas.write({ at: [0, 0], content: 'STAGED' });
+      await canvas.write({ at: [0, 1], content: '**LATE**', format: 'markdown' });
+    ` });
+    await renderingStarted;
+    try {
+      const before = canvas.getState().contentSurface.reader.getContentBounds();
+      expect(before).toBeNull();
+      await createCanvasWriteTool(canvas).execute({ at: [0, 0], content: 'Human' });
+    } finally {
+      release();
+    }
+    expect(await pending).toMatchObject({ ok: false, code: 'version_conflict' });
+    const reader = canvas.getState().contentSurface.reader;
+    expect(reader.getCell({ x: 0, y: 0 })?.char).toBe('H');
+    expect(reader.getCell({ x: 0, y: 1 })).toBeUndefined();
+  });
 
   it("groups composed primitives under one operation and rolls back rejected scripts", async () => {
     const {canvas,code}=host();
@@ -56,7 +182,7 @@ describe("Code Mode material projection", () => {
   });
 
   it("previews and applies a large transparent frame in one render call and one undo", async () => {
-    const {canvas,code,execute}=host();
+    const {canvas,code}=host();
     await canvas.ready;
     const script = [frameHelpers, miniatureRaster, cafeScene, `
       const raster=createMiniatureRaster({width:220,height:180,scale:10,origin:[110,112]});
@@ -67,12 +193,10 @@ describe("Code Mode material projection", () => {
     `].join("\n");
     const preview = await code.execute({ script, timeoutMs: 10000 });
     expect(preview).toMatchObject({ result: { writtenCells: 6686, skippedWhitespaceCells: 13114 } });
-    expect(execute).not.toHaveBeenCalled();
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
 
     const applied = await code.execute({ script, mode: "apply", timeoutMs: 10000 });
     expect(applied).toMatchObject({ result: { writtenCells: 6686, skippedWhitespaceCells: 13114 }, writes: 1, operationId: expect.any(String) });
-    expect(execute).toHaveBeenCalledOnce();
     const reader = canvas.getState().contentSurface.reader;
     expect(reader.materialize().size).toBe(6686);
     expect(reader.getCell({ x: 0, y: 0 })).toBeUndefined();

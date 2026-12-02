@@ -1,6 +1,9 @@
 import {
   createTextProfileMarkdownOptions,
+  getCanvasColorOverrides,
+  getFeatureColorOverrides,
   normalizeCharDeskTextRenderProfile,
+  type CanvasThemeColors,
   type CharDeskTextRenderProfile,
 } from '@chardesk/chargraph/profile';
 import type { TerminalAppearanceSnapshot } from './appearance.ts';
@@ -11,11 +14,50 @@ import type { ClipboardTextPreparation } from '@chardesk/editor-core/clipboard/c
 
 export type PasteMode = 'auto' | 'plain' | 'ansi' | 'markdown';
 
+export function createTerminalMarkdownOptions(
+  profile: CharDeskTextRenderProfile,
+  appearance: TerminalAppearanceSnapshot | undefined,
+  foreground: string,
+  forced: boolean,
+  sharedTheme: boolean,
+  canvasColors: CanvasThemeColors | undefined = appearance?.canvasTheme ?? undefined
+) {
+  const themeMode = appearance?.mode === 'dark' ? 'dark' : 'light';
+  const automatic = !profile.canvasTheme || profile.canvasTheme.kind === 'auto';
+  const markdown = createTextProfileMarkdownOptions(profile, {
+    theme: automatic ? appearance?.hostContentTheme : appearance?.contentTheme,
+    canvasColors,
+    automaticSyntaxForeground: appearance && !sharedTheme ? foreground : undefined,
+    themeMode,
+    forced,
+    codexLayout: true,
+    trackCanvasStyles: true,
+  });
+  if (appearance && !sharedTheme && !appearance.palette) {
+    const overrides = getCanvasColorOverrides(profile, themeMode);
+    const explicitBackgrounds = new Set([
+      overrides.background,
+      overrides.surface,
+      ...Object.values(profile.features).flatMap((config) =>
+          Object.entries(getFeatureColorOverrides(config, themeMode))
+          .filter(([slot]) => /background|fill/.test(slot))
+          .map(([, value]) => value)
+      ),
+    ]);
+    for (const styles of [markdown.styles, markdown.extensionStyles])
+      for (const style of Object.values(styles ?? {})) {
+        if (style && !explicitBackgrounds.has(style.bgColor)) delete style.bgColor;
+      }
+  }
+  return markdown;
+}
+
 export function createTextPreparation(
   mode: PasteMode = 'auto',
   captureAppearance?: () => Promise<TerminalAppearanceSnapshot>,
-  renderProfile?: CharDeskTextRenderProfile
-): ClipboardTextPreparation {
+  renderProfile?: CharDeskTextRenderProfile,
+  { sharedTheme = false }: { sharedTheme?: boolean } = {}
+): (source: string, state: Pick<Parameters<ClipboardTextPreparation>[1], 'foreground'>) => ReturnType<ClipboardTextPreparation> {
   const profile = normalizeCharDeskTextRenderProfile(
     renderProfile ?? { mode: mode === 'plain' ? 'raw' : mode }
   );
@@ -49,43 +91,33 @@ export function createTextPreparation(
         ? await captureAppearance?.()
         : undefined;
     const themeMode = appearance?.mode === 'dark' ? 'dark' : 'light';
-    const markdown = createTextProfileMarkdownOptions(profile, {
-      theme: appearance?.contentTheme,
-      themeMode,
-      forced: mode === 'markdown',
-    });
-    if (appearance && !appearance.palette) {
-      const explicitBackgrounds = new Set([
-        profile.renderThemes[themeMode].background,
-        profile.renderThemes[themeMode].surface,
-        ...Object.values(profile.features).flatMap((config) =>
-          Object.entries(config.colors[themeMode])
-            .filter(([slot]) => /background|fill/.test(slot))
-            .map(([, value]) => value)
-        ),
-      ]);
-      for (const styles of [markdown.styles, markdown.extensionStyles])
-        for (const style of Object.values(styles ?? {})) {
-          if (style && !explicitBackgrounds.has(style.bgColor)) delete style.bgColor;
-        }
-    }
+    const markdown = createTerminalMarkdownOptions(profile, appearance, state.foreground,
+      mode === 'markdown', sharedTheme);
+    const automaticTheme = !profile.canvasTheme || profile.canvasTheme.kind === 'auto';
     const result = await compileCharDeskText(envelope?.body ?? source, {
       format: envelope ? 'chardesk' : mode,
       defaultStyle: { color: state.foreground },
       pipelineDefaultStyles: {
         markdown: {
-          color: profile.renderThemes[themeMode].foreground ?? state.foreground,
+          color: appearance?.canvasTheme?.foreground ?? getCanvasColorOverrides(profile, themeMode).foreground ?? state.foreground,
         },
       },
       markdown,
     });
+    const blackForeground = result.renderer === 'plain' || result.renderer === 'raw'
+      ? 'theme' : !automaticTheme && result.renderer === 'markdown' ? 'fixed' : undefined;
     return {
       richRows: result.rows.map((row) => ({
         y: row.y,
-        spans: row.spans.map((span) => ({ ...span, color: span.color ?? state.foreground })),
+    ...(row.markdownBlock ? { markdownBlock: row.markdownBlock } : {}),
+        spans: row.spans.map((span) => {
+          const color = span.color ?? state.foreground;
+          return { ...span, color, ...(color === '#000000' && blackForeground
+            ? { foregroundMode: blackForeground } : {}) };
+        }),
       })),
       diagnostics:
-        appearance && !appearance.palette && result.renderer === 'markdown'
+        appearance && !sharedTheme && automaticTheme && !appearance.palette && result.renderer === 'markdown'
           ? [
               ...result.diagnostics,
               {

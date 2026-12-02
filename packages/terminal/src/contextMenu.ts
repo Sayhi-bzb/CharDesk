@@ -88,6 +88,7 @@ export class TerminalContextMenu {
       separator?: boolean;
     }> = [
       { id: 'copy', label: this.surface.t('Copy as Text'), shortcut: 'copy' },
+      { id: 'copy-markdown', label: this.surface.t('Copy as Markdown') },
       { id: 'copy-ansi', label: this.surface.t('Copy as ANSI') },
       { id: 'snapshot-png', label: this.surface.t('Snapshot (PNG)') },
       { id: 'paste', label: this.surface.t('Paste'), shortcut: 'paste' },
@@ -201,7 +202,7 @@ export class TerminalContextMenu {
     if (!this.#state) return;
     const {
       foreground,
-      background,
+      chrome: background,
       muted,
       selection: selectedBackground,
       selectionForeground,

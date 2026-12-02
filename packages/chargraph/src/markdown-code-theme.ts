@@ -4,7 +4,7 @@ import {
   type CharDeskRenderTheme,
 } from "./render-theme.js";
 
-const codeThemeDefaults = (theme: CharDeskRenderTheme) => ({
+const codeThemeDefaults = (theme: Partial<CharDeskRenderTheme>) => ({
   foreground: theme.foreground,
   background: theme.background,
   "token-link": theme.link,
@@ -42,6 +42,22 @@ const resolveCssVariableFallback = (value: string | undefined) => {
   return value.match(/^var\([^,]+,\s*([^)]+)\)$/)?.[1];
 };
 
+export function createCharDeskCodeScopeOverrides(
+  colors: Partial<CharDeskRenderTheme>
+): [selector: string, color: string][] {
+  const variableDefaults = Object.fromEntries(
+    Object.entries(codeThemeDefaults(colors)).filter((entry): entry is [string, string] =>
+      typeof entry[1] === "string")
+  );
+  if (Object.keys(variableDefaults).length === 0) return [];
+  const theme = createCssVariablesTheme({ variableDefaults });
+  return (theme.tokenColors ?? []).flatMap(rule => {
+    const selector = typeof rule.scope === "string" ? rule.scope : rule.scope?.join(", ");
+    const foreground = resolveCssVariableFallback(rule.settings.foreground);
+    return selector && foreground ? [[selector, foreground]] : [];
+  });
+}
+
 export const createCharDeskCodeTheme = (
   theme: CharDeskRenderTheme
 ): ThemeRegistration => {
@@ -50,7 +66,9 @@ export const createCharDeskCodeTheme = (
       (token) => theme[token].replace(/^#/, "")
     ).join("-")}`,
     variablePrefix: "--chardesk-code-",
-    variableDefaults: codeThemeDefaults(theme),
+    variableDefaults: Object.fromEntries(Object.entries(codeThemeDefaults(theme)).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string"
+    )),
   });
   return {
     ...generated,

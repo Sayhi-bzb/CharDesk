@@ -1,11 +1,11 @@
-import {permissionFor} from '@chardesk/canvas-capabilities/contracts';
+import {permissionFor, permissionsFor} from '@chardesk/canvas-capabilities/contracts';
 import { credentialsPath, pairingPath } from './paths.mjs';
 
 export const BROKER_PROTOCOL_VERSION = 2;
 export const MAX_MESSAGE_BYTES = 1024 * 1024;
 export const REQUEST_LIMITS = Object.freeze({ global: 128, perCaller: 32 });
 export const requestTimeout = (name) => name === 'canvas_code' ? 30_000 : 10_000;
-export { permissionFor };
+export { permissionsFor };
 export const isWrite = (name, input) => permissionFor(name, input) === 'write';
 
 export class BridgeError extends Error {

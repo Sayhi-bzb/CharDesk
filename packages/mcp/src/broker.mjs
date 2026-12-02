@@ -6,7 +6,7 @@ import { relative, isAbsolute } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { loadCredentials, writePrivateJson } from './credentials.mjs';
 import { BridgeRequests } from './requests.mjs';
-import { BridgeError, BROKER_PROTOCOL_VERSION, MAX_MESSAGE_BYTES, permissionFor, readConfig } from './protocol.mjs';
+import { BridgeError, BROKER_PROTOCOL_VERSION, MAX_MESSAGE_BYTES, permissionsFor, readConfig } from './protocol.mjs';
 import { toolNames } from './tools.mjs';
 import { MCP_VERSION } from './version.mjs';
 
@@ -113,8 +113,9 @@ export async function startBroker({ config = readConfig(), idleMs = 30_000, time
         : `Canvas page is not connected. Open ${config.canvasUrl} and retry.`);
     }
     if (!pageGrant) throw new BridgeError('page_unauthorized', 'Canvas page is not authorized.', 403);
-    const permission = permissionFor(name, input);
-    if (!pageGrant.permissions[permission]) throw new BridgeError('permission_denied', `Permission denied: canvas.${permission}`, 403);
+    for (const permission of permissionsFor(name, input)) {
+      if (!pageGrant.permissions[permission]) throw new BridgeError('permission_denied', `Permission denied: canvas.${permission}`, 403);
+    }
     if (pageGrant.scope === 'canvas' && input.canvasId !== undefined && input.canvasId !== pageGrant.canvasId) {
       throw new BridgeError('permission_denied', 'Canvas authorization is limited to the paired Canvas.', 403);
     }

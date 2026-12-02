@@ -24,16 +24,19 @@ export function parseCanvasWriteMaterial(input: Record<string, unknown>): {
 }
 
 export function styleCanvasWriteRows(
-  rows: readonly { y: number; spans: readonly (Omit<RichTextRow['spans'][number], 'color'> & { color?: string })[] }[],
+  rows: readonly { y: number; markdownBlock?: RichTextRow['markdownBlock']; spans: readonly (Omit<RichTextRow['spans'][number], 'color'> & { color?: string })[] }[],
   style: CanvasStrokeStyle | undefined,
   fallbackColor: string,
 ): RichTextRow[] {
   return rows.map((row) => ({
     y: row.y,
+    ...(row.markdownBlock ? { markdownBlock: row.markdownBlock } : {}),
     spans: row.spans.map((span) => ({
       ...span,
-      color: span.color ?? style?.color ?? fallbackColor,
+      color: (span.foregroundRef === 'role:foreground' ? style?.color : undefined) ?? span.color ?? style?.color ?? fallbackColor,
+      ...(style?.color && span.foregroundRef === 'role:foreground' ? { foregroundRef: undefined } : {}),
       bgColor: span.bgColor ?? style?.bgColor,
+      ...(style?.bgColor && !span.bgColor ? { backgroundRef: undefined } : {}),
       href: span.href ?? style?.href,
       attrs: style?.attrs ? { ...style.attrs, ...span.attrs } : span.attrs,
     })),
@@ -108,7 +111,12 @@ export function fillRows(
             text: cell.char,
             width: getTextCellWidth(cell.char),
             color: style.color ?? cell.color,
+            ...(style.color === undefined && {
+              foregroundRef: cell.foregroundRef,
+              foregroundMode: cell.foregroundMode,
+            }),
             bgColor: style.bgColor ?? cell.bgColor,
+            ...(style.bgColor === undefined && { backgroundRef: cell.backgroundRef }),
             attrs: style.attrs ?? cell.attrs,
             href: style.href ?? cell.href,
           },

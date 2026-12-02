@@ -3,6 +3,16 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react-swc";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import { workspaceAliases } from "../../scripts/testing/workspace-aliases.js";
+import { buildCanvasValidation } from "../../packages/canvas-capabilities/build-validation.ts";
+
+const canvasValidation: Plugin = {
+  name: "chardesk-canvas-validation",
+  apply: "build",
+  load(id) {
+    const file = id.replaceAll("\\", "/");
+    if (file.endsWith("/packages/canvas-capabilities/src/validation.ts")) return buildCanvasValidation();
+  },
+};
 
 function staticSiteDevRedirect(): Plugin {
   return {
@@ -53,7 +63,7 @@ function webMcpOriginTrial(): Plugin {
 export default defineConfig({
   root: import.meta.dirname,
   base: process.env.VITE_BASE_PATH || "/",
-  plugins: [staticSiteDevRedirect(), webMcpOriginTrial(), react(), tailwindcss()],
+  plugins: [staticSiteDevRedirect(), webMcpOriginTrial(), canvasValidation, react(), tailwindcss()],
   optimizeDeps: {
     include: ["@tanstack/react-table"],
     exclude: [

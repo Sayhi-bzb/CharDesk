@@ -13,7 +13,7 @@ for (const platform of ['darwin', 'win32'] as const) {
       platform === 'darwin' ? 'Meta+S' : 'Ctrl+S'
     );
     expect(help).toContain(shortcuts.redo.label);
-    expect(shortcuts.edit.keys).toEqual([]);
+    expect(shortcuts.edit.keys).toEqual(['i']);
     expect(shortcuts.hand.keys).toEqual([]);
     expect(shortcuts.minimap.keys).toEqual([]);
     expect(shortcuts.settings.keys).toEqual([]);
@@ -27,6 +27,6 @@ for (const platform of ['darwin', 'win32'] as const) {
       for (const action of ['cut', 'paste', 'undo', 'redo', 'select-all'] as const)
         expect(shortcuts[action].keys.every((key) => key.startsWith('Meta+'))).toBe(true);
     }
-    expect(shortcuts.quit.keys).not.toContain('Meta+Q');
+    expect(shortcuts.quit.keys).toEqual(['q', 'Ctrl+Q']);
   });
 }

@@ -103,4 +103,4 @@ export const resolveCharDeskContentColor = (
   theme: CharDeskContentTheme
 ) => value.kind === "token" ? theme[value.token] : undefined;
 
-export { contentColorContrast, deriveContentNeutral, normalizeContentRgb } from "./content-contrast.js";
+export { contentColorContrast, deriveContentNeutral, normalizeContentRgb, resolveContrastingColor } from "./content-contrast.js";

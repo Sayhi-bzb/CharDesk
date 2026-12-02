@@ -2,7 +2,33 @@ import type { CliRenderer, KeyEvent } from '@opentui/core';
 import { createKeyInput } from '@chardesk/keyboard';
 import { createOpenTuiKeymapHost } from '@opentui/keymap/opentui';
 import { registerBaseLayoutFallback } from '@opentui/keymap/addons/opentui';
+import { codexControlKeys, codexShiftedAsciiKeys } from './codex-key-normalization.js';
 import { createInputSession } from './session.js';
+
+function normalizeTerminalKey(event: KeyEvent) {
+  if (event.eventType === 'press' && event.repeated) event.eventType = 'repeat';
+  if (event.name.length !== 1) return event;
+  const code = event.name.charCodeAt(0);
+  const shifted = codexShiftedAsciiKeys[code - 65];
+  if (shifted) {
+    event.name = shifted;
+    event.shift = true;
+  } else if (
+    !event.ctrl &&
+    !event.shift &&
+    !event.meta &&
+    !event.option &&
+    !event.super &&
+    !event.hyper
+  ) {
+    const control = codexControlKeys[code];
+    if (control && control !== '\0') {
+      event.name = control === ' ' ? 'space' : control;
+      event.ctrl = true;
+    }
+  }
+  return event;
+}
 
 export function terminalKeyModifiers(
   event: Pick<KeyEvent, 'ctrl' | 'shift' | 'meta' | 'option' | 'super'>
@@ -36,7 +62,18 @@ export function terminalKeyInput(event: KeyEvent) {
 }
 
 export function createTerminalInput(renderer: CliRenderer) {
-  const session = createInputSession(createOpenTuiKeymapHost(renderer));
+  const host = createOpenTuiKeymapHost(renderer);
+  const session = createInputSession({
+    ...host,
+    get metadata() {
+      return host.metadata;
+    },
+    get isDestroyed() {
+      return host.isDestroyed;
+    },
+    onKeyPress: (listener) => host.onKeyPress((event) => listener(normalizeTerminalKey(event))),
+    onKeyRelease: (listener) => host.onKeyRelease((event) => listener(normalizeTerminalKey(event))),
+  });
   const { keymap } = session;
   registerBaseLayoutFallback(keymap);
   const capabilities = () => keymap.setData('terminal.capabilities', renderer.capabilities);

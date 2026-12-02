@@ -2,6 +2,10 @@ import { expect, test } from 'vitest';
 import { FreeformEditorSession } from '../runtime.js';
 import { parseCanvasDocument, serializeCanvasDocument } from '../documentText.js';
 import { planSelectionStyle, readSelectionStyle, readSelectionStyleChange } from './style.js';
+import { isDefaultArtifactForeground } from '@chardesk/cell-plane/artifact-style';
+import { buildClipboardPayload } from '../clipboard/payload.js';
+import { parseRichClipboardText } from '../clipboard/rich.js';
+import * as Y from 'yjs';
 const point = (x: number, y = 0) => ({ x, y });
 const range = (start: number, end: number, y = 0) => ({
   start: point(start, y),
@@ -33,6 +37,41 @@ function fixture() {
   session.markSaved();
   return session;
 }
+
+test('theme ink and fixed black remain distinct through undo, file, clipboard and Yjs', () => {
+  const model = new FreeformEditorSession('AB');
+  try {
+    const select = [range(1, 1)];
+    model.apply(planSelectionStyle(model.plane, select, { kind: 'foreground', color: '#000000' }, '#000000'));
+    expect(isDefaultArtifactForeground(model.plane.get(point(0))!)).toBe(true);
+    expect(model.plane.get(point(1))!.foregroundMode).toBe('fixed');
+    expect(isDefaultArtifactForeground(model.plane.get(point(1))!)).toBe(false);
+    model.commands.undo();
+    expect(isDefaultArtifactForeground(model.plane.get(point(1))!)).toBe(true);
+    model.commands.redo();
+    model.apply(planSelectionStyle(model.plane, [range(0, 0)], { kind: 'foreground', color: null }, '#000000'));
+    expect(model.plane.get(point(0))!.foregroundMode).toBe('theme');
+
+    const draft = model.documents.getDocumentDraft()!;
+    const source = serializeCanvasDocument(draft);
+    expect(parseCanvasDocument(source).document.pages[0]?.grid).toEqual(draft.pages[0]?.grid);
+    const clipboard = buildClipboardPayload(model.plane, [range(0, 1)], null, '#000000')!;
+    expect(parseRichClipboardText(clipboard.rich!)?.richCells.map(cell => cell.foregroundMode)).toEqual(['theme', 'fixed']);
+    const doc = model.documents.getCollaborationDocument(draft.id)!;
+    const remote = new FreeformEditorSession();
+    try {
+      const remoteDoc = new Y.Doc();
+      Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(doc));
+      remote.documents.adoptDocument(draft.id, remoteDoc);
+      expect(remote.plane.get(point(0))?.foregroundMode).toBe('theme');
+      expect(remote.plane.get(point(1))?.foregroundMode).toBe('fixed');
+    } finally {
+      remote.dispose();
+    }
+  } finally {
+    model.dispose();
+  }
+});
 
 test('style state merges overlapping ranges and counts wide anchors once, including follower-only selection', () => {
   const model = fixture();
@@ -161,12 +200,50 @@ test('oversized or malformed requests reject atomically while Inspector queries 
       { kind: 'attributes', attributes: [] },
       { kind: 'attributes', attributes: { bad: true } },
       { kind: 'attributes', attributes: { bold: 1 } },
-      { kind: 'foreground', color: null },
+      { kind: 'foreground', color: 0 },
     ])
       expect(() => readSelectionStyleChange(input)).toThrow();
     expect(model.plane.materialize()).toEqual(before);
     expect(model.canUndo).toBe(false);
   } finally {
     model.dispose();
+  }
+});
+
+test('semantic colors survive compact operations, native files, clipboard and Yjs until authored over', () => {
+  const local = new FreeformEditorSession();
+  const remote = new FreeformEditorSession();
+  try {
+    const refs = { foregroundRef: 'scope:source.python string.quoted.double.python', backgroundRef: 'role:inline-code' };
+    local.apply({ rows: [{ y: 0, erase: [], spans: [
+      { x: 0, text: '🦀 ', color: '#405080', ...refs },
+      { x: 3, text: 'X', color: '#405080' },
+      { x: 4, text: ' ', color: '#405080', foregroundRef: 'role:foreground' },
+    ] }] });
+    const draft = local.documents.getDocumentDraft()!;
+    expect(parseCanvasDocument(serializeCanvasDocument(draft)).document.pages[0]?.grid)
+      .toEqual(draft.pages[0]?.grid);
+    expect(parseCanvasDocument(serializeCanvasDocument(draft, undefined, { includeColor: false }))
+      .document.pages[0]?.grid?.every(([, cell]) => !cell.foregroundRef && !cell.backgroundRef)).toBe(true);
+    const payload = buildClipboardPayload(local.plane, [range(0, 3)], null, '#000000')!;
+    const cells = parseRichClipboardText(payload.rich!)?.richCells;
+    expect(cells?.[0]).toMatchObject({ char: '🦀', ...refs });
+    expect(cells?.[2]?.foregroundRef).toBeUndefined();
+    const remoteDoc = new Y.Doc();
+    Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(local.documents.getCollaborationDocument(draft.id)!));
+    remote.documents.adoptDocument(draft.id, remoteDoc);
+    expect(remote.plane.get(point(0))).toMatchObject(refs);
+    expect(remote.plane.get(point(1))).toBeUndefined();
+    expect(remote.plane.get(point(3))?.foregroundRef).toBeUndefined();
+    local.apply(planSelectionStyle(local.plane, [range(1, 1)], {
+      kind: 'foreground', color: '#405080',
+    }, '#000000'));
+    expect(local.plane.get(point(0))).toMatchObject({ color: '#405080', backgroundRef: refs.backgroundRef });
+    expect(local.plane.get(point(0))?.foregroundRef).toBeUndefined();
+    local.commands.undo();
+    expect(local.plane.get(point(0))).toMatchObject(refs);
+  } finally {
+    remote.dispose();
+    local.dispose();
   }
 });

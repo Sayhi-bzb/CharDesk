@@ -16,6 +16,7 @@ import {
   mergeCharGraphStyle as mergeStyle,
   splitCharGraphLines as splitLines,
   styleCharGraphFragments as withStyle,
+  trackMarkdownRoles,
 } from "./fragments.js";
 import type { MarkdownSyntaxExtension } from "./markdown-extension.js";
 import {
@@ -34,6 +35,7 @@ import {
   restoreCharGraphSourceRanges,
 } from "./source-map.js";
 import { wrapMarkdownProse } from "./markdown-wrap.js";
+import type { CodexSyntaxTheme, CodexThemeSelection } from "./codex-layout.js";
 import { highlightCode } from "./code-highlighting.js";
 
 export type MarkdownTextRuleId =
@@ -79,11 +81,19 @@ export type MarkdownRenderOptions = {
   forced?: boolean;
   auto?: boolean;
   proseWrapWidth?: number;
+  trackCanvasStyles?: boolean;
   rules?: Partial<MarkdownTextRules>;
   extensionRules?: Readonly<Record<string, boolean>>;
   styles?: MarkdownTextStyles;
   extensionStyles?: Readonly<Record<string, CharDeskTextStyle>>;
   codeTheme?: BundledTheme | SpecialTheme | ThemeRegistrationAny;
+  codexLayout?: {
+    theme: "light" | "dark"; foreground: string; useProfileColors?: boolean; trackStyles?: boolean;
+    selection?: CodexThemeSelection;
+    foregroundOverride?: string;
+    styleOverrides?: Record<string, CharDeskTextStyle>;
+    syntaxOverrides?: CodexSyntaxTheme["scopes"];
+  };
 };
 
 export type CreateMarkdownRendererOptions = {
@@ -137,6 +147,7 @@ type RenderContext = {
   proseWrapWidth?: number;
   rules: MarkdownTextRules;
   styles: MarkdownTextStyles;
+  trackCanvasStyles?: boolean;
   diagnostics: CharGraphDiagnostic[];
   extensionRules: Readonly<Record<string, boolean>>;
   extensionStyles: Readonly<Record<string, CharDeskTextStyle>>;
@@ -487,7 +498,7 @@ const renderCode = async (
     }
   }
   try {
-    const output = await highlightCode(token.text, language, context.codeTheme, codeRange.from);
+    const output = await highlightCode(token.text, language, context.codeTheme, codeRange.from, context.trackCanvasStyles);
     return renderedBlock(output, "start", "code");
   } catch (error) {
     context.diagnostics.push({
@@ -800,6 +811,53 @@ const hasRecognizedTokens = (tokens: readonly Token[], parser = tokenWalker) => 
   return recognized;
 };
 
+function canUseCodexLayout(
+  tokens: readonly Token[],
+  parser: Marked,
+  extensions: readonly MarkdownSyntaxExtension[],
+  auto: boolean
+) {
+  let supported = true;
+  parser.walkTokens([...tokens], token => {
+    if (!supported) return;
+    if (
+      (!RECOGNIZED_TOKEN_TYPES.has(token.type) && !NON_SYNTAX_TOKEN_TYPES.has(token.type)) ||
+      token.type === "html" ||
+      token.type === "image"
+    ) supported = false;
+    if (token.type === "code") {
+      const language = (token as Tokens.Code).lang?.split(/[\s,]/u, 1)[0]?.toLowerCase();
+      if (language && extensions.some(extension => extension.fencedLanguages?.includes(language)))
+        supported = false;
+    }
+    if (token.type === "link" && !/^https?:\/\//iu.test((token as Tokens.Link).href)) {
+      supported = false;
+    }
+    if (auto && token.type === "paragraph") {
+      const paragraph = token as Tokens.Paragraph;
+      if (!hasRecognizedTokens(paragraph.tokens) && /\n|\t| {2,}|^ | $/u.test(paragraph.text))
+        supported = false;
+    }
+  });
+  return supported;
+}
+
+export function codexSyntaxTheme(
+  codeTheme: MarkdownRenderOptions["codeTheme"], foreground: string
+): CodexSyntaxTheme {
+  const scopes: CodexSyntaxTheme["scopes"] = [];
+  if (typeof codeTheme === "object" && "tokenColors" in codeTheme) {
+    for (const rule of codeTheme.tokenColors ?? []) {
+      const selector = typeof rule.scope === "string" ? rule.scope : rule.scope?.join(", ");
+      if (selector && rule.settings.foreground)
+        scopes.push([selector, rule.settings.foreground]);
+    }
+  }
+  const editorForeground = typeof codeTheme === "object" && "colors" in codeTheme
+    ? codeTheme.colors?.["editor.foreground"] : undefined;
+  return { scopes, foreground: editorForeground || foreground };
+}
+
 export const detectMarkdownText = (
   source: string,
   extensions: readonly MarkdownSyntaxExtension[] = []
@@ -823,6 +881,7 @@ export const renderMarkdownWithExtensions = async (
     ...(options.proseWrapWidth ? { proseWrapWidth: options.proseWrapWidth } : {}),
     rules: { ...DEFAULT_RULES, ...(options.rules ?? {}) },
     styles: options.styles ?? {},
+    trackCanvasStyles: options.trackCanvasStyles,
     diagnostics: [],
     extensionRules: options.extensionRules ?? {},
     extensionStyles: options.extensionStyles ?? {},
@@ -832,6 +891,46 @@ export const renderMarkdownWithExtensions = async (
   const tokens = parser.lexer(normalized.text);
   if (parser.defaults.walkTokens) {
     await Promise.all(parser.walkTokens(tokens, parser.defaults.walkTokens));
+  }
+  const recognized = options.forced === true || hasRecognizedTokens(tokens, parser);
+  const codexLayout = options.codexLayout;
+  if (recognized && codexLayout && canUseCodexLayout(tokens, parser, extensions, context.auto)) {
+    try {
+      const { renderCodexLayout } = await import("./codex-layout.js");
+      const layout = await renderCodexLayout(normalized.text, {
+        width: options.proseWrapWidth,
+        linkLabelsOnly: true,
+        trackStyles: codexLayout.trackStyles,
+        theme: codexLayout.theme,
+        selection: codexLayout.selection,
+        foreground: codexLayout.foregroundOverride,
+        styleOverrides: codexLayout.styleOverrides,
+        syntaxOverrides: codexLayout.syntaxOverrides,
+        syntaxTheme: codexLayout.useProfileColors
+          ? codexSyntaxTheme(context.codeTheme, codexLayout.foreground) : undefined,
+      });
+      return {
+        ...layout,
+        fragments: layout.fragments.map(fragment => ({
+          ...fragment,
+          ...(codexLayout.trackStyles && fragment.text !== "\n" ? {
+            foregroundRef: fragment.href ? "role:link" : fragment.foregroundRef ?? "role:foreground",
+          } : {}),
+          color: (fragment.href ? codexLayout.styleOverrides?.link?.color ??
+            (codexLayout.useProfileColors ? context.styles.link?.color : undefined) : undefined)
+            ?? fragment.color ?? codexLayout.foreground,
+        })),
+      };
+    } catch {
+      context.diagnostics.push({
+        code: "codex-layout-unavailable",
+        message: "Codex layout could not run. Text was rendered with CharGraph.",
+      });
+    }
+  }
+  if (options.trackCanvasStyles) {
+    context.styles = trackMarkdownRoles(context.styles);
+    context.extensionStyles = trackMarkdownRoles(context.extensionStyles);
   }
   const visualGroups: CharGraphVisualGroup[] = [];
   const headings: CharGraphHeading[] = [];
@@ -845,7 +944,7 @@ export const renderMarkdownWithExtensions = async (
   );
   return restoreCharGraphSourceRanges(normalized, {
     fragments,
-    recognized: options.forced === true || hasRecognizedTokens(tokens, parser),
+    recognized,
     diagnostics: context.diagnostics,
     visualGroups,
     headings,

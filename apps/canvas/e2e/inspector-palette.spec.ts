@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 for (const theme of ["light", "dark"] as const) {
   for (const [hasSelection, html] of [[false, false], [true, false], [false, true], [true, true]] as const) {
-    test(`${html ? "HTML" : "Markdown"} paste keeps its accent after picking black (${theme}, selection=${hasSelection})`, async ({ page }) => {
+    test(`${html ? "HTML" : "Markdown"} paste keeps its theme color after picking black (${theme}, selection=${hasSelection})`, async ({ page }) => {
       await page.addInitScript((theme) => {
         localStorage.setItem("chardesk-host-theme", theme)
       }, theme)
@@ -38,14 +38,19 @@ for (const theme of ["light", "dark"] as const) {
         }))
       }, html)
 
-      await expect.poll(() => page.evaluate(async () => {
+      await expect.poll(() => page.evaluate(async ({ html, theme }) => {
         const { getApplicationEditorHost } = await import("../src/app/compositionRoot.ts")
-        return [...getApplicationEditorHost().canvas.getState().contentSurface.reader.materialize().values()]
-      })).toEqual([..."bold"].map((char) => ({
-        char,
-        color: theme === "light" ? "#0969da" : "#58a6ff",
-        attrs: { bold: true },
-      })))
+        const { toCanvasVisual } = await import("../src/shared/cell-rendering/canvas-drawing.ts")
+        const { canvas, canvasAppearance } = getApplicationEditorHost()
+        const { palette } = canvasAppearance.getSnapshot()
+        if (!palette.resolveColor) return []
+        const expectedColor = html ? (theme === "light" ? "#0969da" : "#58a6ff") : palette.color
+        return [...canvas.getState().contentSurface.reader.materialize().values()].map((cell) => ({
+          char: cell.char,
+          themed: toCanvasVisual(cell, palette).color === expectedColor,
+          bold: cell.attrs?.bold,
+        }))
+      }, { html, theme })).toEqual([..."bold"].map((char) => ({ char, themed: true, bold: true })))
     })
   }
 }

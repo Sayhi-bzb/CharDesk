@@ -60,6 +60,33 @@ async function fixture(settings: TerminalSettingsStore, platform: NodeJS.Platfor
   };
 }
 
+test('switching from Navigation to Shortcuts keeps the search input below the tabs', async () => {
+  const f = await fixture(new TerminalSettingsStore({}, 'en'));
+  try {
+    f.surface.activateDock('settings');
+    const navigation = f.surface.panelTabControls.find((tab) => tab.label.trim() === 'Navigation')!;
+    await f.setup.mockMouse.click(navigation.x + 1, navigation.y);
+    f.setup.mockInput.pressTab();
+    f.setup.mockInput.pressTab();
+    await f.setup.renderOnce();
+    const layout = f.surface.panelLayout;
+    const before = f.setup.captureCharFrame().split('\n');
+    expect(f.surface.panel?.selectedTab).toBe(3);
+    expect(before[layout.tabsY]).toContain('Appearance');
+    expect(before[layout.tabsY]).toContain('Shortcuts');
+    expect(before[layout.tabsY]).not.toContain('▏');
+    expect(before[layout.inputY!]).toContain('> ▏');
+    await f.setup.mockInput.typeText('terminal.copy', 0);
+    await f.setup.renderOnce();
+    const after = f.setup.captureCharFrame().split('\n');
+    expect(after[layout.tabsY]).toBe(before[layout.tabsY]);
+    expect(after[layout.inputY!]).toContain('> terminal.copy▏');
+    expect(after[layout.itemsY]).toContain('Copy');
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('Settings records, saves, reloads and dispatches a binding through the existing catalog without editing canvas', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'chardesk-keymap-')),
     path = join(directory, 'settings.json');

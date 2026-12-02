@@ -11,16 +11,33 @@ const rendering = { render: runtime.renderCompact, getProfile: runtime.getProfil
 describe("Canvas writing tool", () => {
   const runtimes: CanvasRuntime[] = [];
   afterEach(() => runtimes.splice(0).forEach((runtime) => runtime.dispose()));
-  const host = () => {
+  const host = (welcome = false) => {
     const canvas = createCanvasRuntime({
       persistence: false,
       selectionCommands: createSelectionCommandFactory({ renderClipboardText: async () => ({ kind: "spans", renderer: "raw", pipeline: [], rows: [], width: 0, height: 0, diagnostics: [] }) }),
       parseSessionSource: async () => ({ mode: "freeform", grid: [] }),
-      initialSessions: [{ id: "canvas-a", name: "A", mode: "freeform", grid: [] }],
+      initialSessions: [welcome
+        ? { id: "welcome", name: "Welcome", mode: "freeform", storagePolicy: "ephemeral", grid: [["0,0", { char: "A", color: "#000000" }]] }
+        : { id: "canvas-a", name: "A", mode: "freeform", grid: [] }],
     });
     runtimes.push(canvas);
     return canvas;
   };
+
+  it.each([
+    ["write", createCanvasWriteTool, { at: [0, 0], content: "B" }],
+    ["fill", createCanvasFillTool, { at: [0, 0], size: [1, 1], style: { color: "#ff0000" } }],
+    ["erase", createCanvasEraseTool, { at: [0, 0], size: [1, 1] }],
+  ] as const)("%s returns an undoable receipt for the saved Welcome copy", async (_, createTool, input) => {
+    const canvas = host(true);
+    const result = await createTool(canvas).execute(input);
+    const canvasId = canvas.getState().activeCanvasId;
+    expect(canvasId).not.toBe("welcome");
+    expect(result).toMatchObject({ canvasId, changed: true, operationId: expect.any(String) });
+    const { operationId } = result as { operationId: string };
+    expect(await createCanvasUndoTool(canvas).execute({ canvasId, operationId })).toMatchObject({ undone: true });
+    expect(canvas.getState().contentSurface.reader.get({ x: 0, y: 0 })).toMatchObject({ char: "A", color: "#000000" });
+  });
 
   it("renders a real preview without mutating the Canvas", async () => {
     const canvas = host();
@@ -35,6 +52,34 @@ describe("Canvas writing tool", () => {
     expect(result).toMatchObject({ preview: true, bounds: [-4, 3, 5, 1], writtenCells: 5 });
     expect(result).toMatchObject({ rendered: { kind: "spans", rows: expect.any(Array) } });
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
+  });
+
+  it.each([
+    ["[链接](https://example.test/path)", "链接"],
+    ["[链接](https://example.test/path) ([https://example.test/path](https://example.test/path))", "链接 (https://example.test/path)"],
+  ])("round-trips Markdown links without growing visible URL suffixes", async (content, expectedText) => {
+    const canvas = host();
+    const write = createCanvasWriteTool(canvas, rendering);
+    const read = createCanvasReadTool(canvas, rendering);
+    let material = content;
+    let firstRead: string | undefined;
+    for (let y = 0; y < 3; y++) {
+      const { bounds } = await write.execute({
+        at: [0, y], content: material, format: "markdown", writeMode: "replace",
+      }) as { bounds: [number, number, number, number] };
+      expect(await read.execute({ viewport: bounds, format: "text" })).toMatchObject({ content: expectedText });
+      const result = await read.execute({ viewport: bounds, include: ["semantics"] }) as { content: string };
+      expect(result).toMatchObject({
+        spans: expect.arrayContaining([
+          expect.objectContaining({ x: 0, y, width: 4, attributes: {
+            semantics: expect.objectContaining({ href: "https://example.test/path" }),
+          } }),
+        ]),
+      });
+      firstRead ??= result.content;
+      expect(result.content).toBe(firstRead);
+      material = result.content;
+    }
   });
 
   it.each(["patch", "replace", undefined] as const)("uses identical preview/apply whitespace semantics for %s", async (writeMode) => {
@@ -85,12 +130,12 @@ describe("Canvas writing tool", () => {
   );
 
   it.each([createCanvasWriteTool, createCanvasPreviewWriteTool])(
-    "preserves diagram indentation through Raw and fenced text", async (createTool) => {
+    "preserves diagram indentation through Auto, Raw and fenced text", async (createTool) => {
       const canvas = host();
       const tool = createTool(canvas, rendering);
       const content = "    ┌─┐\n    │A│\n    └─┘";
       expect(await tool.execute({ at: [0, 0], content, format: "auto" }))
-        .toMatchObject({ bounds: [0, 0, 3, 3] });
+        .toMatchObject({ bounds: [4, 0, 3, 3] });
       expect(await tool.execute({ at: [10, 0], content, format: "raw", writeMode: "replace" }))
         .toMatchObject({ bounds: [10, 0, 7, 3] });
       expect(await tool.execute({ at: [20, 0], content: ["```text", content, "```"].join("\n"), format: "auto", writeMode: "replace" }))
@@ -141,8 +186,8 @@ describe("Canvas writing tool", () => {
     const camera = canvas.viewport.getSnapshot();
     const found = await search.execute({ query: "Needle", viewport: [-100, -50, 800, 240] });
     expect(found).toMatchObject({ matches: [{ origin: [-100, -50], bounds: [-100, -50, 6, 1], content: "Needle" }], next: null });
-    const read = await createCanvasReadTool(canvas, rendering).execute({ viewport: [-100, -50, 6, 1], style: "appearance" });
-    expect(read).toMatchObject({ content: expect.stringContaining("bold") });
+    const read = await createCanvasReadTool(canvas, rendering).execute({ viewport: [-100, -50, 6, 1] });
+    expect(read).toMatchObject({ content: "**Needle**" });
     expect(await search.execute({ query: "**Needle**" })).toMatchObject({ matches: [] });
     expect(await search.execute({ query: "你é" })).toMatchObject({ matches: [{ origin: [-93, -50], bounds: [-93, -50, 3, 1], content: "你é" }] });
     expect(canvas.getState().interaction).toEqual(state.interaction);
@@ -160,7 +205,7 @@ describe("Canvas writing tool", () => {
     expect(tool.readOnly).toBe(false);
     expect(await tool.execute({ at: [-5, -2], content: "你é\nABCD" })).toMatchObject({ bounds: [-5, -2, 4, 2] });
     expect(await tool.execute({ at: [-5, -1], content: "X " })).toMatchObject({ bounds: [-5, -1, 1, 1] });
-    const view = await createCanvasReadTool(canvas, rendering).execute({ viewport: [-5, -2, 4, 2], style: "appearance" });
+    const view = await createCanvasReadTool(canvas, rendering).execute({ viewport: [-5, -2, 4, 2] });
     expect(view).toMatchObject({ content: expect.stringContaining("你é") });
     expect(view).toMatchObject({ content: expect.stringContaining("XBCD") });
     expect(canvas.getState().interaction).toEqual(interaction);
@@ -221,6 +266,13 @@ describe("Canvas writing tool", () => {
     expect(await write.execute({ pageId: firstPageId, at: [2, 3], content: "first" })).toMatchObject({ pageId: firstPageId, bounds: [2, 3, 5, 1] });
     const read = createCanvasReadTool(canvas, rendering);
     expect(await read.execute({ pageId: firstPageId, viewport: [0, 0, 10, 6] })).toMatchObject({ pageId: firstPageId, content: expect.stringContaining("first") });
+    const search = createCanvasSearchTool(canvas);
+    expect(await search.execute({ pageId: firstPageId, query: "first", context: { paddingX: 1, paddingY: 0 } })).toMatchObject({
+      pageId: firstPageId,
+      matches: [{ bounds: [2, 3, 5, 1], context: { viewport: [1, 3, 7, 1], content: " first" } }],
+      contextTruncated: false,
+    });
+    expect(await search.execute({ query: "first", context: { paddingX: 1, paddingY: 0 } })).toMatchObject({ matches: [] });
     expect(canvas.getState().slideDeck?.activeSlideId).toBe(activePageId);
   });
 
@@ -307,7 +359,7 @@ describe("Canvas writing tool", () => {
     const tool = createCanvasWriteTool(canvas, rendering);
     const interaction = canvas.getState().interaction;
     const content = "**Hello** and `code` [link](https://example.com)";
-    const rendered = await rendering.render(content, canvas.getState().brushColor, rendering.getContext());
+    const rendered = await rendering.render(content, canvas.getState().brushColor, { ...rendering.getContext(), purpose: "paste" });
     if (rendered.kind !== "spans") throw new Error("Expected rendered spans");
     expect(await tool.execute({ at: [-10, 5], content, format: "markdown", writeMode: "replace" })).toMatchObject({ bounds: expect.any(Array) });
     const reader = canvas.getState().contentSurface.reader;
@@ -323,9 +375,8 @@ describe("Canvas writing tool", () => {
       expect(cell?.bgColor).toBe(span.bgColor);
     }
     expect(canvas.getState().interaction).toEqual(interaction);
-    const view = await createCanvasReadTool(canvas, rendering).execute({ viewport: [-10, 5, 60, 10], style: "appearance" });
-    expect(view).toMatchObject({ content: expect.stringContaining("Write rendering (current settings, not content provenance): mode=markdown") });
-    expect(view).toMatchObject({ content: expect.stringContaining("bold") });
+    const view = await createCanvasReadTool(canvas, rendering).execute({ viewport: [-10, 5, 60, 10] });
+    expect(view).toMatchObject({ content: expect.stringContaining("**Hello**") });
     runtime.setProfile({ ...runtime.getProfile(), mode: "raw" });
     expect(await tool.execute({ at: [0, 30], content: "**Hello**", format: "raw" })).toMatchObject({ bounds: [0, 30, 9, 1] });
     expect(reader.getCell({ x: 0, y: 30 })?.char).toBe("*");
@@ -333,6 +384,44 @@ describe("Canvas writing tool", () => {
     expect(reader.getCell({ x: 0, y: 30 })).toBeUndefined();
     canvas.commands.history.undo();
     expect(reader.getContentBounds()).toBeNull();
+  });
+
+  it("reads written Markdown with stable semantics and live theme appearance", async () => {
+    const canvas = host();
+    const runtime = createTextRenderingRuntime();
+    let color = "#883355";
+    const rendering = {
+      render: runtime.renderCompact,
+      getProfile: runtime.getProfile,
+      getContext: () => ({ themeMode: "light" as const }),
+      getArtifactPalette: () => ({ color: "#141414", background: "#ffffff", resolveColor: () => color }),
+    };
+    const write = createCanvasWriteTool(canvas, rendering);
+    await write.execute({
+      at: [0, 0], format: "markdown",
+      content: ["**Alert** and `value`", "", "```python", "print(42)", "```"].join("\n"),
+    });
+    const read = createCanvasReadTool(canvas, rendering);
+    const input = { viewport: [0, 0, 32, 6], include: ["appearance", "storedStyle"] };
+    const before = await read.execute(input);
+    const version = canvas.documents.getContentVersion(canvas.getState().activeCanvasId);
+    expect(before).toMatchObject({ version, content: expect.stringContaining("**Alert** and `value`") });
+    expect(before).toMatchObject({ content: expect.stringContaining("```python\nprint(42)\n```") });
+    color = "#225588";
+    const after = await read.execute(input);
+    expect(before).toMatchObject({ spans: expect.arrayContaining([expect.objectContaining({ attributes: expect.objectContaining({
+      appearance: expect.objectContaining({ foreground: "#883355" }),
+    }) })]) });
+    expect(after).toMatchObject({
+      version, content: (before as { content: string }).content,
+      spans: expect.arrayContaining([expect.objectContaining({ attributes: expect.objectContaining({
+        appearance: expect.objectContaining({ foreground: "#225588" }),
+      }) })]),
+    });
+    const stored = (result: unknown) => (result as {
+      spans: { attributes: { storedStyle: unknown } }[];
+    }).spans.map(span => span.attributes.storedStyle);
+    expect(stored(after)).toEqual(stored(before));
   });
 
   it("renders ANSI styles, expands tabs, and preserves or replaces target backgrounds", async () => {

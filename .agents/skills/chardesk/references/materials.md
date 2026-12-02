@@ -10,9 +10,8 @@ marks on the same Canvas.
 These examples are composition materials, not a required document structure.
 `chardesk` blocks contain spatial text and ANSI; `chargraph` blocks use the
 [CLI](cli.md) for block composition, diagrams, and charts.
-For live writes, follow the renderer settings reported by
-[Canvas read](live-canvas.md); do not assume CharGraph separators or
-fenced renderers are enabled there.
+For live writes, use the [live Canvas workflow](https://github.com/Sayhi-bzb/CharDesk/blob/main/.agents/skills/chardesk/references/live-canvas.md)
+to verify how the current renderer projects the material.
 
 ## A shared medium
 

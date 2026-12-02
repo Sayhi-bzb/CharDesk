@@ -18,6 +18,7 @@
     "dist",
     "README.md",
     "LICENSE.beautiful-mermaid",
+    "LICENSE.codex-layout",
     "LICENSE.marked-terminal",
     "UPSTREAM.md"
   ],
@@ -37,6 +38,10 @@
     "./markdown": {
       "types": "./dist/markdown-default.d.ts",
       "import": "./dist/markdown-default.js"
+    },
+    "./codex-layout": {
+      "types": "./dist/codex-layout.d.ts",
+      "import": "./dist/codex-layout.js"
     },
     "./math": {
       "types": "./dist/math.d.ts",
@@ -59,6 +64,7 @@
     "build:deps": "npm run build -w @chardesk/protocol && npm run build -w @chardesk/rendering",
     "prebuild": "npm run build:deps",
     "build": "tsc -p tsconfig.json",
+    "postbuild": "node --input-type=module -e \"import { copyFileSync } from 'node:fs'; copyFileSync('src/codex-layout.wasm', 'dist/codex-layout.wasm')\"",
     "pretest": "npm run build:deps",
     "test": "vitest run --config vitest.config.ts"
   },

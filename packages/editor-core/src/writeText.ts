@@ -1,3 +1,4 @@
+import { offsetMarkdownBlocks, type CanvasContentPatch } from './markdownBlocks.js';
 import { getTextCellWidth, iterateGraphemes } from '@chardesk/protocol';
 import type { Point } from '@chardesk/cell-plane/types';
 import { getGridCellWidth, type CanvasSurfaceReader, type CellPlanePatch, type GridCell } from '@chardesk/cell-plane';
@@ -29,11 +30,12 @@ export type CanvasMutationImpact = Readonly<{
 }>;
 
 export type CanvasStrokeStyle = Readonly<
-  Partial<Pick<RichTextRow['spans'][number], 'color' | 'bgColor' | 'attrs' | 'href'>>
+  Partial<Pick<RichTextRow['spans'][number], 'color' | 'foregroundMode' | 'bgColor' | 'foregroundRef' | 'backgroundRef' | 'attrs' | 'href'>>
 >;
 
 const hasVisibleWhitespaceStyle = (span: RichTextRow['spans'][number]) =>
   span.bgColor !== undefined ||
+  span.backgroundRef !== undefined ||
   span.href !== undefined ||
   Object.values(span.attrs ?? {}).some(Boolean);
 
@@ -145,7 +147,7 @@ export const prepareCanvasTextWrite = (
   writeMode: CanvasWriteMode = 'replace'
 ): Readonly<
   {
-    patch: CellPlanePatch;
+    patch: CanvasContentPatch;
     bounds: CanvasReadViewport | null;
   } & CanvasWriteStats
 > => {
@@ -201,6 +203,10 @@ export const prepareCanvasPlainTextWrite = (
                   x: 0,
                   text: line,
                   color: style.color ?? '#000000',
+                  foregroundMode: style.foregroundMode ?? (style.color === undefined ? 'theme' :
+                    style.color === '#000000' ? 'fixed' : undefined),
+                  ...(style.foregroundRef ? { foregroundRef: style.foregroundRef } : {}),
+                  ...(style.backgroundRef ? { backgroundRef: style.backgroundRef } : {}),
                   ...(style.bgColor ? { bgColor: style.bgColor } : {}),
                   ...(style.attrs ? { attrs: style.attrs } : {}),
                   ...(style.href ? { href: style.href } : {}),
@@ -310,10 +316,13 @@ export const prepareCanvasRowsWrite = (
           text,
           width: textWidth,
           color: span.color,
+          ...(span.foregroundMode ? { foregroundMode: span.foregroundMode } : {}),
+          ...(span.foregroundRef ? { foregroundRef: span.foregroundRef } : {}),
+          ...(span.backgroundRef ? { backgroundRef: span.backgroundRef } : {}),
           bgColor: span.bgColor,
           attrs: span.attrs,
           href: span.href,
-          preserveTargetBackground: span.bgColor === undefined,
+          preserveTargetBackground: span.bgColor === undefined && span.backgroundRef === undefined,
         });
         text = '';
         textWidth = 0;
@@ -353,5 +362,6 @@ export const prepareCanvasRowsWrite = (
       'Written Cell bounds exceed the safe integer range.'
     );
   }
-  return { patch: { rows }, bounds, writtenCells, skippedWhitespaceCells };
+  const markdownBlocks = offsetMarkdownBlocks(source.flatMap(row => row.markdownBlock ? [row.markdownBlock] : []), at);
+  return { patch: { rows, ...(markdownBlocks.length ? { markdownBlocks } : {}) }, bounds, writtenCells, skippedWhitespaceCells };
 };

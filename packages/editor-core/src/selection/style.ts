@@ -16,7 +16,7 @@ export type TextAttributeState = 'on' | 'off' | 'mixed';
 export type TextFormattingModel = Record<TextAttributeName, TextAttributeState>;
 export type SelectionStyleChange =
   | { kind: 'attributes'; attributes: Partial<Record<TextAttributeName, boolean>> }
-  | { kind: 'foreground'; color: string }
+  | { kind: 'foreground'; color: string | null }
   | { kind: 'background'; color: string | null };
 export type SelectedColor = { kind: 'none' | 'mixed' } | { kind: 'color'; value: string };
 const STYLE_CELL_LIMIT = 100_000;
@@ -87,7 +87,7 @@ export function readSelectionStyleChange(input: unknown): SelectionStyleChange {
     if (
       (input.kind === 'foreground' || input.kind === 'background') &&
       'color' in input &&
-      (typeof input.color === 'string' || (input.kind === 'background' && input.color === null))
+      (typeof input.color === 'string' || input.color === null)
     )
       return input as SelectionStyleChange;
     if (
@@ -129,8 +129,15 @@ export function planSelectionStyle(
       const existing = slot?.cell;
       if (!existing && !materialize) continue;
       const cell: GridCell = existing ? { ...existing } : { char: ' ', color: foreground };
-      if (change.kind === 'foreground') cell.color = change.color;
+      if (change.kind === 'foreground') {
+        delete cell.foregroundRef;
+        cell.color = change.color ?? '#000000';
+        if (change.color === null) cell.foregroundMode = 'theme';
+        else if (cell.color === '#000000') cell.foregroundMode = 'fixed';
+        else delete cell.foregroundMode;
+      }
       else if (change.kind === 'background') {
+        delete cell.backgroundRef;
         if (change.color === null) delete cell.bgColor;
         else cell.bgColor = change.color;
       } else {
@@ -147,6 +154,7 @@ export function planSelectionStyle(
         change.kind !== 'foreground' &&
         cell.char === ' ' &&
         !cell.bgColor &&
+        !cell.backgroundRef &&
         !cell.href &&
         !cloneTextAttributes(cell.attrs)
       ) {
@@ -154,7 +162,10 @@ export function planSelectionStyle(
       } else if (
         !existing ||
         existing.color !== cell.color ||
+        existing.foregroundMode !== cell.foregroundMode ||
         existing.bgColor !== cell.bgColor ||
+        existing.foregroundRef !== cell.foregroundRef ||
+        existing.backgroundRef !== cell.backgroundRef ||
         textAttributeNames.some((name) => existing.attrs?.[name] !== cell.attrs?.[name])
       )
         points.push({ x, y, ...cell });

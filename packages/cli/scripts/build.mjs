@@ -18,13 +18,13 @@ await build({
     },
   },
 });
-await copyFile(
-  new URL('../../../apps/canvas/public/icon.svg', import.meta.url),
-  new URL('../dist/runtime/icon.svg', import.meta.url)
-);
-await copyFile(
-  new URL('../../../apps/canvas/public/startup.css', import.meta.url),
-  new URL('../dist/runtime/startup.css', import.meta.url)
+await Promise.all(
+  ['icon.svg', 'startup.css', 'startup-theme.js', 'startup-language.js'].map((name) =>
+    copyFile(
+      new URL(`../../../apps/canvas/public/${name}`, import.meta.url),
+      new URL(`../dist/runtime/${name}`, import.meta.url)
+    )
+  )
 );
 
 execFileSync(process.execPath, [new URL('./build-local.ts', import.meta.url).pathname], {

@@ -1,5 +1,5 @@
 import { iterateGraphemes, type CharDeskTextStyle } from "@chardesk/protocol";
-import { mergeCharGraphStyle, splitCharGraphLines, joinCharGraphLines } from "./fragments.js";
+import { mergeCharGraphStyle, splitCharGraphLines, joinCharGraphLines, trackMarkdownRoles } from "./fragments.js";
 import type { CharGraphFragment, CharGraphHeading, CharGraphRenderResult } from "./model.js";
 import type { MarkdownRenderOptions, MarkdownTextRuleId, MarkdownTextStyleRole } from "./markdown.js";
 import { createCharDeskMarkdownStyles } from "./markdown-theme.js";
@@ -31,7 +31,8 @@ export async function renderSemanticText(
   spans: readonly CharDeskSemanticSpan[],
   options: MarkdownRenderOptions = {}
 ): Promise<CharGraphRenderResult> {
-  const styles = { ...createCharDeskMarkdownStyles().styles, ...options.styles };
+  const configured = { ...createCharDeskMarkdownStyles().styles, ...options.styles };
+  const styles = options.trackCanvasStyles ? trackMarkdownRoles(configured) : configured;
   const ordered = [...spans].sort((a, b) => a.from - b.from).map(span => {
     let style: CharDeskTextStyle = {};
     for (const role of span.roles) {
@@ -51,7 +52,9 @@ export async function renderSemanticText(
   const highlighted: CharGraphFragment[] = [];
   if (options.rules?.["code-block"] !== false) for (const block of blocks.values()) {
     try {
-      highlighted.push(...await highlightCode(source.slice(block.from, block.to), block.language, options.codeTheme, block.from));
+      highlighted.push(...await highlightCode(
+        source.slice(block.from, block.to), block.language, options.codeTheme, block.from, options.trackCanvasStyles
+      ));
     } catch {
       diagnostics.push({ code: "markdown-highlight-failed", message: `Could not highlight ${block.language}.` });
     }

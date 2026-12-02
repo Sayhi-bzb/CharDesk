@@ -6,7 +6,7 @@ import {
   resolveExportRasterLayout,
   type CanvasExportSnapshot,
 } from '@chardesk/editor-core/exportPlan';
-import { isDefaultArtifactForeground } from '@chardesk/cell-plane/artifact-style';
+import { projectArtifactColors, type ArtifactColorResolver } from '@chardesk/cell-plane/artifact-style';
 import { DEFAULT_CHARDESK_CELL_METRICS, resolveCharDeskCellVisual } from '@chardesk/rendering';
 import {
   drawCharDeskCanvasCells,
@@ -26,7 +26,8 @@ export function resolveSnapshotLayout(cols: number, rows: number) {
 
 export function captureExportSnapshot(
   snapshot: CanvasExportSnapshot,
-  projectCell: (cell: GridCell) => GridCell = (cell) => cell
+  projectCell: (cell: GridCell) => GridCell = (cell) => cell,
+  resolveColor?: ArtifactColorResolver
 ) {
   if (snapshot.scope === 'canvas' && !snapshot.cells.size) throw new Error('empty-content');
   const { x: startX, y: startY, width, height } = snapshot.bounds;
@@ -39,8 +40,7 @@ export function captureExportSnapshot(
     entries.push({
       cell: resolveCharDeskCellVisual({
         text: cell.char,
-        color: isDefaultArtifactForeground(cell) ? undefined : cell.color,
-        bgColor: cell.bgColor,
+        ...projectArtifactColors(cell, resolveColor),
         attrs: cell.attrs ? { ...cell.attrs } : undefined,
         href: cell.href,
       }),
@@ -53,10 +53,11 @@ export function captureExportSnapshot(
 
 export function captureSelectionSnapshot(
   model: TerminalCanvas,
-  source: CanvasSurfaceReader = model.plane
+  source: CanvasSurfaceReader = model.plane,
+  resolveColor?: ArtifactColorResolver
 ) {
   if (!model.selection) throw new Error('empty-selection');
-  return captureExportSnapshot(captureCanvasExport(source, model.selectionRanges));
+  return captureExportSnapshot(captureCanvasExport(source, model.selectionRanges), undefined, resolveColor);
 }
 
 export function renderSelectionSnapshot(

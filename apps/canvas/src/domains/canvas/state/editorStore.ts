@@ -198,6 +198,7 @@ export const createEditorStore = ({
           activeCanvasId: flattened.activeCanvasId,
           brushChar: flattened.brushChar,
           brushColor: flattened.brushColor,
+          brushForegroundMode: flattened.brushForegroundMode,
           brushBackgroundColor: flattened.brushBackgroundColor,
           showGrid: flattened.showGrid,
           exportShowGrid: flattened.exportShowGrid,

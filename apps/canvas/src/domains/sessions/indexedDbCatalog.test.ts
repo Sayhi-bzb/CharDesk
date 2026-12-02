@@ -17,6 +17,7 @@ const snapshot: CanvasCatalogSnapshot = {
     id: "canvas-a",
     order: 0,
     name: "Canvas A",
+    storagePolicy: "local",
     mode: "slide",
     activeSlideId: "slide-2",
     viewport: { offset: { x: 12, y: 8 }, zoom: 1.5 },

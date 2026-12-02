@@ -180,7 +180,7 @@ describe('SettingsDialog', () => {
       'aria-expanded',
       'true'
     );
-    expect(screen.getByRole('button', { name: 'Collapse Content theme · Light' }))
+    expect(screen.getByRole('button', { name: 'Collapse Content theme' }))
       .toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Collapse Inline' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Collapse Blocks' })).toBeInTheDocument();
@@ -389,7 +389,7 @@ describe('SettingsDialog', () => {
     expect(screen.queryByRole('button', { name: 'Pick color from canvas' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pick ANSI color #800000' }));
 
-    expect(runtime.getProfile().features['markdown.strong']?.colors.light).toEqual({
+    expect(runtime.getProfile().features['markdown.strong']?.colorOverrides).toEqual({
       foreground: '#800000',
     });
     const customBoldColor = screen.getByRole('button', {
@@ -402,7 +402,7 @@ describe('SettingsDialog', () => {
       backgroundColor: '#800000',
     });
     fireEvent.click(screen.getByRole('button', { name: 'Restore default color' }));
-    expect(runtime.getProfile().features['markdown.strong']?.colors.light).toEqual({});
+    expect(runtime.getProfile().features['markdown.strong']?.colorOverrides).toEqual({});
     expect(
       screen.getByRole('button', { name: 'Customize color for Bold: Default (#0969da)' })
     ).toHaveAttribute('data-color-preview', 'default');
@@ -426,7 +426,7 @@ describe('SettingsDialog', () => {
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Pick ANSI color #800000' }));
 
-    expect(runtime.getProfile().renderThemes.light).toEqual({ accent: '#800000' });
+    expect(runtime.getProfile().colorOverrides).toEqual({ accent: '#800000' });
     expect(screen.getByRole('button', {
       name: 'Customize color for Bold: Default (#800000)',
     }).querySelector('[data-slot="color-swatch"]')).toHaveStyle({
@@ -437,7 +437,7 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('button', { name: 'Customize color for Code text: Default (#8250df)' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore default color' }));
-    expect(runtime.getProfile().renderThemes.light).toEqual({});
+    expect(runtime.getProfile().colorOverrides).toEqual({});
   });
 
   it('edits the resolved dark palette without changing light overrides', async () => {
@@ -456,7 +456,7 @@ describe('SettingsDialog', () => {
     );
 
     expect(await screen.findByRole('button', {
-      name: 'Collapse Content theme · Dark',
+      name: 'Collapse Content theme',
     })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {
       name: 'Customize color for Accent: Default (#58a6ff)',
@@ -467,13 +467,9 @@ describe('SettingsDialog', () => {
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Pick ANSI color #008000' }));
 
-    expect(runtime.getProfile().renderThemes).toEqual({
-      light: {},
-      dark: { accent: '#800000' },
-    });
-    expect(runtime.getProfile().features['markdown.strong']?.colors).toEqual({
-      light: {},
-      dark: { foreground: '#008000' },
+    expect(runtime.getProfile().colorOverrides).toEqual({ accent: '#800000' });
+    expect(runtime.getProfile().features['markdown.strong']?.colorOverrides).toEqual({
+      foreground: '#008000',
     });
   });
 
@@ -499,7 +495,7 @@ describe('SettingsDialog', () => {
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Pick ANSI color #008000' }));
 
-    expect(runtime.getProfile().features['markdown.task-list']?.colors.light).toEqual({
+    expect(runtime.getProfile().features['markdown.task-list']?.colorOverrides).toEqual({
       unchecked: '#800000',
       checked: '#008000',
     });
@@ -508,7 +504,7 @@ describe('SettingsDialog', () => {
       name: 'Customize color for Unchecked tasks: #800000',
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Restore default color' }));
-    expect(runtime.getProfile().features['markdown.task-list']?.colors.light).toEqual({
+    expect(runtime.getProfile().features['markdown.task-list']?.colorOverrides).toEqual({
       checked: '#008000',
     });
   });

@@ -28,3 +28,14 @@ Math rendering uses [`Temml`](https://github.com/ronkok/Temml) as the TeX to
 MathML parser and [`saxes`](https://github.com/lddubeau/saxes) for browser-safe
 XML parsing. CharDesk owns only the MathML to character-cell adapter; it does
 not parse TeX syntax or depend on Temml's private parse tree.
+
+The [Codex layout fixture](../../examples/codex-markdown-layout.chardesk) was
+generated at 80 columns with the native [Codex Markdown renderer](https://github.com/openai/codex/blob/e974aad3b1a8f144273e882c614aefe69eaef615/codex-rs/tui/src/markdown_render.rs#L377).
+The [clipboard parity test](../../apps/canvas/src/app/clipboardParity.dom.test.ts)
+verifies that both hosts open the resulting grid.
+
+The [WASM bridge](codex-layout/bridge.rs) builds the same pinned renderer from a
+[portable subset](codex-layout/upstream-files.txt). The [patch](codex-layout/upstream.patch)
+removes terminal probing and filesystem hyperlink activation. Syntect uses its
+pure Rust regex backend. Run `python3 codex-layout/build.py /path/to/codex` from
+this package to regenerate the module and its [license notices](LICENSE.codex-layout).

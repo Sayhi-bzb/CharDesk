@@ -29,6 +29,7 @@ export type EditorState = {
   canvasMode: CanvasMode;
   brushChar: string;
   brushColor: string;
+  brushForegroundMode?: "fixed" | "theme";
   brushBackgroundColor: string;
   contentSurface: CanvasContentSurfaceState;
   showGrid: boolean;

@@ -318,7 +318,7 @@ test('Sessions reuse the Settings dialog geometry, tabs, footer and outside dism
     await f.setup.renderOnce();
     const frame = f.setup.captureCharFrame().split('\n');
     const l = f.surface.panelLayout;
-    expect(frame[l.y]).toContain('┌ Sessions');
+    expect(frame[l.y]?.indexOf('Sessions')).toBe(l.bodyX);
     expect(frame[l.y]).not.toContain('×');
     expect(frame.slice(l.y, l.y + l.height).join('\n')).not.toContain('Tab list');
     expect(frame[f.surface.footerBounds.y]?.trim().replace(/\s+Agents$/, '')).toBe(
@@ -456,7 +456,7 @@ test('Session removal is a compact modal over the unchanged session list', async
     expect(modal.height).toBeLessThan(parentLayout.height);
     await f.setup.renderOnce();
     const frame = f.setup.captureCharFrame();
-    expect(frame).toContain('┌ Sessions');
+    expect(frame.split('\n')[parentLayout.y]?.indexOf('Sessions')).toBe(parentLayout.bodyX);
     expect(frame).toContain('Delete Working?');
     expect(frame).not.toContain('Cannot be undone.');
     await f.setup.mockInput.typeText('ignored', 0);

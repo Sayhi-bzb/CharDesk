@@ -22,7 +22,16 @@ test("WebMCP renders, searches, and reads precise Unicode positions without movi
   expect(result).toMatchObject({ matches: [{ origin: [-100, -50], bounds: [-100, -50, 6, 1], content: "Needle" }], next: null });
   const view = await execute(page, "canvas_read", { viewport: result.matches[0].bounds });
   expect(view.content).toContain("Needle");
-  expect(view.content).toContain("bold");
+  expect(view.content).toContain("**Needle**");
+  const nearby = await execute(page, "canvas_search", {
+    query: "Needle", viewport: [-100, -50, 40, 5], context: { paddingX: 4, paddingY: 0 },
+  });
+  expect(nearby).toMatchObject({ matches: [{ ...result.matches[0], context: {
+    viewport: [-100, -50, 10, 1], content: "Needle 你é",
+  } }], next: result.next, contextTruncated: true });
+  const around = nearby.matches[0].context;
+  const exact = await execute(page, "canvas_read", { viewport: around.viewport, format: "text" });
+  expect(exact.content).toContain(around.content);
   expect((await execute(page, "canvas_search", { query: "**Needle**", viewport: [-100, -50, 40, 5] })).matches).toEqual([]);
   expect((await execute(page, "canvas_search", { query: "你é", viewport: [-100, -50, 40, 5] })).matches[0].content).toContain("你é");
   expect((await execute(page, "canvas_read", { viewport: [-100, -50, 800, 240] })).mode).toBe("density");

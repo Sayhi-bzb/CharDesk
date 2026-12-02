@@ -1,8 +1,9 @@
+import { liveMarkdownBlocks, readMarkdownBlock } from './markdownBlocks.js';
 import {
   parseCharDeskDocumentEnvelope,
   serializeCharDeskDocumentEnvelope,
 } from '@chardesk/document';
-import { parseCharDeskText, getGraphemeCellWidth } from '@chardesk/protocol';
+import { parseCharDeskText, getGraphemeCellWidth, isColorReference } from '@chardesk/protocol';
 import { exportToCharDesk } from '@chardesk/cell-plane/text';
 import { createGridMapSource } from '@chardesk/cell-plane/grid-source';
 import { readCanvasAnchor, orderCanvasAnchors, type CanvasAnchor } from './canvasAnchorModel.js';
@@ -11,10 +12,14 @@ import type { CanvasDocumentDraft, CanvasPageDraft } from './canvasDocumentModel
 type PageText = Omit<CanvasPageDraft, 'grid' | 'kind'> & {
   origin: { x: number; y: number };
   text?: string;
+  colorRefs?: {
+    styles: [foreground: string | null, background: string | null][];
+    cells: [key: string, style: number][];
+  };
   fragments?: { origin: { x: number; y: number }; text: string }[];
 };
 type CanvasTextMetadata = {
-  version: 1;
+  version: 1 | 2 | 3 | 4;
   documentId: string;
   activePageId: string;
   pages: PageText[];
@@ -68,6 +73,24 @@ function encodePage(
   });
 }
 
+function encodeColorRefs(grid: NonNullable<CanvasPageDraft['grid']>): PageText['colorRefs'] {
+  const styles: NonNullable<PageText['colorRefs']>['styles'] = [];
+  const cells: NonNullable<PageText['colorRefs']>['cells'] = [];
+  const ids = new Map<string, number>();
+  for (const [key, cell] of grid) {
+    if (!cell.foregroundRef && !cell.backgroundRef) continue;
+    const style = JSON.stringify([cell.foregroundRef ?? null, cell.backgroundRef ?? null]);
+    let id = ids.get(style);
+    if (id === undefined) {
+      id = styles.length;
+      styles.push([cell.foregroundRef ?? null, cell.backgroundRef ?? null]);
+      ids.set(style, id);
+    }
+    cells.push([key, id]);
+  }
+  return cells.length ? { styles, cells } : undefined;
+}
+
 export function serializeCanvasDocument(
   document: CanvasDocumentDraft,
   title?: string,
@@ -78,7 +101,13 @@ export function serializeCanvasDocument(
   const pages = document.pages.map(({ grid = [], ...page }): PageText => {
     const encoded = encodePage(grid, options),
       { text, origin } = encoded[0]!;
-    const descriptor = { id: page.id, name: page.name, size: page.size, anchors: page.anchors };
+    const colorRefs = options?.includeColor !== false ? encodeColorRefs(grid) : undefined;
+    const markdownBlocks = liveMarkdownBlocks(page.markdownBlocks ?? [], createGridMapSource(new Map(grid)));
+    const descriptor = {
+      id: page.id, name: page.name, size: page.size, anchors: page.anchors,
+      ...(colorRefs ? { colorRefs } : {}),
+      ...(markdownBlocks.length ? { markdownBlocks } : {}),
+    };
     const fragments = encoded.length > 1 ? { fragments: encoded.slice(1) } : {};
     if (page.id === document.activePageId) {
       body = text;
@@ -87,7 +116,10 @@ export function serializeCanvasDocument(
     return { ...descriptor, origin, text, ...fragments };
   });
   const canvas: CanvasTextMetadata = {
-    version: 1,
+    version: pages.some(page => page.markdownBlocks?.length) ? 4 : pages.some(page => page.colorRefs) ? 3 :
+      options?.includeColor !== false && document.pages.some(page =>
+        page.grid?.some(([, cell]) => cell.foregroundMode !== undefined)
+      ) ? 2 : 1,
     documentId: document.id,
     activePageId: document.activePageId,
     pages,
@@ -117,7 +149,7 @@ export function parseCanvasDocument(
   } else {
     if (
       !record(raw) ||
-      raw.version !== 1 ||
+      (raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4) ||
       typeof raw.documentId !== 'string' ||
       !raw.documentId ||
       typeof raw.activePageId !== 'string' ||
@@ -141,11 +173,28 @@ export function parseCanvasDocument(
         !Number.isSafeInteger(candidate.origin.y) ||
         (candidate.name !== undefined && typeof candidate.name !== 'string') ||
         Object.keys(candidate).some(
-          (key) => !['id', 'name', 'size', 'origin', 'anchors', 'text', 'fragments'].includes(key)
+          (key) => !['id', 'name', 'size', 'origin', 'anchors', 'text', 'fragments', 'colorRefs', 'markdownBlocks'].includes(key)
         )
       )
         fail();
       ids.add(candidate.id);
+      if (candidate.markdownBlocks !== undefined) {
+        if (raw.version !== 4 || !Array.isArray(candidate.markdownBlocks) ||
+          !candidate.markdownBlocks.every(readMarkdownBlock) ||
+          new Set(candidate.markdownBlocks.map(block => block.id)).size !== candidate.markdownBlocks.length) fail();
+      }
+      if (candidate.colorRefs !== undefined) {
+        const refs = candidate.colorRefs;
+        if (
+          raw.version < 3 || !record(refs) || Object.keys(refs).length !== 2 ||
+          !Array.isArray(refs.styles) || !Array.isArray(refs.cells) ||
+          refs.styles.some((style) => !Array.isArray(style) || style.length !== 2 ||
+            !style.every((ref) => ref === null || isColorReference(ref)) || !style.some(Boolean)) ||
+          refs.cells.some((cell) => !Array.isArray(cell) || cell.length !== 2 ||
+            typeof cell[0] !== 'string' || !Number.isSafeInteger(cell[1]) ||
+            cell[1] < 0 || cell[1] >= (refs.styles as unknown[]).length)
+        ) fail();
+      }
       if (candidate.fragments !== undefined) {
         if (!Array.isArray(candidate.fragments)) fail();
         for (const fragment of candidate.fragments) {
@@ -206,8 +255,10 @@ export function parseCanvasDocument(
     metadata = raw as CanvasTextMetadata;
   }
   const pages = metadata.pages.map(
-    ({ origin, text, fragments = [], ...descriptor }): CanvasPageDraft => {
+    ({ origin, text, fragments = [], colorRefs, markdownBlocks, ...descriptor }): CanvasPageDraft => {
       const grid: NonNullable<CanvasPageDraft['grid']> = [];
+      const stylesByCell = new Map(colorRefs?.cells);
+      if (stylesByCell.size !== (colorRefs?.cells.length ?? 0)) fail();
       const occupied = fragments.length ? new Set<string>() : null;
       for (const fragment of [
         { origin, text: descriptor.id === metadata.activePageId ? envelope.body : text! },
@@ -215,7 +266,7 @@ export function parseCanvasDocument(
       ]) {
         const parsed = parseCharDeskText(fragment.text, {
           syntax: 'ansi',
-          defaultStyle: { color: '#000000' },
+          ...(metadata.version === 1 ? { defaultStyle: { color: '#000000' } } : {}),
         });
         if (parsed.diagnostics.length) throw new Error(parsed.diagnostics[0]!.message);
         for (const { x, y, text: char, width, ...style } of parsed.cells) {
@@ -231,10 +282,24 @@ export function parseCanvasDocument(
             if (occupied?.has(key)) fail();
             occupied?.add(key);
           }
-          grid.push([`${point.x},${point.y}`, { ...style, char, color: style.color ?? '#000000' }]);
+          const key = `${point.x},${point.y}`;
+          const id = stylesByCell.get(key);
+          const [foregroundRef, backgroundRef] = id === undefined ? [] : colorRefs!.styles[id]!;
+          stylesByCell.delete(key);
+          grid.push([key, {
+            ...(foregroundRef ? { foregroundRef } : {}),
+            ...(backgroundRef ? { backgroundRef } : {}),
+            ...style, char, color: style.color ?? '#000000',
+            ...(metadata.version !== 1 && (style.color === undefined || style.color === '#000000')
+              ? { foregroundMode: style.color ? 'fixed' : 'theme' }
+              : {}),
+          }]);
         }
       }
-      return { ...descriptor, kind: 'cell-plane', grid };
+      if (stylesByCell.size) fail();
+      const blocks = liveMarkdownBlocks(markdownBlocks ?? [], createGridMapSource(new Map(grid)));
+      return {
+        ...(blocks.length ? { markdownBlocks: blocks } : {}), ...descriptor, kind: 'cell-plane', grid };
     }
   );
   return {

@@ -1,3 +1,4 @@
+import type { CanvasContentPatch } from './markdownBlocks.js';
 import {
   resolveGridSelectionCoverage,
   validateSelectionWork,
@@ -9,7 +10,7 @@ import type { CanvasAnchor } from './canvasAnchorModel.js';
 import type { GridCell, GridCellSource, Point } from '@chardesk/cell-plane/types';
 import { cloneTextAttributes } from '@chardesk/cell-plane/ansi';
 import { GridSnapshotSource } from '@chardesk/cell-plane/grid-source';
-import type { CellPlanePatch, CellRowMutation, StyledCellSpan } from '@chardesk/cell-plane';
+import type { CellRowMutation, StyledCellSpan } from '@chardesk/cell-plane';
 
 export type StaticGridRangeMoveMaskSpan = Readonly<{
   y: number;
@@ -24,7 +25,7 @@ export type StaticGridRangeMovePlan = Readonly<{
   targetCoverage: GridSelectionCoverage;
   hiddenSpans: readonly StaticGridRangeMoveMaskSpan[];
   previewSource: GridCellSource;
-  patch: CellPlanePatch;
+  patch: CanvasContentPatch;
 }>;
 
 export function planRangeMoveAnchors(
@@ -61,6 +62,9 @@ const toSpan = (x: number, cell: GridCell): StyledCellSpan => ({
   x,
   text: cell.char,
   color: cell.color,
+  ...(cell.foregroundMode ? { foregroundMode: cell.foregroundMode } : {}),
+  ...(cell.foregroundRef ? { foregroundRef: cell.foregroundRef } : {}),
+  ...(cell.backgroundRef ? { backgroundRef: cell.backgroundRef } : {}),
   ...(cell.bgColor ? { bgColor: cell.bgColor } : {}),
   ...(cloneTextAttributes(cell.attrs) ? { attrs: cloneTextAttributes(cell.attrs) } : {}),
   ...(cell.href ? { href: cell.href } : {}),
@@ -176,6 +180,13 @@ export const createStaticGridRangeMovePlan = ({
     targetCoverage,
     hiddenSpans: mergeMaskSpans([...sourceSpans, ...targetMaskSpans]),
     previewSource: new GridSnapshotSource(previewEntries),
-    patch: { rows: patchRows },
+    patch: { rows: patchRows, moveMarkdownBlocks: {
+      source: {
+        x: sourceRange.start.x, y: sourceRange.start.y,
+        width: sourceRange.end.x - sourceRange.start.x + 1,
+        height: sourceRange.end.y - sourceRange.start.y + 1,
+      },
+      delta,
+    } },
   };
 };

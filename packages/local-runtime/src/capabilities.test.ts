@@ -1,9 +1,13 @@
+import { buildClipboardPayload } from '@chardesk/editor-core/clipboard/payload';
+import { parseCanvasDocument, serializeCanvasDocument } from '@chardesk/editor-core/documentText';
+import { createTextProfileMarkdownOptions, DEFAULT_TEXT_RENDER_PROFILE } from '@chardesk/chargraph/profile';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FreeformEditorSession } from '@chardesk/editor-core/runtime';
 import { localCapabilities } from './capabilities';
 import * as compiler from '@chardesk/chargraph';
 import type { TerminalWorkspace } from './workspace';
 import type { LocalSessions } from './sessions';
+import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraftScript, canvasCodeRegionErrors, canvasCodeRegionErrorsScript, canvasCodeRows, canvasCodeRowsScript } from '../../../tests/fixtures/canvas-code-draft';
 
 const models: FreeformEditorSession[] = [];
 afterEach(() => {
@@ -28,6 +32,122 @@ const host = (persistentHistory = true) => {
   );
   return { model, workspace, execute: tools.execute };
 };
+
+it('searches, styles and reads back the same draft before committing once', async () => {
+  const { execute, model } = host();
+  await execute('canvas_write', { at: [0, 0], content: '警告\n警告' });
+  const before = model.plane.materialize();
+  const preview = await execute('canvas_code', { script: canvasCodeDraftScript });
+  expect(preview).toMatchObject({ changed: true, bounds: [0, 0, 4, 2], result: canvasCodeDraftCells });
+  expect(preview).not.toHaveProperty('persistence');
+  expect(model.plane.materialize()).toEqual(before);
+  const applied = await execute('canvas_code', { mode: 'apply', script: canvasCodeDraftScript });
+  expect(applied).toMatchObject({ changed: true, persistence: 'saved', result: canvasCodeDraftCells });
+  expect(await execute('canvas_undo', { operationId: (applied as { operationId: string }).operationId }))
+    .toMatchObject({ ok: true });
+  expect(model.plane.materialize()).toEqual(before);
+  expect(await execute('canvas_code', { script: `
+    try { await canvas.search({ query: '[', regex: true }); }
+    catch (error) { return error.code; }
+  ` })).toMatchObject({ result: 'invalid_input' });
+});
+
+it('uses the same widened Markdown window and retry ranges in local read and Code Mode', async () => {
+  const { execute } = host();
+  const line = 'a'.repeat(118) + '🦀';
+  const lines = Array.from({ length: 60 }, () => line);
+  const content = ['```text', ...lines, '```'].join('\n');
+  expect(await execute('canvas_write', { at: [0, 0], content, format: 'markdown' }))
+    .toMatchObject({ bounds: [0, 0, 120, 60] });
+  const view = await execute('canvas_read', { format: 'text' });
+  expect(view).toMatchObject({
+    level: 'exact', viewport: [0, 0, 120, 40], nextViewport: [0, 40, 120, 20],
+    content: lines.slice(0, 40).join('\n'),
+  });
+  expect(await execute('canvas_code', { script: `
+    const first = await canvas.read();
+    const next = await canvas.read({ bounds: first.nextViewport, format: "text" });
+    try { await canvas.read({ level: "exact", bounds: [0, 0, 301, 40] }); }
+    catch (error) {
+      return {
+        viewport: first.viewport, next: next.viewport, rows: next.rows().length,
+        slot: first.columns()[119][0], error: error.code, retry: error.nextViewport
+      };
+    }
+  ` })).toMatchObject({
+    result: {
+      viewport: [0, 0, 120, 40], next: [0, 40, 120, 20], rows: 20,
+      slot: { x: 119, y: 0, kind: 'continuation', anchor: [118, 0] },
+      error: 'read_limit', retry: [0, 0, 100, 40],
+    },
+  });
+});
+
+it('copies exact rows and uses write receipts to conditionally erase a draft region', async () => {
+  const { execute } = host();
+  await execute('canvas_write', {
+    at: [-4, -2], content: canvasCodeRows.join('\n'), format: 'raw', writeMode: 'replace',
+  });
+  expect(await execute('canvas_code', { mode: 'apply', script: canvasCodeRowsScript })).toMatchObject({
+    changed: true, result: { source: canvasCodeRows, copy: canvasCodeRows, bounds: [10, 6, 8, 3] },
+  });
+  expect(await execute('canvas_read', { viewport: [10, 6, 8, 3], format: 'text' })).toMatchObject({
+    viewport: [10, 6, 8, 3], content: canvasCodeRows.join('\n'),
+  });
+  expect(await execute('canvas_code', { mode: 'apply', script: canvasCodeConditionalEraseScript })).toMatchObject({
+    changed: false, result: { before: ['scratch'], after: ['       '] },
+  });
+  expect(await execute('canvas_code', { script: canvasCodeRegionErrorsScript })).toMatchObject({
+    result: canvasCodeRegionErrors,
+  });
+});
+
+it('reads exact context for a multiline match from the same local content version', async () => {
+  const { execute } = host();
+  const content = '你🦀警告\n    后续';
+  await execute('canvas_write', { at: [-10, -5], content });
+  const input = { query: '警告\n后续', viewport: [-10, -5, 8, 2] };
+  const plain = await execute('canvas_search', input);
+  const contextual = await execute('canvas_search', { ...input, context: { paddingX: 4, paddingY: 1 } });
+  expect(plain).not.toHaveProperty('contextTruncated');
+  expect(contextual).toMatchObject({
+    version: (plain as { version: string }).version,
+    matches: [{
+      origin: [-6, -5], bounds: [-6, -5, 4, 2], content: '警告\n后续',
+      context: { viewport: input.viewport, content },
+    }],
+    next: null,
+    contextTruncated: true,
+  });
+  expect(await execute('canvas_search', { ...input, context: { paddingX: 101, paddingY: 1 } }))
+    .toMatchObject({ code: 'invalid_input' });
+  expect(await execute('canvas_search', { ...input, context: { paddingX: 1, paddingY: 0 } })).toMatchObject({
+    matches: [{ context: { viewport: [-7, -5, 5, 2], content: ' 警告\n 后续' } }],
+  });
+});
+
+it('limits match contexts without changing search results or continuation', async () => {
+  const { execute } = host();
+  await execute('canvas_write', { at: [0, 0], content: Array(40).fill('针'.repeat(50)).join('\n') });
+  const input = { query: '针', viewport: [0, 0, 100, 40] };
+  const plain = await execute('canvas_search', input);
+  const contextual = await execute('canvas_search', { ...input, context: { paddingX: 100, paddingY: 40 } }) as {
+    matches: { context?: { viewport: number[]; content: string } }[];
+    next: number[];
+    contextTruncated: boolean;
+  };
+  expect(contextual.matches.map((match) => {
+    const result = { ...match };
+    delete result.context;
+    return result;
+  })).toEqual((plain as { matches: unknown }).matches);
+  expect(contextual.next).toEqual((plain as { next: unknown }).next);
+  expect(contextual.matches.filter((match) => match.context)).toHaveLength(2);
+  expect(contextual.matches[0]?.context?.viewport).toEqual(input.viewport);
+  expect(contextual.contextTruncated).toBe(true);
+  const small = await execute('canvas_search', { ...input, context: { paddingX: 0, paddingY: 0 } }) as typeof contextual;
+  expect(small.matches.filter((match) => match.context)).toHaveLength(3);
+});
 
 it('writes ANSI Cells and applies Markdown styles through Code Mode', async () => {
   const unified = host();
@@ -429,4 +549,80 @@ it('a retired file handle cannot commit into a reopened target after render prep
   expect(model.documents.getContentVersion()).toBe(version);
   expect(model.plane.materialize().size).toBe(0);
   expect(workspace.saveFile).not.toHaveBeenCalled();
+});
+
+it('preserves verified Markdown blocks across direct and transactional writes and retires only edited blocks', async () => {
+  const { execute, model } = host();
+  const table = '| Name | Price |\n| --- | ---: |\n| **Apple** | 3 |';
+  const code = ['```python', 'if ready:', '    run()', '', 'finish()', '```'].join('\n');
+  const source = `## Heading\n\n${table}\n\n${code}`;
+  const read = () => execute('canvas_read', { viewport: [-4, -2, 24, 14] });
+  const write = await execute('canvas_write', { at: [-4, -2], content: source, format: 'markdown' });
+  expect(await read()).toMatchObject({ content: source });
+  const address = model.documents.getActiveAddress();
+  expect(model.documents.getMarkdownBlocksAt(address)).toHaveLength(3);
+  expect(write).toMatchObject({ persistence: 'saved' });
+
+  const edited = await execute('canvas_write', { at: [-3, 2], content: '     ', writeMode: 'replace' });
+  expect(model.documents.getMarkdownBlocksAt(address).map(block => block.source)).toEqual(['## Heading', code]);
+  const content = (await read() as { content: string }).content;
+  expect(content).toContain('## Heading');
+  expect(content).toContain(code);
+  expect(content).not.toContain('Apple');
+  expect(await execute('canvas_undo', { operationId: (edited as { operationId: string }).operationId })).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject({ content: source });
+
+  const script = `await canvas.write({ at: [0,20], content: ${JSON.stringify(code)}, format: "markdown" });
+    return (await canvas.read({ bounds: [0,20,12,4] })).content;`;
+  expect(await execute('canvas_code', { script, mode: 'apply' })).toMatchObject({ result: code, changed: true });
+  expect(await execute('canvas_read', { viewport: [0,20,12,4] })).toMatchObject({ content: code });
+});
+
+it('copies complete mapped columns after reopening and preserves partial selections as visible text', async () => {
+  const { model, execute } = host();
+  const source = [
+    '| 水果 | 数量 |', '| :--- | ---: |', '| **Green apple with cinnamon topping** | 3 |',
+    '| | 2 |', '| [Pear](https://example.com) | 1 |',
+  ].join('\n');
+  const compiled = await compiler.compileCharDeskText(source, {
+    format: 'markdown',
+    markdown: {
+      ...createTextProfileMarkdownOptions(DEFAULT_TEXT_RENDER_PROFILE, {
+        forced: true, codexLayout: true, trackCanvasStyles: true,
+      }),
+      proseWrapWidth: 22,
+    },
+  });
+  const { prepareCanvasRowsWrite } = await import('@chardesk/editor-core/writeText');
+  model.apply(prepareCanvasRowsWrite({ x: -5, y: -2 }, compiled.rows.map(row => ({
+    ...row,
+    spans: row.spans.map(span => ({ ...span, color: span.color ?? '#000000' })),
+  }))).patch);
+  const address = model.documents.getActiveAddress();
+  const block = model.documents.getMarkdownBlocksAt(address)[0]!;
+  expect(block.table?.fragments.filter(([row, column]) => row === 1 && column === 0)).toHaveLength(4);
+  const saved = serializeCanvasDocument(model.documents.getDocumentDraft()!);
+  const reopened = new FreeformEditorSession('', { document: parseCanvasDocument(saved).document });
+  models.push(reopened);
+  const blocks = reopened.documents.getMarkdownBlocksAt(reopened.documents.getActiveAddress());
+  expect(blocks[0]?.table).toEqual(block.table);
+
+  const viewport = [-5, -2, 14, block.bounds.height] as const;
+  const expected = '| 水果 |\n| :--- |\n| **Green apple with cinnamon topping** |\n|  |\n| [Pear](https://example.com) |';
+  expect(await execute('canvas_read', { viewport })).toMatchObject({ content: expected });
+  const copy = (area: readonly [number, number, number, number]) => {
+    const [x, y, width, height] = area;
+    return buildClipboardPayload(reopened.plane, [{ start: { x, y }, end: { x: x + width - 1, y: y + height - 1 } }],
+      null, '#000000', 'markdown', blocks)?.plain;
+  };
+  expect(copy(viewport)).toBe(expected);
+  expect(copy([11, -2, 5, block.bounds.height])).toBe('| 数量 |\n| ---: |\n| 3 |\n| 2 |\n| 1 |');
+  expect(copy([-5, -2, 8, block.bounds.height])).toMatch(/^```text\n/);
+  expect(copy([-5, 0, 14, block.bounds.height - 2])).not.toContain('| 水果 |');
+  expect(copy([-4, 0, 5, 1])).toBe('**Green**');
+
+  reopened.selection = { anchor: { x: -5, y: -2 }, focus: { x: -5 + block.bounds.width - 1, y: -2 + block.bounds.height - 1 } };
+  expect(reopened.moveSelection(8, 20)).toBe(true);
+  expect(buildClipboardPayload(reopened.plane, [{ start: { x: 3, y: 18 }, end: { x: 16, y: 18 + block.bounds.height - 1 } }],
+    null, '#000000', 'markdown', reopened.documents.getMarkdownBlocksAt(reopened.documents.getActiveAddress()))?.plain).toBe(expected);
 });

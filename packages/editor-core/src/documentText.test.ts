@@ -1,3 +1,5 @@
+import * as Y from 'yjs';
+import { buildClipboardPayload } from './clipboard/payload.js';
 import { expect, test } from 'vitest';
 import { parseCanvasDocument, serializeCanvasDocument } from './documentText.js';
 import { FreeformEditorSession } from './runtime.js';
@@ -120,4 +122,74 @@ test.each([
 ])('invalid metadata is rejected instead of partially imported: %j', (canvas) => {
   const source = `---\nchardesk: document/v2\nmode: freeform\ncanvas: ${JSON.stringify(canvas)}\n---\nA`;
   expect(() => parseCanvasDocument(source)).toThrow('Invalid or unsupported Canvas metadata');
+});
+
+test('Markdown mappings survive native save, whole moves and undo, and are retired by blank overwrite', () => {
+  const session = new FreeformEditorSession();
+  let reopened: FreeformEditorSession | undefined;
+  try {
+    const source = '## Hello';
+    const position = { x: -2, y: 3, width: 8, height: 1 };
+    session.apply({
+      rows: [{ y: 3, erase: [], spans: [{ x: -2, text: '## Hello', color: '#000000' }] }],
+      markdownBlocks: [{ source, bounds: position, lines: ['## Hello'] }],
+    });
+    const saved = serializeCanvasDocument(session.documents.getDocumentDraft()!);
+    reopened = new FreeformEditorSession('', { document: parseCanvasDocument(saved).document });
+    const address = reopened.documents.getActiveAddress();
+    const blocks = () => reopened!.documents.getMarkdownBlocksAt(address);
+    expect(blocks()).toMatchObject([{ source, bounds: position }]);
+    expect(buildClipboardPayload(reopened.plane, [{ start: { x: -2, y: 3 }, end: { x: 5, y: 3 } }],
+      null, '#000000', 'markdown', blocks())).toEqual({ plain: source, rich: null });
+    reopened.selection = { anchor: { x: -2, y: 3 }, focus: { x: 5, y: 3 } };
+    expect(reopened.moveSelection(5, 2)).toBe(true);
+    expect(blocks()).toMatchObject([{ source, bounds: { ...position, x: 3, y: 5 } }]);
+
+    reopened.apply({ rows: [{ y: 5, erase: [], spans: [{ x: 3, text: '        ', color: '#000000' }] }] });
+    expect(blocks()).toEqual([]);
+    const blank = serializeCanvasDocument(reopened.documents.getDocumentDraft()!);
+    expect(blank).not.toContain('Hello');
+    expect(parseCanvasDocument(blank).document.pages[0]?.markdownBlocks).toBeUndefined();
+
+    reopened.undo();
+    expect(blocks()).toMatchObject([{ source, bounds: { ...position, x: 3, y: 5 } }]);
+    reopened.undo();
+    expect(blocks()).toMatchObject([{ source, bounds: position }]);
+    reopened.redo();
+    expect(blocks()).toMatchObject([{ source, bounds: { ...position, x: 3, y: 5 } }]);
+  } finally {
+    reopened?.dispose();
+    session.dispose();
+  }
+});
+
+
+test('a concurrent write without a mapping retires a now-conflicting Markdown record', () => {
+  const local = new FreeformEditorSession();
+  const address = local.documents.getActiveAddress();
+  const row = (text: string) => ({ rows: [{ y: 0, erase: [], spans: [{ x: 0, text, color: '#000000' }] }] });
+  local.apply(row('Hello'));
+  const fork = local.documents.forkContentDocument(address.documentId).documents;
+  try {
+    const localDoc = local.documents.getCollaborationDocument(address.documentId)!;
+    const peerDoc = fork.getCollaborationDocument(address.documentId)!;
+    local.apply({ ...row('Hello'), markdownBlocks: [{
+      source: '**Hello**', bounds: { x: 0, y: 0, width: 5, height: 1 }, lines: ['Hello'],
+    }] });
+    expect(local.documents.getMarkdownBlocksAt(address)).toHaveLength(1);
+    fork.applyCellPlanePatchAt(address, row('World'));
+    Y.applyUpdate(localDoc, Y.encodeStateAsUpdate(peerDoc, Y.encodeStateVector(localDoc)));
+    if (local.plane.get({x: 0, y: 0})?.char !== 'W') {
+      Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(localDoc, Y.encodeStateVector(peerDoc)));
+      fork.applyCellPlanePatchAt(address, row('World'));
+      Y.applyUpdate(localDoc, Y.encodeStateAsUpdate(peerDoc, Y.encodeStateVector(localDoc)));
+    }
+    expect(local.plane.get({x: 0, y: 0})?.char).toBe('W');
+    expect(local.documents.getMarkdownBlocksAt(address)).toEqual([]);
+    local.apply(row('Hello'));
+    expect(local.documents.getMarkdownBlocksAt(address)).toEqual([]);
+  } finally {
+    fork.dispose();
+    local.dispose();
+  }
 });

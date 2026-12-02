@@ -74,6 +74,11 @@ viewports are checkpoints and never live Zustand projections.
 - Host adapters own focus classification and native event effects. The
   [input integration boundary](/development/architecture/ownership) routes binding
   contributions through the shared keymap engine.
+- The terminal adapter normalizes literal control characters and ASCII case for
+  shortcut matching and recording using
+  [tables generated from pinned Codex source](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/editor-input/scripts/update-codex-key-normalization.py).
+  OpenTUI identifies named keys and supplies the original text payload.
+  Explicit Kitty Ctrl+5 and Ctrl+] remain distinct.
 - Managed Canvas key rules are pure `KeyInput + context -> Intent`; the hook
   executes Intents through its model and editor command ports.
 - Native clipboard events invoke the same commands through adapters.

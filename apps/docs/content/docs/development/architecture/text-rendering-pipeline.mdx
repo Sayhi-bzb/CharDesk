@@ -65,10 +65,23 @@ Fragments are the styled intermediate representation; ANSI serialization is an
 output boundary. Theme, feature, and wrapping ownership belongs to
 [rendering features](/development/architecture/text-rendering-features).
 
+Web and Terminal use the [Codex WASM layout](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/chargraph/UPSTREAM.md)
+for standard Markdown paste. The shared [text profile](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/chargraph/src/text-profile.ts)
+selects the theme and overlays explicitly configured colors independently of layout.
+Automatic uses the host color policy. Named and imported themes resolve through
+the same WASM module. Registered extensions, imported HTML spans, and explicit ANSI
+composition use their existing renderers. Shared rooms synchronize the compiled Cells.
+
+Markdown paste retains role and TextMate scope references alongside each Cell’s
+fallback RGB. Web and Terminal resolve references at paint time. The
+[native format](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/editor-core/src/documentText.ts)
+and rich clipboard preserve them.
+
 Canvas main-thread and Worker rendering receive the same context and profile.
 The 50,000-character scheduling threshold does not change format policy. Worker
 failure is reported; it does not trigger a blocking main-thread retry. Settings
-apply to future conversion and never reinterpret stored Cells. `canvas_write`
+for wrapping and feature enablement apply to future conversions. Theme changes
+resolve stored references without revising Cell geometry or history. `canvas_write`
 remains a literal stroke with transparent spaces.
 
 Verification: [format and geometry](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/chargraph/src/compiler.test.ts),

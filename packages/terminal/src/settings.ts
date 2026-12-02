@@ -21,6 +21,8 @@ const readTextProfile = (value: unknown): TerminalTextProfile => {
     markdownWrapEnabled,
     markdownWrapWidth,
     markdownAutoAnchorsEnabled,
+    canvasTheme,
+    colorOverrides,
     renderThemes,
     features,
   } = normalizeCharDeskTextRenderProfile(value);
@@ -28,6 +30,8 @@ const readTextProfile = (value: unknown): TerminalTextProfile => {
     markdownWrapEnabled,
     markdownWrapWidth,
     markdownAutoAnchorsEnabled,
+    canvasTheme,
+    colorOverrides,
     renderThemes,
     features,
   };
@@ -97,7 +101,7 @@ export const TERMINAL_SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   {
     id: 'cursorStyle',
     section: 'appearance',
-    label: 'Cursor',
+    label: 'Text cursor',
     choices: [
       { value: 'block', label: 'Block' },
       { value: 'line', label: 'Bar' },
@@ -290,9 +294,10 @@ export class TerminalSettingsStore {
   }
   reset(section: SettingsSection) {
     if (section === 'rendering') {
-      this.setRenderProfile(readTextProfile(undefined));
+      this.setRenderProfile({ ...readTextProfile(undefined), canvasTheme: this.#textProfile.canvasTheme });
       return;
     }
+    if (section === 'appearance') this.#textProfile = { ...this.#textProfile, canvasTheme: { kind: 'auto' } };
     const patch = Object.fromEntries(
       TERMINAL_SETTING_DEFINITIONS.filter((def) => def.section === section).map((def) => [
         def.id,

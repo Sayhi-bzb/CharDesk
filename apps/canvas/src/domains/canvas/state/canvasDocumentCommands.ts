@@ -66,7 +66,7 @@ export const fillStaticGridSelectionWithChar = (
         getGridSelectionRanges(getStaticGridSelection(state.interaction.staticGrid)),
         char,
         state.brushColor,
-        options
+        { ...options, foregroundMode: state.brushColor === "#000000" ? state.brushForegroundMode ?? "theme" : undefined }
       );
     },
     history
@@ -189,7 +189,7 @@ export const createCanvasDocumentCommands = (
     setSelectionTextAttributes: (attributes: Partial<Record<keyof TextAttributes, boolean>>) =>
       applySelectionStyle(commits, documents, { kind: "attributes", attributes }),
 
-    setSelectionForegroundColor: (color: string) =>
+    setSelectionForegroundColor: (color: string | null) =>
       applySelectionStyle(commits, documents, { kind: "foreground", color }),
 
     setSelectionBackgroundColor: (color: string | null) =>
@@ -216,7 +216,8 @@ export const createCanvasDocumentCommands = (
     fillArea: (area: SelectionArea) => {
       const state = commits.getState();
       const address = resolveEditorDocumentAddress(documents, state);
-      const patch = planForegroundFill(state.contentSurface.reader, area, state.brushColor);
+      const patch = planForegroundFill(state.contentSurface.reader, area, state.brushColor,
+        state.brushColor === "#000000" ? state.brushForegroundMode ?? "theme" : undefined);
       documents.applyCellPlanePatchAt(address, patch, commits.getDocumentHistoryMode());
     },
 

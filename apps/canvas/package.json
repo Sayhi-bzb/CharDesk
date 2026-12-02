@@ -37,7 +37,6 @@
     "driver.js": "^1.8.0",
     "idb": "^8.0.3",
     "immer": "^11.0.1",
-    "lib0": "^0.2.115",
     "lucide-react": "^1.31.0",
     "react": "^19.2.0",
     "react-colorful": "^5.8.0",

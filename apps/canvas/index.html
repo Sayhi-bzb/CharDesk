@@ -3,16 +3,9 @@
   <head>
     <meta charset="UTF-8" />
 
-    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <link rel="stylesheet" href="/startup.css" />
-    <script>
-      try {
-        const theme = localStorage.getItem('chardesk-host-theme');
-        if (theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) {
-          document.documentElement.classList.add('dark');
-        }
-      } catch { /* Use the light startup palette. */ }
-    </script>
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%icon.svg" />
+    <link rel="stylesheet" href="%BASE_URL%startup.css" />
+    <script src="%BASE_URL%startup-theme.js"></script>
 
     <meta
       name="viewport"
@@ -63,24 +56,14 @@
         <div class="startup-content">
           <div class="startup-brand">Welcome to CharDesk</div>
           <div class="startup-body">
-            <img src="/icon.svg" width="24" height="24" alt="" />
+            <img src="%BASE_URL%icon.svg" width="24" height="24" alt="" />
             <h1 class="startup-title" role="status" aria-live="polite">Opening Canvas</h1>
             <noscript><p class="startup-detail">Enable JavaScript to use Canvas.</p></noscript>
           </div>
         </div>
       </main>
     </div>
-    <script>
-      try {
-        const saved = localStorage.getItem('chardesk-ui-language')
-          || localStorage.getItem('ascii-canvas-ui-language');
-        const preferred = saved || navigator.languages?.[0] || navigator.language;
-        if (/^zh(?:-|$)/i.test(preferred || '')) {
-          document.documentElement.lang = 'zh-CN';
-          document.querySelector('.startup-title').textContent = '正在打开 Canvas';
-        }
-      } catch { /* Keep the English first-frame copy. */ }
-    </script>
+    <script src="%BASE_URL%startup-language.js"></script>
 
     <script type="module" src="./src/app/main.tsx"></script>
 

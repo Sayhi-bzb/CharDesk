@@ -1,3 +1,5 @@
+import { Marked, type Tokens } from 'marked';
+import { markdownAlertExtension } from './markdown-alert.js';
 import {
   decodeCharDeskTextRuns,
   layoutCharDeskTextRunsToRows,
@@ -10,7 +12,7 @@ import {
   type ParsedCharDeskText,
 } from "@chardesk/protocol";
 import { createCharGraphFragment } from "./fragments.js";
-import type { CharGraphDiagnostic, CharGraphFragment, CharGraphHeading } from "./model.js";
+import type { CharGraphDiagnostic, CharGraphFragment, CharGraphHeading, CharGraphTableFragment } from "./model.js";
 import { renderSemanticText, type CharDeskSemanticSpan } from "./semantic-text.js";
 import {
   renderCharGraphText,
@@ -58,6 +60,17 @@ export const normalizeCharDeskTextRequest = (
   return { ...renderOptions, source, format: selected === "raw" ? "plain" : selected };
 };
 
+type CompiledMarkdownBlock = {
+  source: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  lines: string[];
+  table?: {
+    align: (null | 'left' | 'right' | 'center')[];
+    rows: string[][];
+    fragments: CharGraphTableFragment[];
+  };
+};
+
 export type CompiledCharDeskText = {
   source: string;
   sourceKind: CharDeskSourceKind;
@@ -65,7 +78,7 @@ export type CompiledCharDeskText = {
   pipeline: readonly CharDeskTextCompilerId[];
   fragments: CharGraphFragment[];
   headings: CharGraphHeading[];
-  rows: CharDeskTextRow[];
+  rows: (CharDeskTextRow & { markdownBlock?: CompiledMarkdownBlock })[];
   plainText: string;
   width: number;
   height: number;
@@ -141,8 +154,60 @@ export const compileCharDeskText = async (
         markdown: request.markdown,
       })
     : compileProtocolSource(source, request.format, request.protocolSyntax);
-  return compileRenderedText(rendered, request);
+  const compiled = compileRenderedText(rendered, request);
+  if (rendered.renderer === 'markdown' && request.markdown?.trackCanvasStyles && !request.semanticSpans)
+    await retainMarkdownBlocks(compiled, request, "tableFragments" in rendered ? rendered.tableFragments : undefined);
+  return compiled;
 };
+
+const blockParser = new Marked({ gfm: true }, markdownAlertExtension.marked!);
+const retainedBlockTypes = new Set(['table', 'list', 'code', 'blockquote', 'alert', 'heading', 'hr']);
+
+async function retainMarkdownBlocks(
+  compiled: CompiledCharDeskText,
+  request: CharDeskTextRequest,
+  tableFragments: readonly CharGraphTableFragment[] | undefined,
+) {
+  if (!compiled.width || !compiled.height || request.source.length > 100_000 || compiled.width * compiled.height > 100_000) return;
+  const parsed = blockParser.lexer(request.source);
+  const tokens = parsed.filter(token => token.type !== 'space');
+  if (tokens.length > 256 || Object.keys(parsed.links).length ||
+      !tokens.some(token => retainedBlockTypes.has(token.type))) return;
+  let hasHtml = false;
+  blockParser.walkTokens(tokens, token => { if (token.type === 'html') hasHtml = true; });
+  if (hasHtml) return;
+  const wholeLines = compiled.plainText.split('\n').map(line => line.trimEnd());
+  let offset = 0;
+  const mapped: CompiledMarkdownBlock[] = [];
+  for (const token of tokens) {
+    const source = token.raw.trimEnd();
+    const part = tokens.length === 1 ? compiled : compileRenderedText(
+      await renderCharGraphText(source, { mode: 'markdown', markdown: request.markdown }), request
+    );
+    const lines = part.plainText.split('\n').map(line => line.trimEnd());
+    while (wholeLines[offset] === '' && lines[0] !== '') offset++;
+    if (lines.some((line, index) => wholeLines[offset + index] !== line)) return;
+    if (retainedBlockTypes.has(token.type) && part.width && lines.some(Boolean)) {
+      const block: CompiledMarkdownBlock = { source, bounds: { x: 0, y: offset, width: part.width, height: lines.length }, lines };
+      if (token.type === 'table' && tableFragments?.length) {
+        const table = token as Tokens.Table;
+        const rows = [table.header, ...table.rows].map(row => row.map(cell => cell.text.replaceAll('|', '\\|')));
+        const fragments = tableFragments.filter(([, , y]) => y >= offset && y < offset + lines.length)
+          .map(([row, column, y, x, width]): CharGraphTableFragment => [row, column, y - offset, x, width]);
+        const covered = new Set(fragments.map(([row, column]) => row * table.align.length + column));
+        if (rows.length * table.align.length === covered.size &&
+          fragments.every(([row, column, , x, width]) => row < rows.length && column < table.align.length && x + width <= part.width))
+          block.table = { align: table.align, rows, fragments };
+      }
+      mapped.push(block);
+    }
+    offset += lines.length;
+  }
+  for (const block of mapped) {
+    const row = compiled.rows.find(row => row.y === block.bounds.y);
+    if (row) row.markdownBlock = block;
+  }
+}
 
 type RenderedText = Awaited<ReturnType<typeof renderCharGraphText>> | ReturnType<typeof compileProtocolSource>;
 
@@ -154,8 +219,10 @@ const compileRenderedText = (
     .reverse()
     .map((renderer) => request.pipelineDefaultStyles?.[renderer])
     .find((style) => style !== undefined);
+  const defaultStyle = pipelineDefaultStyle ?? request.defaultStyle;
   const document = layoutCharDeskTextRunsToRows(rendered.fragments, {
-    defaultStyle: pipelineDefaultStyle ?? request.defaultStyle,
+    defaultStyle: rendered.renderer === "markdown" && request.markdown?.trackCanvasStyles
+      ? { foregroundRef: "role:foreground", ...defaultStyle } : defaultStyle,
     tabSize: request.tabSize,
   });
   const renderedProtocolDiagnostics: CharDeskTextDiagnostic[] =

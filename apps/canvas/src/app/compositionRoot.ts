@@ -67,6 +67,7 @@ export class ApplicationEditorHost {
   readonly profile: EditorHostProfile;
   #disposed = false;
   readonly #disconnectCanvasActivity: () => void;
+  readonly #disconnectCanvasTheme: () => void;
 
   constructor({
     canvasPersistence = false,
@@ -83,6 +84,9 @@ export class ApplicationEditorHost {
     this.canvasAppearance = createCanvasAppearanceRuntime();
     this.collaboration = createCollaborationRuntime();
     this.textRendering = createTextRenderingRuntime({ storage: textRenderingStorage });
+    const syncCanvasTheme = () => this.canvasAppearance.setThemeProfile(this.textRendering.getProfile());
+    syncCanvasTheme();
+    this.#disconnectCanvasTheme = this.textRendering.subscribe(syncCanvasTheme);
     this.textRenderingWorker = new TextRenderingWorkerClient(this.textRendering);
     this.canvas = createCanvasRuntime({
       persistence: canvasPersistence,
@@ -90,7 +94,7 @@ export class ApplicationEditorHost {
         renderClipboardText: this.textRenderingWorker.render,
         getFontProfile: () => this.canvasFont.getSnapshot().profile,
         getArtifactPalette: () => this.canvasAppearance.getSnapshot().palette,
-        getResolvedTheme: () => this.canvasAppearance.getSnapshot().resolvedTheme,
+        getTextAppearance: this.canvasAppearance.getTextAppearance,
         getMarkdownAutoAnchorsEnabled: () =>
           this.textRendering.getProfile().markdownAutoAnchorsEnabled,
       }),
@@ -123,6 +127,7 @@ export class ApplicationEditorHost {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#disconnectCanvasActivity();
+    this.#disconnectCanvasTheme();
     this.editor.dispose();
     this.canvasFont.dispose();
     this.canvasCursor.dispose();

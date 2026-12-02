@@ -8,6 +8,8 @@ export type CharDeskTextAttributes = {
 
 export type CharDeskTextStyle = {
   color?: string;
+  foregroundRef?: string;
+  backgroundRef?: string;
   bgColor?: string;
   attrs?: CharDeskTextAttributes;
 };

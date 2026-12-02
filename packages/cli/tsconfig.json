@@ -16,6 +16,9 @@
     ],
     "baseUrl": "../..",
     "paths": {
+      "@chardesk/collaboration-protocol/*": [
+        "packages/collaboration-protocol/src/*.ts"
+      ],
       "@chardesk/ui/color-presets": [
         "packages/ui/src/color-presets.ts"
       ],

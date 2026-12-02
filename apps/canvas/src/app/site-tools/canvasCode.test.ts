@@ -27,6 +27,46 @@ describe("Canvas code tool", () => {
     expect(await code.execute({ script: `return 1 + 1;` })).toMatchObject({ result: 2 });
     expect(await code.execute({ script: "return typeof canvas.render;" })).toMatchObject({ result: "undefined" });
   });
+  it("authorizes a contextual search before executing it inside Code Mode", async () => {
+    const search = vi.fn(async () => ({ matches: [] }));
+    const noop = tool(async () => ({}));
+    const code = createCanvasCodeTool({ read: noop, search: tool(search, "canvas_search"), write: noop, manage: noop });
+    const input = { script: 'return await canvas.search({query:"target",context:{paddingX:2,paddingY:1}});' };
+    const deny = vi.fn(() => { throw new Error("Permission denied: canvas.read"); });
+    expect(await code.execute(input, { authorize: deny })).toMatchObject({ ok: false, message: "Permission denied: canvas.read" });
+    expect(search).not.toHaveBeenCalled();
+    expect(await code.execute(input, { authorize: () => {} })).toMatchObject({ result: { matches: [] } });
+  });
+  it("checks grants before each script capability, including clipboard and undo", async () => {
+    const invoke = vi.fn(async () => ({}));
+    const undoOperation = vi.fn(() => true);
+    const code = createCanvasCodeTool({
+      draft: true,
+      read: tool(invoke, "canvas_read"), search: tool(invoke, "canvas_search"),
+      write: tool(invoke, "canvas_write"), fill: tool(invoke, "canvas_fill"),
+      erase: tool(invoke, "canvas_erase"), manage: tool(invoke, "canvas_manage"),
+      clipboard: { readText: vi.fn(async () => "secret"), writeText: vi.fn(async () => {}) },
+      history: { undoOperation },
+    });
+    const names = ["canvas_read", "canvas_search", "canvas_write", "canvas_fill", "canvas_erase", "canvas_manage", "canvas_undo", "clipboard_read", "clipboard_write"];
+    const authorize = vi.fn((name: string) => { throw new Error(name); });
+    const script = `
+      const failures = [];
+      for (const call of [
+        () => canvas.read(), () => canvas.search({query:'A'}), () => canvas.write({at:[0,0],content:'A'}),
+        () => canvas.fill({bounds:[0,0,1,1],style:{}}), () => canvas.erase({bounds:[0,0,1,1]}),
+        () => canvas.manage({action:'list'}), () => canvas.undo({operationId:'op-old'}),
+        () => canvas.clipboard.readText(), () => canvas.clipboard.writeText('A'),
+      ]) { try { await call(); } catch (error) { failures.push(error.code); } }
+      return failures;
+    `;
+    expect(await code.execute({ mode: "apply", script }, { authorize })).toMatchObject({
+      result: names.map(() => "permission_denied"),
+    });
+    expect(authorize.mock.calls.map(([name]) => name)).toEqual(names);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(undoOperation).not.toHaveBeenCalled();
+  });
   it("composes capabilities inside the isolated runtime", async () => {
     const read = vi.fn(async () => ({ content: "A" }));
     const write = vi.fn(async (input: Record<string, unknown>) => ({ bounds: input.at, writtenCells: 1 }));

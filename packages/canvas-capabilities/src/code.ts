@@ -1,6 +1,9 @@
 import type { AgentToolDefinition, AgentToolExecutionContext } from './types.ts';
 import { newAsyncContext, type QuickJSHandle } from 'quickjs-emscripten';
 import { CANVAS_CODE_TOOL, CANVAS_CODE_TOOL_NAME } from './definitions.ts';
+import { validateCanvasToolInput } from './index.ts';
+import { isCanvasReadViewport, type CanvasReadViewport } from '@chardesk/editor-core/viewport';
+import { canvasScriptRegions } from './contracts.mjs';
 
 type Capability = (input: Record<string, unknown>) => Promise<unknown>;
 export type CanvasCodeDependencies = Readonly<{
@@ -12,8 +15,9 @@ export type CanvasCodeDependencies = Readonly<{
   fill?: AgentToolDefinition;
   manage: AgentToolDefinition;
   previewWrite?: AgentToolDefinition;
+  draft?: boolean;
   history?: {
-    beginCheckpoint: (
+    beginCheckpoint?: (
       operationId?: string,
       canvasId?: string
     ) => { commit: (() => void) | (() => { changed: boolean; operationId?: string }); cancel: () => void };
@@ -22,15 +26,15 @@ export type CanvasCodeDependencies = Readonly<{
 }>;
 
 const SCRIPT_FILE = 'chardesk-canvas-code.js';
-const SCRIPT_LINE_OFFSET = 2;
 class CanvasCodeScriptError extends Error {
   readonly diagnostic: {
     name: string;
     message: string;
+    code?: string;
     frames: { line: number; column?: number }[];
   };
   readonly phase: 'evaluate' | 'capability';
-  constructor(value: unknown, scriptLines: number) {
+  constructor(value: unknown, scriptLines: number, lineOffset: number) {
     const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
     const message =
       typeof record.message === 'string'
@@ -44,7 +48,7 @@ class CanvasCodeScriptError extends Error {
       String(record.stack ?? '').matchAll(/chardesk-canvas-code\.js:(\d+)(?::(\d+))?/g)
     )
       .map((match) => ({
-        line: Number(match[1]) - SCRIPT_LINE_OFFSET,
+        line: Number(match[1]) - lineOffset,
         ...(match[2] ? { column: Number(match[2]) } : {}),
       }))
       .filter((frame) => frame.line > 0 && frame.line <= scriptLines)
@@ -52,6 +56,7 @@ class CanvasCodeScriptError extends Error {
     this.diagnostic = {
       name: typeof record.name === 'string' ? record.name : 'ThrownValue',
       message,
+      ...(typeof record.code === 'string' ? { code: record.code } : {}),
       frames,
     };
   }
@@ -118,6 +123,16 @@ const awaitWithTimeout = async <T>(
 };
 
 const errorResult = (code: string, message: string) => ({ ok: false, code, message });
+
+class CanvasCapabilityError extends Error {
+  readonly code: string;
+  readonly nextViewport?: CanvasReadViewport;
+  constructor(code: string, message: string, nextViewport?: CanvasReadViewport) {
+    super(message);
+    this.code = code;
+    this.nextViewport = nextViewport;
+  }
+}
 
 const invoke = (
   tool: AgentToolDefinition,
@@ -189,21 +204,23 @@ export const createCanvasCodeTool = (
   dependencies: CanvasCodeDependencies
 ): AgentToolDefinition => ({
   ...CANVAS_CODE_TOOL,
-  execute: async (input) => {
+  execute: async (input, executionContext) => {
     const started = performance.now();
     let executionStarted = started;
     const script = input.script;
     const mode = input.mode === undefined ? 'preview' : input.mode;
     const timeoutMs = input.timeoutMs === undefined ? DEFAULT_TIMEOUT : input.timeoutMs;
     const canvasId = input.canvasId;
+    const pageId = input.pageId;
     if (
       Object.keys(input).some(
-        (key) => !['script', 'canvasId', 'mode', 'timeoutMs'].includes(key)
+        (key) => !['script', 'canvasId', 'pageId', 'mode', 'timeoutMs'].includes(key)
       ) ||
       typeof script !== 'string' ||
       !script.trim() ||
       script.length > 32_768 ||
       (canvasId !== undefined && (typeof canvasId !== 'string' || !canvasId)) ||
+      (pageId !== undefined && (typeof pageId !== 'string' || !pageId)) ||
       (mode !== 'preview' && mode !== 'apply') ||
       typeof timeoutMs !== 'number' ||
       !Number.isSafeInteger(timeoutMs) ||
@@ -249,104 +266,109 @@ export const createCanvasCodeTool = (
       if (performance.now() - executionStarted > timeoutMs)
         throw new Error('Canvas code timed out.');
     };
-    const scoped =
-      (tool: AgentToolDefinition, allowInPreview = true): Capability =>
-      async (raw) => {
-        checkBudget();
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-          throw new Error('Capability input must be an object.');
-        if (!allowInPreview && mode === 'preview')
-          throw new Error('This capability requires mode=apply.');
-        if (
-          mode === 'apply' &&
-          (raw as { canvasId?: unknown }).canvasId !== undefined &&
-          (typeof canvasId !== 'string' || (raw as { canvasId?: unknown }).canvasId !== canvasId)
-        ) {
-          throw new Error('A single apply call may target only one Canvas.');
+    let undone = false;
+    const checkedInput = (name: string, raw: Record<string, unknown>) => {
+      const region = canvasScriptRegions[name];
+      if (region && raw.bounds !== undefined) {
+        const { bounds, ...rest } = raw;
+        if (!isCanvasReadViewport(bounds) || region.some(key => rest[key] !== undefined)) {
+          throw new CanvasCapabilityError('invalid_input', `Use valid bounds [x,y,width,height] or ${region.join(' and ')}.`);
         }
-        const next =
-          canvasId && (raw as { canvasId?: unknown }).canvasId === undefined
-            ? { ...raw, canvasId }
-            : raw;
-        const result = capturePersistence(
-          await invoke(tool, next, checkpoint ? { history: 'inherit' } : undefined)
-        );
-        checkBudget();
-        return result;
-      };
-    const write: Capability = async (raw) => {
-      checkBudget();
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-        throw new Error('Capability input must be an object.');
-      writes += 1;
-      if (
-        mode === 'apply' &&
-        (raw as { canvasId?: unknown }).canvasId !== undefined &&
-        (typeof canvasId !== 'string' || (raw as { canvasId?: unknown }).canvasId !== canvasId)
-      ) {
-        throw new Error('A single apply call may target only one Canvas.');
+        const [x, y, width, height] = bounds;
+        raw = region.length === 1 ? { ...rest, viewport: bounds } : { ...rest, at: [x, y], size: [width, height] };
       }
-      if (mode === 'preview') {
-        if (!dependencies.previewWrite) throw new Error('Canvas preview renderer is unavailable.');
-        const next =
-          canvasId && (raw as { canvasId?: unknown }).canvasId === undefined
-            ? { ...raw, canvasId }
-            : raw;
-        return dependencies.previewWrite.execute(next);
+      const next = canvasId && raw.canvasId === undefined ? { ...raw, canvasId } : raw;
+      if ((mode === 'apply' || dependencies.draft) && next.canvasId !== undefined && next.canvasId !== canvasId) {
+        throw new CanvasCapabilityError('invalid_input', 'A Code call may target only one Canvas.');
       }
-      return scoped(dependencies.write)(raw);
+      if (dependencies.draft && pageId !== undefined && next.pageId !== undefined && next.pageId !== pageId) {
+        throw new CanvasCapabilityError('invalid_input', 'A Code call may target only one page.');
+      }
+      executionContext?.signal?.throwIfAborted();
+      if (executionContext?.authorize) {
+        try {
+          executionContext.authorize(name, next);
+        } catch (error) {
+          throw new CanvasCapabilityError('permission_denied', error instanceof Error ? error.message : 'Canvas permission denied.');
+        }
+      }
+      if (validateCanvasToolInput(name, next) === false) {
+        throw new CanvasCapabilityError('invalid_input', 'Parameters do not match the Canvas operation contract.');
+      }
+      return next;
     };
-    const composedEdit =
-      (tool: AgentToolDefinition | undefined, name: string): Capability =>
+    const call = async (tool: AgentToolDefinition, input: Record<string, unknown>) => {
+      const signal = executionContext?.signal;
+      const readSnapshot = tool.name === 'canvas_read' ? true : undefined;
+      const result = await invoke(tool, input, checkpoint || signal || readSnapshot
+        ? { ...(checkpoint ? { history: 'inherit' } : {}), signal, readSnapshot }
+        : undefined);
+      if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+        throw new CanvasCapabilityError(
+          'code' in result && typeof result.code === 'string' ? result.code : 'operation_failed',
+          'message' in result ? String(result.message) : 'Canvas operation failed.',
+          'nextViewport' in result && isCanvasReadViewport(result.nextViewport) ? result.nextViewport : undefined,
+        );
+      }
+      if (dependencies.draft && result && typeof result === 'object' && !Array.isArray(result)) {
+        const prepared = { ...result } as Record<string, unknown>;
+        for (const key of ['persistence', 'persisted', 'persistedVersion', 'persistenceError', 'operationId']) {
+          delete prepared[key];
+        }
+        return prepared;
+      }
+      return capturePersistence(result);
+    };
+    const scoped = (tool: AgentToolDefinition): Capability => async (raw) => {
+      checkBudget();
+      return call(tool, checkedInput(tool.name, raw));
+    };
+    const edit = (tool: AgentToolDefinition | undefined, name: 'write' | 'erase' | 'fill'): Capability =>
       async (raw) => {
         checkBudget();
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-          throw new Error(`${name} input must be an object.`);
+        if (!tool) throw new CanvasCapabilityError('unsupported_capability', `Canvas ${name} is unavailable.`);
+        if (undone) throw new CanvasCapabilityError('invalid_input', 'Undo must run in a separate apply call.');
+        const input = checkedInput(tool.name, raw);
         writes += 1;
-        if (mode === 'preview')
-          return { preview: true, operation: name, ...(raw as Record<string, unknown>) };
-        if (!tool) throw new Error(`Canvas ${name} capability is unavailable.`);
-        return scoped(tool)(raw);
+        if (mode === 'preview' && !dependencies.draft) {
+          if (name !== 'write') return { preview: true, operation: name, ...input };
+          if (!dependencies.previewWrite) throw new Error('Canvas preview renderer is unavailable.');
+          return call(dependencies.previewWrite, input);
+        }
+        return call(tool, input);
       };
-    const erase = composedEdit(dependencies.erase, 'erase');
-    const fill = composedEdit(dependencies.fill, 'fill');
-    const manage: Capability = async (raw) => {
-      if (mode === 'preview' && raw.action !== 'list')
-        throw new Error('Canvas lifecycle changes require mode=apply.');
-      return scoped(dependencies.manage)(raw);
+    const write = edit(dependencies.write, 'write');
+    const erase = edit(dependencies.erase, 'erase');
+    const fill = edit(dependencies.fill, 'fill');
+    const manage = async (raw: Record<string, unknown>) => {
+      checkBudget();
+      const input = checkedInput(dependencies.manage.name, raw);
+      if (raw.action !== 'list' && raw.action !== 'list_pages' && (mode === 'preview' || dependencies.draft))
+        throw new CanvasCapabilityError('unsupported_capability', 'Run Canvas lifecycle changes outside Code Mode.');
+      return call(dependencies.manage, input);
     };
     const undo: Capability = async (raw) => {
       checkBudget();
-      if (mode !== 'apply') throw new Error('Canvas undo requires mode=apply.');
-      if (
-        !raw ||
-        typeof raw !== 'object' ||
-        Array.isArray(raw) ||
-        typeof raw.operationId !== 'string' ||
-        !raw.operationId
-      ) {
-        throw new Error('Canvas undo requires { operationId }.');
-      }
-      if (writes > 0) throw new Error('Undo must run in a separate apply call.');
-      if (!dependencies.history?.undoOperation?.(raw.operationId)) {
-        return {
-          ok: false,
-          code: 'operation_not_undoable',
-          message: 'The operation is no longer the latest Canvas edit.',
-        };
-      }
-      return { undone: true, operationId: raw.operationId };
+      const input = checkedInput('canvas_undo', raw);
+      if (mode !== 'apply' || writes > 0 || undone)
+        throw new CanvasCapabilityError('invalid_input', 'Undo requires a separate apply call.');
+      const operationId = input.operationId as string;
+      if (!dependencies.history?.undoOperation?.(operationId))
+        throw new CanvasCapabilityError('operation_not_undoable', 'The operation is no longer the latest Canvas edit.');
+      undone = true;
+      return { undone: true, operationId };
     };
-    const operationId = mode === 'apply' && dependencies.history ? createOperationId() : undefined;
+    const operationId = mode === 'apply' && dependencies.history?.beginCheckpoint ? createOperationId() : undefined;
     const checkpoint =
       mode === 'apply'
-        ? dependencies.history?.beginCheckpoint(
+        ? dependencies.history?.beginCheckpoint?.(
             operationId,
             typeof canvasId === 'string' ? canvasId : undefined
           )
         : undefined;
     let context: Awaited<ReturnType<typeof newAsyncContext>> | undefined;
     let acceptingCallbacks = true;
+    let clipboardWriteStarted = false;
     let bridgeFailure: Error | undefined;
     let resultHandle: QuickJSHandle | undefined;
     const pendingHostCalls = new Set<Promise<void>>();
@@ -389,6 +411,14 @@ export const createCanvasCodeTool = (
                 name: error instanceof Error ? error.name : 'Error',
                 message: error instanceof Error ? error.message : String(error),
               });
+              const code = qjsContext.newString(error instanceof CanvasCapabilityError ? error.code : 'operation_failed');
+              qjsContext.setProp(value, 'code', code);
+              code.dispose();
+              if (error instanceof CanvasCapabilityError && error.nextViewport) {
+                const viewport = nativeToQuickJS(qjsContext, error.nextViewport);
+                qjsContext.setProp(value, 'nextViewport', viewport);
+                viewport.dispose();
+              }
               const phase = qjsContext.newString('capability');
               qjsContext.setProp(value, 'phase', phase);
               phase.dispose();
@@ -410,14 +440,19 @@ export const createCanvasCodeTool = (
       const hostCall = (name: string, capability: Capability) =>
         qjsContext.newFunction(name, (inputHandle) => {
           const value: unknown = qjsContext.dump(inputHandle);
-          if (!value || typeof value !== 'object' || Array.isArray(value))
-            throw new Error('Canvas capability input must be an object.');
-          return bridge(() => capability(value as Record<string, unknown>));
+          return bridge(() => {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) {
+              checkBudget();
+              throw new CanvasCapabilityError('invalid_input', 'Canvas capability input must be an object.');
+            }
+            return capability(value as Record<string, unknown>);
+          });
         });
       const hostClipboardRead = qjsContext.newFunction('clipboardRead', () =>
         bridge(async () => {
           checkBudget();
-          if (!dependencies.clipboard) throw new Error('Clipboard is unavailable.');
+          checkedInput('clipboard_read', {});
+          if (!dependencies.clipboard) throw new CanvasCapabilityError('unsupported_capability', 'Clipboard is unavailable.');
           return dependencies.clipboard.readText();
         })
       );
@@ -425,8 +460,10 @@ export const createCanvasCodeTool = (
         const text = qjsContext.getString(textHandle);
         return bridge(async () => {
           checkBudget();
+          checkedInput('clipboard_write', {});
           if (mode === 'preview') return { preview: true, text };
-          if (!dependencies.clipboard) throw new Error('Clipboard is unavailable.');
+          if (!dependencies.clipboard) throw new CanvasCapabilityError('unsupported_capability', 'Clipboard is unavailable.');
+          clipboardWriteStarted = true;
           await dependencies.clipboard.writeText(text);
           return { written: true };
         });
@@ -444,12 +481,54 @@ export const createCanvasCodeTool = (
       qjsContext.setProp(qjsContext.global, '__undo', hostCall('undo', undo));
       qjsContext.setProp(qjsContext.global, '__clipboardRead', hostClipboardRead);
       qjsContext.setProp(qjsContext.global, '__clipboardWrite', hostClipboardWrite);
-      const source = `(async () => {\nconst canvas = Object.freeze({ read: async (input = {}) => await __read(input), search: async (input = {}) => await __search(input), write: async (input) => await __write(input), erase: async (input) => await __erase(input), fill: async (input) => await __fill(input), manage: async (input = {}) => await __manage(input), undo: async (input) => await __undo(input), clipboard: Object.freeze({ readText: () => __clipboardRead(), writeText: async (text) => await __clipboardWrite(text) }) });\n${script}\n})()`;
+      const preamble = `(async () => {
+const read = async (input = {}) => {
+  const { snapshot, ...result } = await __read(input);
+  const viewport = result.viewport?.slice();
+  const level = result.level;
+  const exact = () => {
+    if (level !== 'exact') {
+      const error = new RangeError('Read at the exact level to access rows, columns, or cells.');
+      error.code = 'read_limit';
+      error.nextViewport = result.nextViewport;
+      throw error;
+    }
+    if (!snapshot) throw new Error('Canvas snapshot is unavailable.');
+    return snapshot;
+  };
+  Object.defineProperties(result, {
+    rows: { value: () => exact().rows.slice() },
+    cells: { value: () => exact().cells.map(cell => JSON.parse(JSON.stringify(cell))) },
+    columns: { value: () => {
+      const cells = exact().cells;
+      if (!viewport) return [];
+      const [x, y, width, height] = viewport;
+      const columns = Array.from({ length: width }, (_, dx) =>
+        Array.from({ length: height }, (_, dy) => ({ x: x + dx, y: y + dy, kind: 'empty' }))
+      );
+      for (const cell of cells) {
+        const row = cell.y - y;
+        for (let offset = 0; offset < cell.width; offset++) {
+          const column = columns[cell.x + offset - x];
+          if (!column || row < 0 || row >= height) continue;
+          column[row] = offset ? { x: cell.x + offset, y: cell.y, kind: 'continuation', anchor: [cell.x, cell.y] }
+            : { ...JSON.parse(JSON.stringify(cell)), kind: 'cell' };
+        }
+      }
+      return columns;
+    } },
+  });
+  return result;
+};
+const canvas = Object.freeze({ read, search: async (input = {}) => await __search(input), write: async (input) => await __write(input), erase: async (input) => await __erase(input), fill: async (input) => await __fill(input), manage: async (input = {}) => await __manage(input), undo: async (input) => await __undo(input), clipboard: Object.freeze({ readText: () => __clipboardRead(), writeText: async (text) => await __clipboardWrite(text) }) });
+`;
+      const lineOffset = preamble.split('\n').length - 1;
+      const source = preamble + script + '\n})()';
       const evaluation = await qjsContext.evalCodeAsync(source, SCRIPT_FILE);
       if (evaluation.error) {
         const failure: unknown = qjsContext.dump(evaluation.error);
         if (evaluation.error.alive) evaluation.error.dispose();
-        throw new CanvasCodeScriptError(failure, script.split('\n').length);
+        throw new CanvasCodeScriptError(failure, script.split('\n').length, lineOffset);
       }
       if (!('value' in evaluation)) throw new Error('Canvas code could not be evaluated.');
       const rawHandle = (resultHandle = evaluation.value);
@@ -468,7 +547,7 @@ export const createCanvasCodeTool = (
         if (jobs.error) {
           const error: unknown = qjsContext.dump(jobs.error);
           jobs.error.dispose();
-          throw new CanvasCodeScriptError(error, script.split('\n').length);
+          throw new CanvasCodeScriptError(error, script.split('\n').length, lineOffset);
         }
         await new Promise((resolve) => setTimeout(resolve, 0));
         dumped = qjsContext.dump(rawHandle.dup()) as
@@ -486,7 +565,8 @@ export const createCanvasCodeTool = (
       ) {
         throw new CanvasCodeScriptError(
           (dumped as { error?: unknown }).error,
-          script.split('\n').length
+          script.split('\n').length,
+          lineOffset
         );
       }
       const rawResult =
@@ -550,12 +630,12 @@ export const createCanvasCodeTool = (
         operations,
         writes,
         mutationState:
-          pendingHostCalls.size > 0 || (mode === 'apply' && writes > 0)
+          clipboardWriteStarted || (!dependencies.draft && (pendingHostCalls.size > 0 || (mode === 'apply' && writes > 0)))
             ? 'inspect'
             : mode === 'preview' && writes > 0
               ? 'preview'
               : 'none',
-        ...(pendingHostCalls.size > 0
+        ...(pendingHostCalls.size > 0 && (!dependencies.draft || clipboardWriteStarted)
           ? { pendingHostCalls: pendingHostCalls.size, executionUnknown: true }
           : {}),
       };

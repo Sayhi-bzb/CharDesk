@@ -3,19 +3,61 @@ import {
   type CharDeskMarkdownFeatureStates,
 } from './markdown-modules.js';
 import { createCharDeskMarkdownRenderOptions } from './markdown-theme.js';
+import { createCharDeskCodeScopeOverrides } from './markdown-code-theme.js';
 import {
   CHARDESK_RENDER_THEME_TOKENS,
   CHARDESK_RENDER_THEMES,
+  type CharDeskRenderColorDefault,
   type CharDeskRenderTheme,
   type CharDeskRenderThemeMode,
 } from './render-theme.js';
 import type { CharGraphTextMode } from './text.js';
+import type { CharDeskTextStyle } from '@chardesk/protocol';
+import { contentColorContrast, deriveContentNeutral, normalizeContentRgb } from '@chardesk/rendering/theme';
+import { MARKDOWN_ROLE_PREFIX } from './fragments.js';
+import { createCodexStyleResolver, inspectCodexTheme, MAX_CODEX_THEME_BYTES, type CodexThemeSelection } from './codex-layout.js';
+
+export { importCodexTheme, listCodexThemes, MAX_CODEX_THEME_BYTES } from './codex-layout.js';
+export type { CodexThemeSelection } from './codex-layout.js';
+
+export type CanvasThemeColors = { foreground?: string; background?: string; grid?: string };
+
+export async function resolveCanvasTheme(
+  selection: CodexThemeSelection | undefined,
+  host: CanvasThemeColors,
+  overrides: Partial<CharDeskRenderTheme>
+) {
+  const named = selection && selection.kind !== 'auto' ? await inspectCodexTheme(selection) : null;
+  if (selection && selection.kind !== 'auto' && !named) throw new Error('Unknown Canvas theme.');
+  const background = overrides.background ?? named?.background ?? host.background;
+  const hostForeground = host.foreground;
+  const namedBackground = background && normalizeContentRgb(background);
+  const contrastingDefault = namedBackground && (
+    contentColorContrast('#ffffff', namedBackground) > contentColorContrast('#000000', namedBackground)
+      ? CHARDESK_RENDER_THEMES.dark.foreground
+      : CHARDESK_RENDER_THEMES.light.foreground
+  );
+  const foreground = overrides.foreground ?? named?.foreground ??
+    (named?.background ? contrastingDefault || hostForeground : hostForeground);
+  const rgb = foreground && normalizeContentRgb(foreground);
+  const derived = rgb && namedBackground && (named || overrides.foreground || overrides.background)
+    ? { foreground: rgb, background: namedBackground }
+    : undefined;
+  return {
+    foreground,
+    background,
+    grid: overrides['grid-subtle'] ?? (derived ? deriveContentNeutral(derived, 0.14, 1.2) : host.grid),
+    indicator: derived ? deriveContentNeutral(derived, 0.58, 3) : undefined,
+    selection: derived ? deriveContentNeutral(derived, 0.32, 1.6) : undefined,
+  };
+}
 
 export const MARKDOWN_WRAP_WIDTH_MIN = 60;
 export const MARKDOWN_WRAP_WIDTH_MAX = 200;
 export type CharDeskTextFeatureConfig = {
   enabled: boolean;
   colors: Record<CharDeskRenderThemeMode, Record<string, string>>;
+  colorOverrides?: Record<string, string>;
 };
 export type CharDeskTextFeatureSettings = Record<string, CharDeskTextFeatureConfig>;
 export type CharDeskTextRenderProfile = {
@@ -23,6 +65,8 @@ export type CharDeskTextRenderProfile = {
   markdownWrapEnabled: boolean;
   markdownWrapWidth: number;
   markdownAutoAnchorsEnabled: boolean;
+  canvasTheme?: CodexThemeSelection;
+  colorOverrides?: Partial<CharDeskRenderTheme>;
   renderThemes: Record<CharDeskRenderThemeMode, Partial<CharDeskRenderTheme>>;
   features: CharDeskTextFeatureSettings;
 };
@@ -36,6 +80,63 @@ const themeMap = <T>(build: (mode: CharDeskRenderThemeMode) => T) => ({
   light: build('light'),
   dark: build('dark'),
 });
+const readColors = (source: unknown, slots: readonly string[]) => {
+  const values = object(source);
+  return Object.fromEntries(slots.flatMap(slot => {
+    const value = color(values[slot]);
+    return value ? [[slot, value]] : [];
+  }));
+};
+
+export const getCanvasColorOverrides = (
+  profile: Pick<CharDeskTextRenderProfile, 'renderThemes' | 'colorOverrides'>,
+  mode: CharDeskRenderThemeMode
+) => ({ ...profile.renderThemes[mode], ...profile.colorOverrides });
+
+export const getFeatureColorOverrides = (
+  config: CharDeskTextFeatureConfig,
+  mode: CharDeskRenderThemeMode
+) => ({ ...config.colors[mode], ...config.colorOverrides });
+
+export function updateCanvasColorOverride(
+  profile: CharDeskTextRenderProfile, token: keyof CharDeskRenderTheme, value?: string
+) {
+  const colorOverrides = { ...profile.colorOverrides };
+  delete colorOverrides[token];
+  const renderThemes = themeMap(mode => {
+    const remaining = { ...profile.renderThemes[mode] };
+    delete remaining[token];
+    return remaining;
+  });
+  return { renderThemes, colorOverrides: value ? { ...colorOverrides, [token]: value } : colorOverrides };
+}
+
+export function updateFeatureColorOverride(
+  config: CharDeskTextFeatureConfig, slot: string, value?: string
+) {
+  const colorOverrides = { ...config.colorOverrides };
+  delete colorOverrides[slot];
+  const colors = themeMap(mode => {
+    const remaining = { ...config.colors[mode] };
+    delete remaining[slot];
+    return remaining;
+  });
+  return { ...config, colors, colorOverrides: value ? { ...colorOverrides, [slot]: value } : colorOverrides };
+}
+
+function readCanvasTheme(value: unknown): CodexThemeSelection {
+  const theme = object(value);
+  if (theme.kind === 'builtin' && typeof theme.id === 'string' &&
+      /^[a-z0-9-]{1,80}$/u.test(theme.id)) return { kind: 'builtin', id: theme.id };
+  if (
+    theme.kind === 'custom' && typeof theme.id === 'string' &&
+    /^tmtheme:[a-f0-9]{64}$/u.test(theme.id) && typeof theme.name === 'string' &&
+    theme.name.length > 0 && theme.name.length <= 96 &&
+    typeof theme.source === 'string' && theme.source.length <= MAX_CODEX_THEME_BYTES &&
+    new TextEncoder().encode(theme.source).length <= MAX_CODEX_THEME_BYTES
+  ) return { kind: 'custom', id: theme.id, name: theme.name, source: theme.source };
+  return { kind: 'auto' };
+}
 
 export function createDefaultTextFeatureSettings(): CharDeskTextFeatureSettings {
   return Object.fromEntries(
@@ -77,6 +178,8 @@ export function normalizeCharDeskTextRenderProfile(value: unknown): CharDeskText
           )
         : 80,
     markdownAutoAnchorsEnabled: source.markdownAutoAnchorsEnabled !== false,
+    canvasTheme: readCanvasTheme(source.canvasTheme ?? source.markdownTheme),
+    ...(source.colorOverrides ? { colorOverrides: readColors(source.colorOverrides, CHARDESK_RENDER_THEME_TOKENS) } : {}),
     renderThemes,
     features: Object.fromEntries(
       CHARDESK_MARKDOWN_FEATURES.map((feature) => {
@@ -86,6 +189,7 @@ export function normalizeCharDeskTextRenderProfile(value: unknown): CharDeskText
           `markdown.${feature.id}`,
           {
             enabled: typeof config.enabled === 'boolean' ? config.enabled : feature.defaultEnabled,
+            ...(config.colorOverrides ? { colorOverrides: readColors(config.colorOverrides, Object.keys(feature.colorSlots)) } : {}),
             colors: themeMap((mode) => {
               const values = object(colors[mode]);
               return Object.fromEntries(
@@ -112,18 +216,57 @@ export function createTextProfileFeatureOptions(
   const features: CharDeskMarkdownFeatureStates = {};
   for (const feature of CHARDESK_MARKDOWN_FEATURES) {
     const config = settings[`markdown.${feature.id}`];
-    if (config)
+    if (config) {
+      const overrides = getFeatureColorOverrides(config, mode);
       features[feature.id] = {
         enabled: config.enabled,
         colors: Object.fromEntries(
           Object.keys(feature.colorSlots).flatMap((slot) => {
-            const value = color(config.colors[mode][slot]);
+            const value = color(overrides[slot]);
             return value ? [[slot, value]] : [];
           })
         ),
       };
+    }
   }
   return createCharDeskMarkdownRenderOptions({ theme, features, forced });
+}
+
+const codexColorRoles = {
+  strong: ['strong', 'foreground'],
+  emphasis: ['emphasis', 'foreground'],
+  strikethrough: ['strikethrough', 'foreground'],
+  link: ['link', 'foreground'],
+  'inline-code': ['inline-code', 'foreground', 'background'],
+  'heading-marker': ['heading', 'marker'],
+  'blockquote-marker': ['blockquote', 'marker'],
+  'list-marker': ['list', 'marker'],
+  'task-unchecked': ['task-list', 'unchecked'],
+  'task-checked': ['task-list', 'checked'],
+  'thematic-break': ['thematic-break', 'foreground'],
+  'table-header': ['table', 'header.foreground', 'header.background'],
+  'table-separator': ['table', 'separator'],
+} as const;
+
+function codexStyleOverrides(
+  profile: CharDeskTextRenderProfile, mode: CharDeskRenderThemeMode, tokens: Partial<CharDeskRenderTheme>
+) {
+  const styles: Record<string, CharDeskTextStyle> = {};
+  for (const [role, [id, foreground, background]] of Object.entries(codexColorRoles)) {
+    const feature = CHARDESK_MARKDOWN_FEATURES.find(item => item.id === id);
+    const config = profile.features[`markdown.${id}`];
+    const overrides = config ? getFeatureColorOverrides(config, mode) : undefined;
+    const slots: Readonly<Record<string, CharDeskRenderColorDefault>> | undefined = feature?.colorSlots;
+    const get = (slot: string) => {
+      const fallback = slots?.[slot];
+      return overrides?.[slot] ??
+        (fallback?.kind === 'token' ? tokens[fallback.token] : undefined);
+    };
+    const color = get(foreground);
+    const bgColor = background && get(background);
+    if (color || bgColor) styles[role] = { color, bgColor };
+  }
+  return styles;
 }
 
 export function createTextProfileMarkdownOptions(
@@ -132,13 +275,28 @@ export function createTextProfileMarkdownOptions(
     theme?: CharDeskRenderTheme;
     themeMode?: CharDeskRenderThemeMode;
     forced?: boolean;
+    codexLayout?: boolean;
+    trackCanvasStyles?: boolean;
+    canvasColors?: CanvasThemeColors;
+    automaticSyntaxForeground?: string;
   } = {}
 ) {
   const mode = options.themeMode ?? 'light';
+  const selection = profile.canvasTheme;
+  const automatic = !selection || selection.kind === 'auto';
+  const overrides = getCanvasColorOverrides(profile, mode);
   const theme = {
     ...(options.theme ?? CHARDESK_RENDER_THEMES[mode]),
-    ...profile.renderThemes[mode],
+    ...(options.canvasColors?.foreground ? { foreground: options.canvasColors.foreground } : {}),
+    ...(options.canvasColors?.background ? { background: options.canvasColors.background } : {}),
+    ...(options.canvasColors?.grid ? { 'grid-subtle': options.canvasColors.grid } : {}),
+    ...overrides,
   };
+  const useCodexLayout = options.codexLayout &&
+    CHARDESK_MARKDOWN_FEATURES.every(feature => {
+      const setting = profile.features[`markdown.${feature.id}`];
+      return feature.kind !== 'core' || !setting || setting.enabled === feature.defaultEnabled;
+    });
   return {
     ...createTextProfileFeatureOptions(
       profile.features,
@@ -146,6 +304,104 @@ export function createTextProfileMarkdownOptions(
       options.forced ?? profile.mode === 'markdown',
       mode
     ),
+    ...(options.trackCanvasStyles ? { trackCanvasStyles: true } : {}),
     ...(profile.markdownWrapEnabled ? { proseWrapWidth: profile.markdownWrapWidth } : {}),
+    ...(useCodexLayout ? {
+      codexLayout: {
+        trackStyles: options.trackCanvasStyles,
+        theme: mode,
+        foreground: automatic
+          ? options.automaticSyntaxForeground ?? CHARDESK_RENDER_THEMES[mode].foreground
+          : options.canvasColors?.foreground ?? CHARDESK_RENDER_THEMES.dark.foreground,
+        useProfileColors: automatic && options.automaticSyntaxForeground !== undefined,
+        selection,
+        foregroundOverride: overrides.foreground,
+        styleOverrides: codexStyleOverrides(profile, mode, overrides),
+        syntaxOverrides: createCharDeskCodeScopeOverrides(overrides),
+      },
+    } : {}),
   };
+}
+
+export async function createCanvasStyleResolver(
+  profile: CharDeskTextRenderProfile,
+  options: {
+    themeMode: CharDeskRenderThemeMode;
+    canvasColors: CanvasThemeColors;
+    theme?: CharDeskRenderTheme;
+    automaticSyntaxForeground?: string;
+  }
+) {
+  const { codexSyntaxTheme } = await import('./markdown.js');
+  const { canvasTheme: selection } = profile;
+  const { themeMode: theme, canvasColors } = options;
+  const overrides = getCanvasColorOverrides(profile, theme);
+  const markdown = createTextProfileMarkdownOptions(profile, options);
+  const useProfileColors = (!selection || selection.kind === 'auto') && options.automaticSyntaxForeground !== undefined;
+  const styleOverrides = codexStyleOverrides(profile, theme, overrides);
+  const foreground = canvasColors.foreground ?? CHARDESK_RENDER_THEMES[theme].foreground;
+  const codex = await createCodexStyleResolver({
+    theme,
+    selection,
+    foreground: overrides.foreground,
+    styleOverrides,
+    syntaxOverrides: createCharDeskCodeScopeOverrides(overrides),
+    syntaxTheme: useProfileColors
+      ? codexSyntaxTheme(markdown.codeTheme, options.automaticSyntaxForeground!) : undefined,
+  }, foreground, useProfileColors ? styleOverrides.link?.color ?? markdown.styles?.link?.color : undefined);
+  const roles: Record<string, CharDeskTextStyle> = { ...markdown.styles, ...markdown.extensionStyles };
+  const resolve: Awaited<ReturnType<typeof createCodexStyleResolver>> = (reference, channel) => {
+    if (!reference.startsWith(MARKDOWN_ROLE_PREFIX)) return codex(reference, channel);
+    const role = reference.slice(MARKDOWN_ROLE_PREFIX.length);
+    if (selection && selection.kind !== 'auto') {
+      const color = codex(`role:${role}`, channel);
+      if (color !== undefined) return color;
+    }
+    const style = Object.hasOwn(roles, role) ? roles[role] : undefined;
+    if (!style) return undefined;
+    return channel === 'foreground' ? style.color ?? foreground : style.bgColor ?? null;
+  };
+  return resolve;
+}
+
+export type { CanvasStyleResolver } from './codex-layout.js';
+
+const markdownThemeSample = [
+  '### Night Sky Survey',
+  '',
+  '| Target | Window | Notes |',
+  '| --- | --- | --- |',
+  '| Vega | 21:00–22:00 | Start with a short exposure to set the focus. |',
+  '| Altair | 22:00–23:00 | Record the exposure in the [field log](https://example.com/field-log). |',
+  '',
+  '```python',
+  'targets = {"Vega": 0.03, "Altair": 0.77}',
+  'for name, magnitude in targets.items():',
+  '    print(f"{name}: {magnitude:.2f}")',
+  '```',
+].join('\n');
+
+export async function renderMarkdownThemePreview(
+  profile: CharDeskTextRenderProfile,
+  canvasTheme: CodexThemeSelection,
+  themeMode: CharDeskRenderThemeMode,
+  host?: {
+    buildOptions?: (draft: CharDeskTextRenderProfile, canvasColors: CanvasThemeColors) => ReturnType<typeof createTextProfileMarkdownOptions>;
+    palette: CanvasThemeColors;
+  }
+) {
+  const { compileCharDeskText } = await import('./compiler.js');
+  const theme = CHARDESK_RENDER_THEMES[themeMode];
+  const draft = { ...profile, canvasTheme, markdownWrapEnabled: true, markdownWrapWidth: 80 };
+  const palette = await resolveCanvasTheme(canvasTheme, host?.palette ?? theme, getCanvasColorOverrides(profile, themeMode));
+  const result = await compileCharDeskText(markdownThemeSample, {
+    format: 'markdown',
+    defaultStyle: { color: normalizeContentRgb(palette.foreground ?? '') ?? theme.foreground },
+    markdown: host?.buildOptions?.(draft, palette) ??
+      createTextProfileMarkdownOptions(draft, { canvasColors: palette, codexLayout: true, themeMode, forced: true }),
+  });
+  if (result.diagnostics.some(item => item.code === 'codex-layout-unavailable')) {
+    throw new Error('Codex Markdown preview is unavailable.');
+  }
+  return { ...result, palette };
 }

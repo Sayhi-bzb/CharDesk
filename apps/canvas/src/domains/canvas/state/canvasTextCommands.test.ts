@@ -154,8 +154,8 @@ describe("Canvas text commands write", () => {
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
       new Map([
-        ["3,4", { char: "a", color: "#000000" }],
-        ["3,5", { char: "b", color: "#000000" }],
+        ["3,4", { char: "a", color: "#000000", foregroundMode: "theme" }],
+        ["3,5", { char: "b", color: "#000000", foregroundMode: "theme" }],
       ])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({
@@ -183,7 +183,7 @@ describe("Canvas text commands write", () => {
     canvasCommands.text.write("A");
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
-      new Map([["6,7", { char: "A", color: "#000000" }]])
+      new Map([["6,7", { char: "A", color: "#000000", foregroundMode: "theme" }]])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toBeNull();
   });
@@ -197,6 +197,7 @@ describe("Canvas text commands write", () => {
     expect(useEditorStore.getState().contentSurface.reader.materialize().get("0,0")).toEqual({
       char: "X",
       color: "#000000",
+      foregroundMode: "theme",
     });
   });
 
@@ -207,9 +208,9 @@ describe("Canvas text commands write", () => {
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
       new Map([
-        ["2,1", { char: "A", color: "#000000" }],
-        ["3,1", { char: "你", color: "#000000" }],
-        ["5,1", { char: " ", color: "#000000" }],
+        ["2,1", { char: "A", color: "#000000", foregroundMode: "theme" }],
+        ["3,1", { char: "你", color: "#000000", foregroundMode: "theme" }],
+        ["5,1", { char: " ", color: "#000000", foregroundMode: "theme" }],
       ])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({
@@ -231,9 +232,9 @@ describe("Canvas text commands write", () => {
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
       new Map([
-        ["3,0", { char: "A", color: "#000000" }],
-        ["4,0", { char: "B", color: "#000000" }],
-        ["3,1", { char: "你", color: "#000000" }],
+        ["3,0", { char: "A", color: "#000000", foregroundMode: "theme" }],
+        ["4,0", { char: "B", color: "#000000", foregroundMode: "theme" }],
+        ["3,1", { char: "你", color: "#000000", foregroundMode: "theme" }],
       ])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({
@@ -291,7 +292,7 @@ describe("Canvas text commands write", () => {
     canvasCommands.staticGrid.delete("backward");
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
-      new Map([["1,0", { char: "A", color: "#000000" }]])
+      new Map([["1,0", { char: "A", color: "#000000", foregroundMode: "theme" }]])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({
       x: 2,

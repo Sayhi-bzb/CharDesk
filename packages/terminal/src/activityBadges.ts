@@ -1,4 +1,5 @@
 import { intersectCellRects, type CellRect } from '@chardesk/cell-core';
+import { getGraphemeCellWidth, iterateGraphemes } from '@chardesk/protocol';
 
 export type ActivityLocation = { id: string; bounds: CellRect };
 export type ActivityBadge = CellRect & {
@@ -7,6 +8,43 @@ export type ActivityBadge = CellRect & {
   target: { x: number; y: number };
 };
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+export function activityTitles(
+  locations: readonly (ActivityLocation & { name: string })[],
+  viewport: CellRect,
+  blocked: (rect: CellRect) => boolean
+) {
+  const titles: (CellRect & { id: string; label: string })[] = [];
+  for (const { id, name, bounds } of locations) {
+    const visible = intersectCellRects(bounds, viewport);
+    if (!visible) continue;
+    let label = '';
+    let width = 2;
+    for (const { segment } of iterateGraphemes(name)) {
+      const cells = getGraphemeCellWidth(segment);
+      if (width + cells > Math.min(14, viewport.width)) break;
+      label += segment;
+      width += cells;
+    }
+    if (!label) continue;
+    const x = clamp(visible.x - viewport.x, 0, viewport.width - width);
+    const y = visible.y - viewport.y;
+    const positions = [
+      { x, y: y - 2 },
+      { x, y: y + visible.height + 1 },
+      { x, y: y - 1 },
+      { x: visible.x - viewport.x + visible.width, y },
+      { x: visible.x - viewport.x - width, y },
+      { x, y: y + visible.height },
+    ];
+    const position = positions.map((point) => ({ ...point, width, height: 1 })).find((rect) =>
+      rect.x >= 0 && rect.x + width <= viewport.width && rect.y >= 0 && rect.y < viewport.height &&
+      !blocked(rect) && !titles.some((title) => intersectCellRects(title, rect))
+    );
+    if (position) titles.push({ ...position, id, label: ` ${label} ` });
+  }
+  return titles;
+}
 
 export function activityBadges(
   locations: readonly ActivityLocation[],

@@ -13,7 +13,7 @@ import {
 
 type EditorCommand = Extract<
   ActionId,
-  "undo" | "redo" | "copy" | "copy-rich" | "copy-ansi" | "cut" | "paste" | "fill-selection-char"
+  "undo" | "redo" | "copy" | "copy-rich" | "copy-ansi" | "copy-markdown" | "cut" | "paste" | "fill-selection-char"
 >;
 type CommandSource = ActionSource;
 
@@ -45,11 +45,13 @@ export const runEditorCommand = (
     case "copy":
     case "copy-rich":
     case "copy-ansi":
+    case "copy-markdown":
       if (!canvas.queries.canCopyOrCut()) return false;
       return canvas.commands.selection.copy({
         event: options.clipboardEvent,
         rich: command === "copy" || command === "copy-rich",
         ansi: command === "copy-ansi",
+        markdown: command === "copy-markdown",
       });
     case "cut":
       if (!canvas.queries.canCopyOrCut()) return false;

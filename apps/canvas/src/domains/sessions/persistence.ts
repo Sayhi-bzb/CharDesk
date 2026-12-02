@@ -36,6 +36,7 @@ interface PersistedEditorStateV7 {
   preferences: {
     brushChar: string;
     brushColor: string;
+    brushForegroundMode?: "fixed" | "theme";
     brushBackgroundColor?: string;
     showGrid: boolean;
     exportShowGrid: boolean;
@@ -239,6 +240,9 @@ export const decodePersistedEditorState = (
         typeof preferences.brushColor === "string"
           ? preferences.brushColor
           : "#000000",
+      ...(preferences.brushForegroundMode === "fixed" || preferences.brushForegroundMode === "theme"
+        ? { brushForegroundMode: preferences.brushForegroundMode }
+        : {}),
       brushBackgroundColor:
         typeof preferences.brushBackgroundColor === "string"
           ? preferences.brushBackgroundColor

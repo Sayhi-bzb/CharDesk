@@ -3,7 +3,8 @@ type PasteMode = 'auto' | 'plain' | 'ansi' | 'markdown';
 export function parseOptions(args: readonly string[]) {
   let pasteMode: PasteMode | undefined,
     settingsPath: string | undefined,
-    workspacePath: string | undefined;
+    workspacePath: string | undefined,
+    collaborationInvite: string | undefined;
   let blank = false,
     snapshot = false;
   const files: string[] = [];
@@ -22,6 +23,11 @@ export function parseOptions(args: readonly string[]) {
       workspacePath = args[++i];
       if (!workspacePath || workspacePath.startsWith('-'))
         throw new Error('--workspace needs a filename.');
+    } else if (arg === '--join') {
+      if (collaborationInvite) throw new Error('Use one collaboration invite.');
+      collaborationInvite = args[++i];
+      if (!collaborationInvite || collaborationInvite.startsWith('-'))
+        throw new Error('--join needs a collaboration invite.');
     } else if (arg === '--blank') blank = true;
     else if (arg === '--snapshot') snapshot = true;
     else if (arg === '--') {
@@ -31,12 +37,15 @@ export function parseOptions(args: readonly string[]) {
     else files.push(arg);
   }
   if (snapshot && files.length > 1) throw new Error('Snapshot accepts one document.');
+  if (collaborationInvite && (files.length || workspacePath || blank || snapshot))
+    throw new Error('--join opens a collaboration room in its own workspace.');
   return {
     pasteMode,
     workspacePath,
     files,
     blank,
     snapshot,
+    ...(collaborationInvite ? { collaborationInvite } : {}),
     ...(settingsPath ? { settingsPath } : {}),
   };
 }

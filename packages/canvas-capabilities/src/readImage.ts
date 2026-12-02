@@ -1,5 +1,5 @@
 import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
-import { isDefaultArtifactForeground } from '@chardesk/cell-plane/artifact-style';
+import { projectArtifactColors, type ArtifactColorPalette } from '@chardesk/cell-plane/artifact-style';
 import { DEFAULT_CHARDESK_CELL_METRICS, resolveCharDeskCellVisual } from '@chardesk/rendering';
 import {
   drawCharDeskCanvasCells,
@@ -30,7 +30,7 @@ export function captureCanvasReadImage(
   surface: CanvasSurfaceReader,
   [x, y, width, height]: CanvasReadViewport,
   detail: CanvasReadImageDetail,
-  palette: CharDeskCanvasPalette
+  palette: ArtifactColorPalette
 ): CanvasReadImagePlan {
   const metrics = DEFAULT_CHARDESK_CELL_METRICS;
   const logicalWidth = width * metrics.cellWidth,
@@ -47,8 +47,7 @@ export function captureCanvasReadImage(
   surface.visit({ x: left, y, width: width + (x - left), height }, (cellX, cellY, cell) => {
     const visual = resolveCharDeskCellVisual({
       text: cell.char,
-      color: isDefaultArtifactForeground(cell) ? undefined : cell.color,
-      bgColor: cell.bgColor,
+      ...projectArtifactColors(cell, palette.resolveColor),
       attrs: cell.attrs ? { ...cell.attrs } : undefined,
       href: cell.href,
     });
@@ -63,7 +62,7 @@ export function captureCanvasReadImage(
     width: Math.max(1, Math.floor(logicalWidth * scale)),
     height: Math.max(1, Math.floor(logicalHeight * scale)),
     scale,
-    palette: { ...palette },
+    palette: { color: palette.color, background: palette.background },
     entries,
   };
 }

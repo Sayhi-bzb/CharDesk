@@ -89,7 +89,8 @@ export function prepareCanvasTextExport(input: {
   if (format === 'chardesk') {
     if (snapshot.scope === 'canvas' && document)
       return serializeCanvasDocument(document, title, { includeColor });
-    if (snapshot.scope === 'canvas') {
+    if (snapshot.scope === 'canvas' && (includeColor === false ||
+      ![...snapshot.cells.values()].some(cell => cell.foregroundRef || cell.backgroundRef))) {
       validateSelectionWork(areas);
       return serializeCharDeskDocumentEnvelope({
         mode: 'freeform',

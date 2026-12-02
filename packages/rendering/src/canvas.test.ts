@@ -144,6 +144,18 @@ describe("CharDesk Canvas 2D renderer", () => {
     expect(context.stroke).toHaveBeenCalledOnce();
   });
 
+  it("outlines a resting range without drawing over its contents", () => {
+    const { context, compositeOperations } = createContext();
+    drawCharDeskCanvasRange(context, {
+      geometry: createCharDeskRectRangeGeometry({ x: 0, y: 0, width: 2, height: 1 }),
+      phase: "resting",
+      style: { surface: "#56596d", border: "#8489a1", surfaceEffect: "outline" },
+    });
+    expect(context.fill).not.toHaveBeenCalled();
+    expect(context.stroke).toHaveBeenCalledTimes(2);
+    expect(compositeOperations).toEqual([]);
+  });
+
   it("applies contrast only to the Range surface and restores ordinary border composition", () => {
     const { context, compositeOperations } = createContext();
     drawCharDeskCanvasRange(context, {

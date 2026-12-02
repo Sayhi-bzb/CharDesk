@@ -1,11 +1,8 @@
-import Ajv from 'ajv';
 import { localToolContracts } from './contracts.mjs';
-import type { AgentToolDefinition } from './types.ts';
+import type { AgentToolDefinition, AgentToolExecutionContext } from './types.ts';
+import { validateCanvasToolInput } from './validation.ts';
 export type { AgentToolDefinition } from './types.ts';
-const validator = new Ajv({ strict: false });
-const validators = new Map(
-  localToolContracts.map((contract) => [contract.name, validator.compile(contract.inputSchema)])
-);
+export { validateCanvasToolInput } from './validation.ts';
 export type CapabilityHost = { tools: readonly AgentToolDefinition[] };
 export function createCanvasCapabilities(host: CapabilityHost) {
   const tools = new Map(host.tools.map((tool) => [tool.name, tool]));
@@ -14,7 +11,7 @@ export function createCanvasCapabilities(host: CapabilityHost) {
     async execute(
       name: string,
       input: Record<string, unknown>,
-      context?: { signal?: AbortSignal }
+      context?: AgentToolExecutionContext
     ) {
       context?.signal?.throwIfAborted();
       if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -22,7 +19,7 @@ export function createCanvasCapabilities(host: CapabilityHost) {
       const contract = localToolContracts.find((tool) => tool.name === name);
       if (!contract)
         return { ok: false, code: 'invalid_input', message: 'Unknown Canvas operation.' };
-      if (!validators.get(name)!(input))
+      if (!validateCanvasToolInput(name, input))
         return {
           ok: false,
           code: 'invalid_input',

@@ -15,6 +15,10 @@ await copyFile(
   resolve(root, 'packages/terminal/src/tachyonfx.wasm'),
   resolve(directory, 'dist/tachyonfx.wasm')
 );
+await copyFile(
+  resolve(root, 'packages/chargraph/src/codex-layout.wasm'),
+  resolve(directory, 'dist/codex-layout.wasm')
+);
 await cp(
   resolve(root, 'apps/canvas/public/data/characters'),
   resolve(directory, 'dist/characters'),

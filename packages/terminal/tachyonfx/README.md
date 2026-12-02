@@ -19,6 +19,8 @@ Anonymous, failed, overview-only and draft reads do not publish this feedback.
 One latest region per actor is retained, with eight concurrent actors per Host.
 Human selections take precedence. Without resolved terminal RGB, the read fill
 uses native indexed colors instead of RGB interpolation.
+Visible activity uses a short title in the actor's terminal color for the life of
+the read or write effect. Titles yield to selections, wide glyphs, links and tools.
 
 Identified `canvas_write`, `canvas_erase` and `canvas_fill` commits publish their forward and inverse cell-plane
 operations before persistence is awaited. No-op, anonymous, rejected, draft and
@@ -28,7 +30,8 @@ animation never delays persistence or changes content versions.
 [`mutationPresentation.ts`](../src/mutationPresentation.ts) projects only the visible
 transition. Writes up to one [read camera](../../editor-core/src/viewport.ts) of
 cells reveal whole graphemes with a cursor and a twelve-grapheme fill trail;
-larger writes reveal rows. Render replaces changed rows, erase clears rows
+larger writes reveal rows. Writes with a visible target of at most 24 cells first
+show an actor-colored outline and fill. Render replaces changed rows, erase clears rows
 bottom-up, and fill changes styles by row. Only the inverse operation's changed
 footprint participates; unchanged input text stays stable. Character duration is
 capped at nine seconds and row duration at six seconds. Overlapping old/new

@@ -1,0 +1,22 @@
+---
+chardesk: document/v2
+mode: freeform
+title: Codex Markdown paste
+canvas: {"version":1,"documentId":"codex-markdown-probe","activePageId":"codex-markdown-probe:main","pages":[{"id":"codex-markdown-probe:main","anchors":[{"id":"heading-1","point":{"x":0,"y":0},"label":"现在的架构","order":0,"parentId":null,"detached":false}],"origin":{"x":0,"y":0}}]}
+---
+[1;3;38;2;17;17;17m### 现在的架构[m
+
+[38;2;17;17;17mAgent → execute → 调用预置的 etf.board_rank(...)[m
+
+[38;2;205;214;244mresult [38;2;148;226;213m= [38;2;137;180;250metf[38;2;148;226;213m.[38;2;137;180;250mboard_rank[38;2;147;153;178m([m
+    [38;2;235;160;172mdate[38;2;148;226;213m=[38;2;166;227;161m"2026-11-26"[38;2;147;153;178m,[m
+    [38;2;235;160;172mtop_n[38;2;148;226;213m=[38;2;250;179;135m3[38;2;147;153;178m,[m
+    [38;2;235;160;172mmin_abs_change_pct[38;2;148;226;213m=[38;2;250;179;135m3[38;2;147;153;178m,[m
+[38;2;147;153;178m)[m
+
+[38;2;17;17;17m这段代码只填了日期、门槛和名次数。「先排还是先筛」由 board_rank 的实现决定。当前[m
+[38;2;17;17;17m工具说明是先按板块取前三，再筛涨跌幅，所以这段代码回答的是另一个问题。当前的[m
+[38;2;17;17;17metf.query 已经能查明细、能把一次查询的结果传给下一次查询，但我实测的脚本循环和排[m
+[38;2;17;17;17m序写法被执行环境拒绝了。[m
+
+[4;38;2;17;17;17m]8;;https://example.com/chardesk\参考链接]8;;\[0m [38;2;17;17;17m([4m]8;;https://example.com/chardesk\https://example.com/chardesk]8;;\[24m) · 🦀[m

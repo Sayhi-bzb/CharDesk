@@ -1,12 +1,13 @@
 import { parseCanvasReadRequest, readCanvasSurface, INVALID_CANVAS_READ } from "@chardesk/canvas-capabilities/read";
+import { isCanvasSearchContext, searchCanvasWithContext } from "@chardesk/canvas-capabilities/search";
 import { renderBrowserReadImage } from "./canvasReadImage";
 import { projectWelcomeSurface } from '@/shared/canvas-appearance/welcome';
 import {isCanvasStrokeStyle, literalRows, fillRows, parseCanvasWriteMaterial, styleCanvasWriteRows} from '@chardesk/canvas-capabilities/projection';
 import { CanvasPersistenceTimeoutError, CanvasWriteError, isCanvasReadViewport, isCanvasSearchQuery,
-  isCanvasSearchPosition, searchCanvasSurface, CanvasSearchError, type CanvasRuntime } from "@/domains/canvas/public";
+  isCanvasSearchPosition, CanvasSearchError, type CanvasReadViewport, type CanvasRuntime } from "@/domains/canvas/public";
 import type { AgentToolDefinition, AgentToolExecutionContext } from "./contracts";
-import { isSourceBackedCanvasSession } from "@/domains/sessions/public";
-import { describeCanvasWriteRendering, type CanvasToolRendering } from "./canvasRendering";
+import { isSourceBackedCanvasSession, type CanvasSessionDescriptor } from "@/domains/sessions/public";
+import { type CanvasToolRendering } from "./canvasRendering";
 import { CHARDESK_CONTENT_THEMES } from "@chardesk/rendering/theme";
 import { COLOR_PRIMARY_TEXT } from "@/shared/lib/constants";
 import { measureCanvasMutationImpact, prepareCanvasErase, prepareCanvasRowsWrite, type CanvasMutationImpact, type CanvasStrokeStyle } from "@/domains/canvas/public";
@@ -69,13 +70,37 @@ type CanvasHistoryHost = {
   beginCheckpoint?: (operationId?: string, canvasId?: string, pageId?: string) => { commit: (() => void) | (() => { changed: boolean; operationId?: string }); cancel: () => void };
   undoOperation?: (operationId: string, canvasId?: string, pageId?: string) => boolean;
 };
-type CanvasMutationHost = Pick<CanvasRuntime, "ready" | "getState" | "materializeSession"> & CanvasPersistenceHost & { commands: { history?: CanvasHistoryHost } };
+export type CanvasPromotionHost = {
+  commands?: { sessions?: Pick<CanvasRuntime["commands"]["sessions"], "promoteEphemeral"> };
+};
+type CanvasMutationHost = Pick<CanvasRuntime, "ready" | "getState" | "materializeSession"> &
+  CanvasPersistenceHost & CanvasPromotionHost & { commands: { history?: CanvasHistoryHost } };
 type CanvasPersistenceResult = {
   persisted: boolean;
   persistence: "saved" | "pending" | "failed" | "unavailable";
   persistenceError?: string;
 };
-const confirmCanvasPersistence = async (canvas: CanvasPersistenceHost, canvasId: string): Promise<CanvasPersistenceResult> => {
+export const promoteCanvasMutationTarget = (
+  canvas: CanvasPromotionHost,
+  target: { id: string; explicit: boolean },
+  session: Pick<CanvasSessionDescriptor, "storagePolicy"> | undefined,
+  bounds: CanvasReadViewport | null,
+  pageSize?: { columns: number; rows: number },
+) => {
+  if (session?.storagePolicy !== "ephemeral" || !bounds || !canvas.commands?.sessions) return target;
+  const [x, y, width, height] = bounds;
+  if (pageSize && (x < 0 || y < 0 || x + width > pageSize.columns || y + height > pageSize.rows)) {
+    throw new CanvasWriteError("out_of_bounds", "Content does not fit the target Slide.");
+  }
+  const promoted = canvas.commands.sessions.promoteEphemeral(target.id);
+  if (!promoted) throw new CanvasWriteError("canvas_not_active", "The target Canvas is no longer available.");
+  return { id: promoted.id, explicit: true };
+};
+
+const mutationPageSize = (snapshot: NonNullable<Awaited<ReturnType<CanvasRuntime["materializeSession"]>>>) =>
+  snapshot.slideDeck?.slides.find(({ id }) => id === snapshot.pageId)?.size;
+
+export const confirmCanvasPersistence = async (canvas: CanvasPersistenceHost, canvasId: string): Promise<CanvasPersistenceResult> => {
   if (!canvas.persistence || !canvas.flushPersistence) return { persisted: false, persistence: "unavailable" };
   try {
     await canvas.flushPersistence(canvasId);
@@ -205,39 +230,29 @@ export const createCanvasManageTool = (
 });
 
 export const createCanvasSearchTool = (
-  canvas: Pick<CanvasRuntime, "ready" | "getState" | "materializeSession"> &
-    Partial<Pick<CanvasRuntime, "search">>,
+  canvas: Pick<CanvasRuntime, "ready" | "getState" | "materializeSession">,
 ): AgentToolDefinition => ({
   ...CANVAS_SEARCH_TOOL,
   execute: async (input) => {
-    if (Object.keys(input).some((key) => !["canvasId", "pageId", "query", "viewport", "after", "regex", "ignoreCase"].includes(key))
+    if (Object.keys(input).some((key) => !["canvasId", "pageId", "query", "viewport", "after", "regex", "ignoreCase", "context"].includes(key))
       || !isCanvasSearchQuery(input.query)
       || (input.viewport !== undefined && !isCanvasReadViewport(input.viewport))
       || (input.after !== undefined && !isCanvasSearchPosition(input.after))
       || (input.regex !== undefined && typeof input.regex !== "boolean")
       || (input.ignoreCase !== undefined && typeof input.ignoreCase !== "boolean")
+      || (input.context !== undefined && !isCanvasSearchContext(input.context))
       || (input.pageId !== undefined && (typeof input.pageId !== "string" || input.pageId.length === 0))
       || (input.canvasId !== undefined && (typeof input.canvasId !== "string" || input.canvasId.length === 0))) {
-      return { ok: false, code: "invalid_input", message: "Expected non-blank template rows, optional boolean regex/ignoreCase, viewport [x,y,width,height], and after [x,y]." };
+      return { ok: false, code: "invalid_input", message: "Expected non-blank template rows and valid search options." };
     }
-    let canvasId: string;
+    const options = { viewport: input.viewport, after: input.after, regex: input.regex, ignoreCase: input.ignoreCase };
     let target: ReturnType<typeof resolveCanvasTarget>;
     let snapshot: Awaited<ReturnType<CanvasRuntime["materializeSession"]>>;
     try {
       await canvas.ready;
       target = resolveCanvasTarget(canvas, input);
       if ("error" in target) return { ok: false, code: target.error, message: target.error === "canvas_not_found" ? "Canvas not found." : "Open a Canvas first." };
-      canvasId = target.id;
-      if (canvas.search) {
-      const result = await canvas.search(canvasId, input.query, {
-          viewport: input.viewport,
-          after: input.after,
-          regex: input.regex,
-          ignoreCase: input.ignoreCase,
-        }, ...(input.pageId === undefined ? [] : [input.pageId as string]));
-        if (!result) return { ok: false, code: "canvas_not_ready", message: "The Canvas content is not ready." };
-        return { ...targetOutput(target), ...(input.pageId ? { pageId: input.pageId } : {}), ...result };
-      }
+      const canvasId = target.id;
       snapshot = input.pageId === undefined
         ? await canvas.materializeSession(canvasId)
         : await canvas.materializeSession(canvasId, input.pageId as string);
@@ -246,7 +261,7 @@ export const createCanvasSearchTool = (
       return { ok: false, code: "canvas_not_ready", message: "Unable to read the Canvas content." };
     }
     try {
-      return { ...targetOutput(target), ...(snapshot.pageId ? { pageId: snapshot.pageId } : {}), ...searchCanvasSurface(snapshot.surface, input.query, { viewport: input.viewport, after: input.after, regex: input.regex, ignoreCase: input.ignoreCase }) };
+      return { ...targetOutput(target), ...(snapshot.pageId ? { pageId: snapshot.pageId } : {}), ...searchCanvasWithContext(snapshot.surface, input.query, { ...options, context: input.context }) };
     } catch (error) {
       if (error instanceof CanvasSearchError) return { ok: false, code: error.code, message: error.message };
       return { ok: false, code: "search_failed", message: "Unable to search Canvas content." };
@@ -283,20 +298,22 @@ export const createCanvasEraseTool = (
       const point = { x: at[0]!, y: at[1]! };
       const prepared = prepareCanvasErase(point, [size[0]!, size[1]!]);
       const impact = measureCanvasMutationImpact(snapshot.surface, prepared.patch);
-      mutation = beginMutation(canvas, target, input.pageId as string | undefined, context);
-      const result = captureCanvasAgentMutation(canvas, () => target.id === state.activeCanvasId && input.pageId === undefined
+      const destination = promoteCanvasMutationTarget(canvas, target, session, prepared.bounds, mutationPageSize(snapshot));
+      const active = target.id === state.activeCanvasId;
+      mutation = beginMutation(canvas, destination, input.pageId as string | undefined, context);
+      const result = captureCanvasAgentMutation(canvas, () => active && input.pageId === undefined
         ? canvas.commands.text.eraseAt?.(point, [size[0]!, size[1]!])
-        : canvas.commands.text.eraseAtSession?.(target.id, point, [size[0]!, size[1]!], input.pageId as string | undefined));
-      if (target.id !== state.activeCanvasId && !result) {
+        : canvas.commands.text.eraseAtSession?.(destination.id, point, [size[0]!, size[1]!], input.pageId as string | undefined));
+      if (!active && !result) {
         mutation.checkpoint?.cancel();
         return { ok: false, code: "erase_failed", message: "Targeted Canvas erases are unavailable on this host." };
       }
-      const persisted = await confirmCanvasPersistence(canvas, target.id);
+      const persisted = await confirmCanvasPersistence(canvas, destination.id);
       const receipt = mutation.checkpoint?.commit();
       const changed = receipt ? receipt.changed : mutationChanged(result, impact);
       const operationId = receipt ? receipt.operationId : changed ? mutation.operationId : undefined;
       const bounds = impact.clearedBounds ?? result?.bounds ?? [point.x, point.y, size[0]!, size[1]!] as [number, number, number, number];
-      return { ...targetOutput(target), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, bounds, erasedCells: impact.clearedCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
+      return { ...targetOutput(destination), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, bounds, erasedCells: impact.clearedCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
     } catch (error) {
       mutation?.checkpoint?.cancel();
       return { ok: false, code: error instanceof CanvasWriteError ? error.code : "erase_failed", message: error instanceof Error ? error.message : "Unable to erase Canvas content." };
@@ -335,15 +352,17 @@ export const createCanvasFillTool = (
       const style = input.style as CanvasStrokeStyle;
       const rows = fillRows(snapshot.surface, origin, [size[0]!,size[1]!], style);
       const prepared = prepareCanvasRowsWrite(origin, rows, "patch");
-      mutation = beginMutation(canvas, target, input.pageId as string | undefined, context);
-      const result = captureCanvasAgentMutation(canvas, () => target.id === state.activeCanvasId && input.pageId === undefined
+      const destination = promoteCanvasMutationTarget(canvas, target, session, prepared.bounds, mutationPageSize(snapshot));
+      const active = target.id === state.activeCanvasId;
+      mutation = beginMutation(canvas, destination, input.pageId as string | undefined, context);
+      const result = captureCanvasAgentMutation(canvas, () => active && input.pageId === undefined
         ? canvas.commands.text.writeRowsAt(rows, origin, "patch")
-        : canvas.commands.text.writeRowsAtSession?.(target.id, rows, origin, "patch", input.pageId as string | undefined));
-      if (target.id !== state.activeCanvasId && !result) {
+        : canvas.commands.text.writeRowsAtSession?.(destination.id, rows, origin, "patch", input.pageId as string | undefined));
+      if (!active && !result) {
         mutation.checkpoint?.cancel();
         return { ok: false, code: "fill_failed", message: "Targeted Canvas fills are unavailable on this host." };
       }
-      const persisted = await confirmCanvasPersistence(canvas, target.id);
+      const persisted = await confirmCanvasPersistence(canvas, destination.id);
       const receipt = mutation.checkpoint?.commit();
       const impact: CanvasMutationImpact = {
         overwrittenCells: 0, overwrittenBounds: null, clearedCells: 0, clearedBounds: null,
@@ -352,7 +371,7 @@ export const createCanvasFillTool = (
       const changed = receipt ? receipt.changed : mutationChanged(result, impact);
       const operationId = receipt ? receipt.operationId : changed ? mutation.operationId : undefined;
       const bounds: [number, number, number, number] = [origin.x, origin.y, size[0]!, size[1]!];
-      return { ...targetOutput(target), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, bounds, styledCells: impact.styledCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
+      return { ...targetOutput(destination), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, bounds, styledCells: impact.styledCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
     } catch (error) {
       mutation?.checkpoint?.cancel();
       return { ok: false, code: error instanceof CanvasWriteError ? error.code : "fill_failed", message: error instanceof Error ? error.message : "Unable to style Canvas content." };
@@ -416,6 +435,7 @@ function prepareBrowserWrite(
   const renderContext = {
     ...rendering.getContext(),
     rendererMode: material.format,
+    purpose: "write" as const,
     ...(material.style?.color ? { defaultForeground: material.style.color } : {}),
   };
   return rendering.render(material.content, material.style?.color ?? color, renderContext).then((result) => {
@@ -475,19 +495,20 @@ export const createCanvasWriteTool = (
       const prepared = prepareCanvasRowsWrite(position, rows, mode);
       const impact = measureCanvasMutationImpact(latest.surface, prepared.patch);
       const useActive = canvasId === state.activeCanvasId && input.pageId === undefined;
-      mutation = beginMutation(canvas, target, input.pageId, context);
+      const destination = promoteCanvasMutationTarget(canvas, target, currentSession, prepared.bounds, mutationPageSize(latest));
+      mutation = beginMutation(canvas, destination, input.pageId, context);
       const result = captureCanvasAgentMutation(canvas, () => useActive
         ? canvas.commands.text.writeRowsAt(rows, position, mode)
-        : canvas.commands.text.writeRowsAtSession?.(canvasId, rows, position, mode, input.pageId));
+        : canvas.commands.text.writeRowsAtSession?.(destination.id, rows, position, mode, input.pageId));
       if (!useActive && !result) {
         mutation.checkpoint?.cancel();
         return { ok: false, code: "write_failed", message: "Targeted Canvas writes are unavailable on this host." };
       }
-      const persisted = await confirmCanvasPersistence(canvas, canvasId);
+      const persisted = await confirmCanvasPersistence(canvas, destination.id);
       const receipt = mutation.checkpoint?.commit();
       const changed = receipt ? receipt.changed : mutationChanged(result, impact);
       const operationId = receipt ? receipt.operationId : changed ? mutation.operationId : undefined;
-      return { ...targetOutput(target), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, ...(result ?? { bounds: null, writtenCells: 0, skippedWhitespaceCells: 0 }), ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
+      return { ...targetOutput(destination), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, ...(result ?? { bounds: null, writtenCells: 0, skippedWhitespaceCells: 0 }), ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
     } catch (error) {
       mutation?.checkpoint?.cancel();
       return { ok: false, code: error instanceof CanvasWriteError ? error.code : "write_failed",
@@ -529,11 +550,12 @@ export const createCanvasPreviewWriteTool = (
 });
 
 export const createCanvasReadTool = (
-  canvas: Pick<CanvasRuntime, "ready" | "getState" | "materializeSession">,
+  canvas: Pick<CanvasRuntime, "ready" | "getState" | "materializeSession"> &
+    Partial<Pick<CanvasRuntime, "getReadViewportOrigin">>,
   rendering: CanvasToolRendering,
 ): AgentToolDefinition => ({
   ...CANVAS_READ_TOOL,
-  execute: async (input) => {
+  execute: async (input, context) => {
     const request = parseCanvasReadRequest(input);
     if (!request) return INVALID_CANVAS_READ;
     try {
@@ -547,13 +569,16 @@ export const createCanvasReadTool = (
       if (!snapshot) return { ok: false, code: "canvas_not_ready", message: "The Canvas content is not ready." };
       const theme = rendering.getContext().themeMode;
       const palette = rendering.getArtifactPalette?.() ?? { color: CHARDESK_CONTENT_THEMES[theme].foreground, background: CHARDESK_CONTENT_THEMES[theme].background };
-      return await readCanvasSurface(projectWelcomeSurface(snapshot.surface, palette), request, {
+      return await readCanvasSurface(snapshot.surface, request, {
+        display: projectWelcomeSurface(snapshot.surface, palette),
+        markdownBlocks: snapshot.markdownBlocks,
+        origin: canvas.getReadViewportOrigin?.(canvasId, snapshot.pageId),
         target: { ...targetOutput(target), ...(snapshot.pageId ? { pageId: snapshot.pageId } : {}) },
         theme,
         palette,
-        renderingNote: describeCanvasWriteRendering(rendering),
+        version: snapshot.version,
         renderImage: renderBrowserReadImage,
-      });
+      }, context?.readSnapshot);
     } catch {
       return { ok: false, code: "canvas_not_ready", message: "Unable to read the Canvas content." };
     }

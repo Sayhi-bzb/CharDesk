@@ -233,9 +233,9 @@ describe("useManagedCanvasInput", () => {
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
       new Map([
-        ["4,3", { char: "A", color: "#000000" }],
-        ["5,3", { char: " ", color: "#000000" }],
-        ["6,3", { char: "B", color: "#000000" }],
+        ["4,3", { char: "A", color: "#000000", foregroundMode: "theme" }],
+        ["5,3", { char: " ", color: "#000000", foregroundMode: "theme" }],
+        ["6,3", { char: "B", color: "#000000", foregroundMode: "theme" }],
       ])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({
@@ -294,8 +294,8 @@ describe("useManagedCanvasInput", () => {
     expect(preventDefault).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
       new Map([
-        ["4,3", { char: "X", color: "#000000" }],
-        ["5,3", { char: "X", color: "#000000" }],
+        ["4,3", { char: "X", color: "#000000", foregroundMode: "theme" }],
+        ["5,3", { char: "X", color: "#000000", foregroundMode: "theme" }],
       ])
     );
     expect(useEditorStore.getState().interaction.staticGrid.mode).toBe("navigate");
@@ -345,8 +345,8 @@ describe("useManagedCanvasInput", () => {
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
       new Map([
-        ["2,1", { char: "你", color: "#000000" }],
-        ["4,1", { char: "A", color: "#000000" }],
+        ["2,1", { char: "你", color: "#000000", foregroundMode: "theme" }],
+        ["4,1", { char: "A", color: "#000000", foregroundMode: "theme" }],
       ])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({
@@ -399,7 +399,7 @@ describe("useManagedCanvasInput", () => {
     });
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
-      new Map([["2,1", { char: "你", color: "#000000" }]])
+      new Map([["2,1", { char: "你", color: "#000000", foregroundMode: "theme" }]])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({
       x: 4,
@@ -455,8 +455,8 @@ describe("useManagedCanvasInput", () => {
 
     expect(useEditorStore.getState().contentSurface.reader.materialize()).toEqual(
       new Map([
-        ["2,1", { char: "你", color: "#000000" }],
-        ["4,1", { char: "你", color: "#000000" }],
+        ["2,1", { char: "你", color: "#000000", foregroundMode: "theme" }],
+        ["4,1", { char: "你", color: "#000000", foregroundMode: "theme" }],
       ])
     );
     expect(getStaticGridCursor(useEditorStore.getState().interaction.staticGrid)).toEqual({

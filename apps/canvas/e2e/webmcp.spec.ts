@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { canvasCodeRows, canvasCodeRowsScript } from "../../../tests/fixtures/canvas-code-draft";
 
 const execute = (page: Page, name: string, input: Record<string, unknown>) =>
   page.evaluate(async ({ name, input }) => {
@@ -39,20 +40,19 @@ test.describe("WebMCP native Canvas", () => {
     await ready(page);
     await execute(page, "canvas_write", { at: [-20, -10], content: "**Sample**", format: "markdown" });
     const zoom = await page.getByTestId("zoom-reset").textContent();
-    const text = await execute(page, "canvas_read", { viewport: [-20, -10, 80, 24], style: "appearance" });
-    expect(text).toMatchObject({ mode: "text", sampleSize: 1, overviewOnly: false });
+    const text = await execute(page, "canvas_read", { viewport: [-20, -10, 80, 24], include: ["appearance"] });
+    expect(text).toMatchObject({ level: "exact" });
     expect(text.content).toContain("Sample");
-    expect(text.content).toContain("appearance:");
-    const image = await execute(page, "canvas_read", { viewport: [-20, -10, 8, 2], representation: "image", detail: "low" });
-    expect(image).toMatchObject({ representation: "image", contentBlocks: [{ type: "image", mimeType: "image/png", width: 64, height: 32, scale: 1 }] });
+    expect(text.spans[0].attributes.appearance.foreground).toBeTruthy();
+    const image = await execute(page, "canvas_read", { viewport: [-20, -10, 8, 2], format: "image", detail: "low" });
+    expect(image).toMatchObject({ format: "image", contentBlocks: [{ type: "image", mimeType: "image/png", width: 72, height: 40, scale: 1 }] });
     expect(image.contentBlocks[0].data).toMatch(/^[A-Za-z0-9+/]+=*$/);
     const moved = await execute(page, "canvas_read", { viewport: [10, -10, 80, 24] });
     expect(moved.viewport[0]).toBe(text.viewport[0] + 30);
     expect(await execute(page, "canvas_read", { viewport: [-20, -10, 160, 48] }))
-      .toMatchObject({ mode: "projection", sampleSize: 2, overviewOnly: true });
+      .toMatchObject({ level: "projection" });
     const density = await execute(page, "canvas_read", { viewport: [-20, -10, 800, 240] });
-    expect(density).toMatchObject({ mode: "density", sampleSize: 10, overviewOnly: true });
-    expect(density.content).toContain("next: sampleSize≤9 @ viewport≤720×216");
+    expect(density).toMatchObject({ level: "density", nextViewport: [-20, -10, 100, 40] });
     await expect(page.getByTestId("zoom-reset")).toHaveText(zoom!);
   });
 
@@ -66,11 +66,20 @@ test.describe("WebMCP native Canvas", () => {
     expect((await execute(page, "canvas_read", { viewport: [-20, -9, 4, 1] })).content).toContain("XBCD");
     const markdown = await execute(page, "canvas_write", { at: [100, 50], content: "**Rendered** [link](https://example.com)", format: "markdown", writeMode: "replace" });
     const rendered = await execute(page, "canvas_read", { viewport: markdown.bounds });
-    expect(rendered.content).toContain("Rendered");
-    expect(rendered.content).not.toContain("**Rendered**");
-    expect(rendered.content).toContain("bold");
-    expect(rendered.content).toContain('link:"https://example.com"');
+    expect(rendered.content).toContain("**Rendered** [link](<https://example.com>)");
     expect((await execute(page, "canvas_search", { query: "Rendered" })).matches).toHaveLength(1);
+  });
+
+  test("copies exact rows through Canvas Code and reads the applied result", async ({ page }) => {
+    await page.goto("/?webmcp=polyfill");
+    await ready(page);
+    await execute(page, "canvas_write", {
+      at: [-4, -2], content: canvasCodeRows.join("\n"), format: "raw", writeMode: "replace",
+    });
+    expect(await execute(page, "canvas_code", { mode: "apply", script: canvasCodeRowsScript }))
+      .toMatchObject({ changed: true, result: { source: canvasCodeRows, copy: canvasCodeRows, bounds: [10, 6, 8, 3] } });
+    expect(await execute(page, "canvas_read", { viewport: [10, 6, 8, 3], format: "text" }))
+      .toMatchObject({ content: canvasCodeRows.join("\n") });
   });
 
   test("registers independently in top-level pages", async ({ context, page }) => {

@@ -49,8 +49,9 @@ export class CanvasViewportRuntime {
     this.#fallback = normalizeCanvasViewport(initial);
   }
 
-  getSnapshot = (): CanvasViewportState =>
-    this.#port?.getSnapshot?.() ?? this.#port?.getViewport() ?? this.#fallback;
+  getBoundSnapshot = () => this.#port?.getSnapshot?.() ?? this.#port?.getViewport();
+
+  getSnapshot = (): CanvasViewportState => this.getBoundSnapshot() ?? this.#fallback;
 
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);

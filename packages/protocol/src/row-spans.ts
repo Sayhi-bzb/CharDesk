@@ -36,6 +36,8 @@ export const appendCharDeskTextSpan = (
     previous.x + previous.width === x &&
     previous.color === style.color &&
     previous.bgColor === style.bgColor &&
+    previous.foregroundRef === style.foregroundRef &&
+    previous.backgroundRef === style.backgroundRef &&
     previous.href === href &&
     sameAttributes(previous.attrs, style.attrs)
   ) {
@@ -48,6 +50,8 @@ export const appendCharDeskTextSpan = (
     width,
     text,
     ...(style.color ? { color: style.color } : {}),
+    ...(style.foregroundRef ? { foregroundRef: style.foregroundRef } : {}),
+    ...(style.backgroundRef ? { backgroundRef: style.backgroundRef } : {}),
     ...(style.bgColor ? { bgColor: style.bgColor } : {}),
     ...(style.attrs ? { attrs: { ...style.attrs } } : {}),
     ...(href ? { href } : {}),
@@ -69,6 +73,8 @@ export const materializeCharDeskTextRows = (
           width,
           text: grapheme,
           ...(span.color ? { color: span.color } : {}),
+          ...(span.foregroundRef ? { foregroundRef: span.foregroundRef } : {}),
+          ...(span.backgroundRef ? { backgroundRef: span.backgroundRef } : {}),
           ...(span.bgColor ? { bgColor: span.bgColor } : {}),
           ...(span.attrs ? { attrs: { ...span.attrs } } : {}),
           ...(span.href ? { href: span.href } : {}),

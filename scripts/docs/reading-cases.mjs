@@ -5,7 +5,7 @@ export const readingCases = [
   ['canonical-paste', 'architecture/canonical-state-flows', ['semantic spans', 'CellPlanePatch']],
   ['format-selection', 'architecture/text-rendering-pipeline', ['sourceKind', 'transparent spaces']],
   ['renderer-features', 'architecture/text-rendering-features', ['Mermaid', 'Shiki']],
-  ['bounded-canvas-read', 'architecture/canvas-reading', ['sampleSize', 'contentBlocks']],
+  ['bounded-canvas-read', 'architecture/canvas-reading', ['nextViewport', 'markdownBlock']],
   ['sparse-search', 'architecture/canvas-searching', ['grapheme boundaries', 'search_limit']],
   ['literal-stroke', 'architecture/canvas-writing', ['Whitespace is transparent', 'independently undoable']],
   ['editor-host-isolation', 'architecture/editor-runtime', ['createApplicationEditorHost', 'CanvasViewportRuntime']],

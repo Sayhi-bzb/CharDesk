@@ -1,6 +1,8 @@
 export type AgentToolExecutionContext = Readonly<{
   signal?: AbortSignal;
   history?: 'inherit';
+  readSnapshot?: true;
+  authorize?: (name: string, input: Record<string, unknown>) => void;
 }>;
 
 export type AgentToolContentBlock =

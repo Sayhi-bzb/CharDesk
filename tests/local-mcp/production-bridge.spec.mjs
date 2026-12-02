@@ -40,6 +40,21 @@ test('production adapters discover, edit, reconnect and share a real Canvas page
     expect((await f.health()).pageReady).toBe(true);
     const read = () => call(second, 'canvas_read', { canvasId, viewport: [0, 0, 40, 2] });
     expect((await read()).structuredContent.content).toContain('Independent bridge 架构');
+    const contextual = await call(second, 'canvas_search', {
+      canvasId, query: '架构', viewport: [0, 0, 40, 2], context: { paddingX: 20, paddingY: 0 },
+    });
+    expect(contextual.isError, JSON.stringify(contextual)).toBe(false);
+    expect(contextual.structuredContent.matches).toMatchObject([{
+      content: '架构', context: { content: 'Independent bridge 架构', viewport: [0, 0, 40, 1] },
+    }]);
+    const draft = await call(second, 'canvas_code', { canvasId, script: `
+      const { matches } = await canvas.search({ query: '架构' });
+      await canvas.fill({ bounds: matches[0].bounds, style: { color: '#ff0000' } });
+      return (await canvas.read({ viewport: matches[0].bounds, include: ['storedStyle'] })).cells().map(cell => cell.storedStyle.color);
+    ` });
+    expect(draft.structuredContent).toMatchObject({ mode: 'preview', changed: true, result: ['#ff0000', '#ff0000'] });
+    const live = await call(second, 'canvas_read', { canvasId, viewport: [19, 0, 4, 1], include: ['storedStyle'] });
+    expect(live.structuredContent.spans.map(span => span.attributes.storedStyle.color)).not.toContain('#ff0000');
     await page.reload();
     await expect.poll(async () => (await f.health()).pageReady).toBe(true);
     expect((await read()).structuredContent.content).toContain('Independent bridge 架构');

@@ -162,6 +162,22 @@ describe("browser canvas persistence", () => {
       }),
     ]);
     expect(runtime.getState().canvasSessions.some(({ id }) => id === SESSION_ID)).toBe(false);
+    const promotedId = runtime.getState().activeCanvasId;
+    await expect(runtime.flushPersistence(promotedId)).resolves.toBeUndefined();
+    runtime.dispose();
+    runtimes = [];
+
+    const restored = createRuntime(storage, [{
+      id: SESSION_ID,
+      name: "Welcome",
+      mode: "freeform",
+      storagePolicy: "ephemeral",
+      grid: [],
+    }]);
+    runtimes.push(restored);
+    await restored.ready;
+    expect(restored.getState().activeCanvasId).toBe(promotedId);
+    expect(restored.getState().contentSurface.reader.get({ x: 2, y: 1 })?.char).toBe("X");
   });
 
   it("does not restore a deleted ephemeral Welcome session", async () => {

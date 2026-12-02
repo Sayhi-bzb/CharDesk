@@ -23,6 +23,7 @@ const LABEL_KEY_BY_ID: Record<string, I18nKey> = {
   copy: "context.copyText",
   "copy-rich": "context.copyColor",
   "copy-ansi": "context.copyAnsi",
+  "copy-markdown": "context.copyMarkdown",
   cut: "context.cutZone",
   paste: "context.paste",
   "fill-selection-char": "context.fillSelection",

@@ -16,6 +16,7 @@ import { requestJson } from '../src/http.mjs';
 import { readConfig } from '../src/protocol.mjs';
 
 export const command = fileURLToPath(new URL('../bin/chardesk-mcp.mjs', import.meta.url));
+export const readResult = { viewport: null, version: null, format: 'markdown', content: '', level: 'exact' };
 export const waitFor = async (check, timeout = 5000) => {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -75,7 +76,10 @@ export async function fixture(t, options = {}) {
       method: 'POST', headers: headers || current.headers, body: { clientId, name, input }, signal,
     });
   };
-  const page = async ({ reply = (message) => ({ ok: true, echoed: message.params }), grant, control = false } = {}) => {
+  const page = async ({
+    reply = ({ params }) => ({ ...(params.name === 'canvas_read' ? readResult : { ok: true }), echoed: params }),
+    grant, control = false,
+  } = {}) => {
     const current = await inspectBroker(config, { control });
     const url = new URL(current.pairing.bridgeUrl); url.search = '';
     const socket = new WebSocket(url, { origin: env.CHARDESK_MCP_ORIGINS });

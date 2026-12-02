@@ -43,3 +43,20 @@ test('invalid options and multi-document snapshots fail before workspace IO', ()
     expect(() => parseOptions(args)).toThrow();
   expect(parseOptions(['--snapshot', 'a']).snapshot).toBe(true);
 });
+
+test('join opens one room independently of the local workspace', () => {
+  const invite = 'https://chardesk.com/#r=fixture';
+  expect(parseOptions(['--join', invite, '--paste-mode', 'markdown'])).toMatchObject({
+    collaborationInvite: invite,
+    pasteMode: 'markdown',
+    files: [],
+  });
+  for (const args of [
+    ['--join'],
+    ['--join', invite, '--join', invite],
+    ['--join', invite, '--workspace', 'work.json'],
+    ['--join', invite, '--blank'],
+    ['--join', invite, '--snapshot'],
+    ['--join', invite, 'local.chardesk'],
+  ]) expect(() => parseOptions(args)).toThrow();
+});

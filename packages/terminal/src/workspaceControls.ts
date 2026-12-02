@@ -880,13 +880,13 @@ export class WorkspaceControls {
             if (png) {
               const appearance = await this.surface.appearance.ensurePalette();
               if (!current()) return;
-              if (!appearance.palette || appearance.status !== 'ready')
+              if (!appearance.artifactPalette)
                 throw new Error(
                   this.surface.t('Terminal RGB colors are unavailable. Refresh colors in Settings.')
                 );
               content = renderSelectionSnapshot(
-                captureExportSnapshot(snapshot, projectCell),
-                { color: appearance.palette.foreground, background: appearance.palette.background },
+                captureExportSnapshot(snapshot, projectCell, appearance.resolveColor),
+                appearance.artifactPalette,
                 'png'
               ).png!;
             }

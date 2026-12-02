@@ -36,9 +36,11 @@ const rendering = {
 };
 
 const canvas = {
+  documents: {} as CanvasRuntime['documents'],
   commands: {
     text: { writeAt: () => null, writeRowsAt: () => null },
     sessions: {
+      promoteEphemeral: () => null,
       create: () => ({ id: 'canvas-b', name: 'New', mode: 'freeform' as const }),
       rename: () => {},
       archive: () => true,
@@ -75,6 +77,7 @@ describe('CharDesk agent tools', () => {
       expect(tool.description).toBe(contract?.description);
       expect(tool.readOnly).toBe(contract?.readOnly);
       expect(tool.inputSchema).toEqual(contract?.inputSchema);
+      if (tool.name === CANVAS_READ_TOOL.name) expect(CANVAS_READ_TOOL.outputSchema).toEqual(contract?.outputSchema);
     }
   });
 
@@ -121,7 +124,7 @@ describe('CharDesk agent tools', () => {
     expect(tools.every(({ readOnly }) => readOnly)).toBe(true);
     expect(await groups.canvas[1].execute({})).toMatchObject({
       viewport: null,
-      overviewOnly: false,
+      level: 'exact',
     });
     expect(await groups.canvas[2].execute({ query: 'Hello' })).toMatchObject({
       matches: [],

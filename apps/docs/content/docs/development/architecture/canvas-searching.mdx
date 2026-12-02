@@ -42,7 +42,7 @@ Queries are limited to 4096 UTF-16 units and 64 rows.
 
 Omit `viewport` to search all content. A supplied rectangle uses the same Cell
 coordinates as [reading](/development/architecture/canvas-reading), but search always uses original
-precision regardless of read's sampling `sampleSize`. The complete template must fit
+precision regardless of the read level. The complete template must fit
 inside it. Boundary-clipped glyphs do not match.
 
 ## Sparse rows and limits
@@ -68,13 +68,23 @@ the budget also bounds sparse expansion and repeated template checks.
 ```
 
 Results are ordered by the match's `y`, then `x`, with non-overlapping matches.
-Each item contains only `origin`, exact `bounds`, and the matched `content`.
-There is no surrounding preview, padding, ruler, border, or style note. `bounds`
-is a Cell rectangle that can be passed directly to `canvas_read` when
-the agent needs context or styles.
+Each item contains `origin`, exact `bounds`, and matched `content`. Pass `bounds`
+to [Canvas reading](/development/architecture/canvas-reading) to inspect an exact
+region or request styles or images.
 
-Search is intentionally a locator, not a context reader. The agent decides
-when more context is worth a separate [read](/development/architecture/canvas-reading).
+Pass `context: { "paddingX": 12, "paddingY": 2 }` for surrounding text from the
+same content as the match. Padding is in Cells per side. `paddingX` accepts
+integers from 0 to 100 and `paddingY` accepts integers from 0 to 40. An included
+context has an absolute `viewport` and plain `content` without rulers. Rows
+preserve leading and internal spaces. Text clips incomplete wide glyphs as in
+an exact read.
+
+The first three matches are eligible for context. Each window fits the exact
+read camera and any supplied search viewport. Context text shares a 12 KiB
+UTF-8 budget per response. `contextTruncated` reports clipping or omitted
+windows. Match results and continuation follow the same rules with or without
+context. In the MCP browser bridge, contextual search requires both `search`
+and `read` grants.
 
 Each call returns at most 20 matches. Non-null `next` is the last returned match's
 `origin` `[x,y]`; pass it as `after` with identical

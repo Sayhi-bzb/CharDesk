@@ -137,7 +137,8 @@ test('Settings changes language immediately and keeps selection, document, tool 
     expect(f.settings.values.language).toBe('zh-CN');
     expect(f.surface.panel!.title).toBe('设置');
     expect(f.surface.panel!.selected).toBe(language);
-    expect(f.surface.panel!.items[language]).toContain('简体中文');
+    expect(f.surface.panel!.itemValues?.[language]).toContain('简体中文');
+    expect(f.setup.captureCharFrame()).toContain('简体中文');
     expect(f.surface.panel!.tabs).toEqual(['外观', '导航', '粘贴', '快捷键', '渲染', '更新']);
     expect(f.setup.captureCharFrame()).toContain('设置 · Tab 分区 · Enter 更改');
     expect(f.setup.captureCharFrame()).toContain('Tab 分区');
@@ -199,7 +200,7 @@ test('Chinese Style, help, context menu and nested Settings remain operable', as
     for (let i = 0; i < 3; i++) f.setup.mockInput.pressTab();
     expect(f.surface.panel!.status).toBeUndefined();
     expect(f.surface.statusBar).toMatchObject({ context: '设置', hint: 'Enter 编辑 · Esc 关闭' });
-    expect(f.surface.panel!.items.some((item) => item.startsWith('复制 '))).toBe(true);
+    expect(f.surface.panel!.items).toContain('复制');
     f.setup.mockInput.pressTab();
     expect(f.surface.panel!.items[0]).toContain('Markdown 正文自动换行');
     const content = f.model.plane.materialize();

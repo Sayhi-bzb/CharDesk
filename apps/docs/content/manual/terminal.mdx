@@ -19,6 +19,17 @@ To edit a specific file:
 chardesk tui diagram.chardesk
 ```
 
+## Join a shared canvas
+
+Open a Freeform collaboration invite from the web app in the terminal.
+
+```sh
+chardesk tui --join 'COLLABORATION_INVITE_URL'
+```
+
+Keep the host connected while you join. Switch to Edit to make changes in the shared canvas.
+The room opens separately from your local file sessions.
+
 ## Common actions
 
 Press F1 or click the shortcuts entry on the bottom row to open the guide.
@@ -27,14 +38,29 @@ Ordinary `/` and `?` remain text input.
 The shortcut dialog groups actions into Edit, Canvas and App tabs. Use Tab to
 switch groups, arrows or the mouse wheel to browse, and Esc to return to the canvas.
 
-- Hand: drag to pan the view.
-- Edit: type, select a range, or move selected content.
+- Hand: drag to pan the view. Press `i` to enter Edit.
+- Edit: click to highlight a cell, then type to edit. **Text cursor** in Appearance
+  sets the input cursor shape. Drag to select or move a range.
+- Esc: close the current panel, cancel a drag, or clear the selection. When Edit
+  has no active interaction, Esc returns to Hand. On macOS, Ctrl+C cancels the
+  current operation without exiting.
 - Style: change selection colors and text styles.
 - F1: open help.
 - F8: open search.
-- Ctrl+Q: quit, including while a panel is open.
+- `q`: quit from Hand when the canvas has keyboard focus. Ctrl+Q also works
+  while editing or while a panel is open.
 
 Sessions save automatically. See [Sessions](/files/sessions/) for storage locations.
+
+## Theme
+
+Open **Settings → Appearance → Theme**. Browse themes with the arrow keys
+and scroll the preview with Left, Right, Page Up, or Page Down. Enter saves the
+highlighted theme for the entire TUI, including the canvas, toolbars, dialogs,
+and Markdown. Esc cancels.
+**Automatic** follows the terminal palette.
+To use a local theme, choose **Import .tmTheme…**, enter its path, and confirm
+the imported theme after previewing it.
 
 ## Updates
 

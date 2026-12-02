@@ -1,4 +1,5 @@
-import {permissionFor} from '@chardesk/canvas-capabilities/contracts';
+import {permissionsFor} from '@chardesk/canvas-capabilities/contracts';
+import type { AgentToolExecutionContext } from '@chardesk/canvas-capabilities/types';
 type LocalAgentStatus = 'idle' | 'connecting' | 'connected' | 'error';
 export type LocalAgentRuntimeStatus = 'booting' | 'ready' | 'degraded' | 'unavailable';
 export type LocalAgentRuntimeSnapshot = Readonly<{
@@ -15,7 +16,7 @@ const DEFAULT_LOCAL_AGENT_PERMISSIONS: LocalAgentPermissions = Object.freeze({ i
 type LocalAgentPort = Readonly<{
   scope: () => string | null;
   canvasId?: () => string | null;
-  execute: (name: string, input: Record<string, unknown>) => Promise<unknown>;
+  execute: (name: string, input: Record<string, unknown>, context?: AgentToolExecutionContext) => Promise<unknown>;
 }>;
 
 let port: LocalAgentPort | undefined;
@@ -306,22 +307,27 @@ export function connectLocalAgent(value = DEFAULT_LOCAL_AGENT_URL, remember = fa
         const input = request.params?.input;
         if (request.method !== 'call' || !['canvas_manage', 'canvas_read', 'canvas_search', 'canvas_write', 'canvas_erase', 'canvas_fill', 'canvas_undo', 'canvas_code'].includes(String(name))
           || !input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid Canvas request');
-        const permission = permissionFor(String(name), input as {action?:unknown});
-        if (!permissions[permission]) throw new Error(`Permission denied: canvas.${permission}`);
-        if (scope !== 'application') {
-          const target = input as { canvasId?: unknown };
-          if (target.canvasId !== undefined && target.canvasId !== scope) throw new Error('Canvas authorization is limited to the paired Canvas.');
-        }
+        const authorize = (tool: string, args: Record<string, unknown>) => {
+          for (const permission of permissionsFor(tool, args)) {
+            if (!permissions[permission]) throw new Error(`Permission denied: canvas.${permission}`);
+          }
+          if (scope !== 'application' && (args.canvasId ?? activePort.canvasId?.() ?? activePort.scope()) !== scope) {
+            throw new Error('Canvas authorization is limited to the paired Canvas.');
+          }
+        };
+        authorize(String(name), input as Record<string, unknown>);
         const scopedInput = scope === 'application' || String(name) !== 'canvas_manage' || (input as { action?: unknown }).action !== 'list'
           ? input as Record<string, unknown>
           : { action: 'list', canvasId: scope };
-        const result = await activePort.execute(String(name), scopedInput);
+        const result = name === 'canvas_code'
+          ? await activePort.execute(name, scope === 'application' ? scopedInput : { ...scopedInput, canvasId: scope }, { authorize })
+          : await activePort.execute(String(name), scopedInput);
         response = JSON.stringify({ id, result });
       } catch (error) {
         response = JSON.stringify({ id, error: error instanceof Error ? error.message : 'Canvas request failed' });
       }
       if (new TextEncoder().encode(response).byteLength > MAX_AGENT_RESPONSE_BYTES) {
-        response = JSON.stringify({ id, error: 'Canvas response is too large; narrow the viewport or use representation: text.' });
+        response = JSON.stringify({ id, error: 'Canvas response is too large; narrow the viewport or use format: text.' });
       }
       if (id && !completed.has(id)) {
         completed.set(id, { request: data, response });

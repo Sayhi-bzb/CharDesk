@@ -203,6 +203,7 @@ export const createPersistedEditorSnapshot = (
     preferences: {
       brushChar: state.brushChar,
       brushColor: state.brushColor,
+      ...(state.brushForegroundMode ? { brushForegroundMode: state.brushForegroundMode } : {}),
       brushBackgroundColor: state.brushBackgroundColor,
       showGrid: state.showGrid,
       exportShowGrid: state.exportShowGrid,
@@ -222,6 +223,7 @@ export const shouldScheduleEditorPersistence = (
   previous.activeCanvasId !== next.activeCanvasId ||
   previous.brushChar !== next.brushChar ||
   previous.brushColor !== next.brushColor ||
+  previous.brushForegroundMode !== next.brushForegroundMode ||
   previous.brushBackgroundColor !== next.brushBackgroundColor ||
   previous.showGrid !== next.showGrid ||
   previous.exportShowGrid !== next.exportShowGrid;

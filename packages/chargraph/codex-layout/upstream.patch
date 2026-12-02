@@ -1,0 +1,465 @@
+--- a/src/markdown_render/local_links.rs
++++ b/src/markdown_render/local_links.rs
+@@ -5,8 +5,7 @@
+ //! relative to the session working directory when possible. This module only formats destinations;
+ //! it does not resolve files or infer execution-host paths from the frontend filesystem.
+
+-use codex_utils_path_uri::PathUri;
+-use codex_utils_string::normalize_markdown_hash_location_suffix;
++use crate::path_label::normalize_markdown_hash_location_suffix;
+ use regex_lite::Regex;
+ use std::path::Path;
+ use std::sync::LazyLock;
+@@ -66,8 +65,8 @@
+     if dest_url.starts_with("file://") {
+         let url = Url::parse(dest_url).ok()?;
+         // Infer the path's OS from the URI, not the host running the TUI.
+-        let path = PathUri::parse(&url[..url::Position::AfterPath]).ok()?;
+-        let path_text = normalize_local_link_path_text(&path.inferred_native_path_string());
++        let path = urlencoding::decode(url.path()).ok()?;
++        let path_text = normalize_local_link_path_text(&path);
+         let location_suffix = url
+             .fragment()
+             .and_then(normalize_hash_location_suffix_fragment);
+--- a/src/markdown_render/preferences.rs
++++ b/src/markdown_render/preferences.rs
+@@ -3,7 +3,16 @@
+ //! Seed before startup previews, then refresh when resolved session settings become active.
+ //! Tests isolate preferences per thread so parallel renderer tests cannot affect one another.
+
+-use codex_config::types::TuiRendering;
++#[derive(Clone, Copy)]
++pub(crate) struct TuiRendering {
++    pub mermaid: bool,
++    pub math: bool,
++    pub tables: bool,
++    pub lists: bool,
++}
++impl Default for TuiRendering {
++    fn default() -> Self { Self { mermaid: true, math: true, tables: true, lists: true } }
++}
+
+ #[cfg(not(test))]
+ static RENDERING: std::sync::LazyLock<std::sync::RwLock<TuiRendering>> =
+--- a/src/markdown_render/web_links.rs
++++ b/src/markdown_render/web_links.rs
+@@ -3,11 +3,6 @@
+ //! Terminal identity is a conservative heuristic, not end-to-end capability negotiation. Unknown
+ //! terminals and multiplexers retain the destination so a label never hides the only usable URL.
+
+-use codex_terminal_detection::TerminalInfo;
+-use codex_terminal_detection::TerminalName;
+-use codex_terminal_detection::terminal_info;
+-use std::io::IsTerminal;
+-use std::sync::LazyLock;
+
+ use ratatui::style::Style;
+ use ratatui::text::Line;
+@@ -54,54 +49,4 @@
+     line
+ }
+
+-#[derive(Clone, Copy, PartialEq, Eq)]
+-enum WebLinkDisplay {
+-    LabelOnly,
+-    WithDestination,
+-}
+-
+-impl WebLinkDisplay {
+-    fn for_terminal(terminal: &TerminalInfo, term: Option<&str>) -> Self {
+-        if terminal.multiplexer.is_some()
+-            || term.is_some_and(|term| {
+-                term == "dumb" || term.starts_with("screen") || term.starts_with("tmux")
+-            })
+-        {
+-            return Self::WithDestination;
+-        }
+-        match terminal.name {
+-            TerminalName::Ghostty
+-            | TerminalName::Iterm2
+-            | TerminalName::WezTerm
+-            | TerminalName::Kitty
+-            | TerminalName::VsCode
+-            | TerminalName::Alacritty
+-            | TerminalName::WindowsTerminal
+-            | TerminalName::Konsole
+-            | TerminalName::GnomeTerminal
+-            | TerminalName::Vte => Self::LabelOnly,
+-            TerminalName::AppleTerminal
+-            | TerminalName::WarpTerminal
+-            | TerminalName::Dumb
+-            | TerminalName::Unknown => Self::WithDestination,
+-        }
+-    }
+-
+-    fn hide_destination(self, destination: &str) -> bool {
+-        self == Self::LabelOnly && web_destination(destination).is_some()
+-    }
+-}
+-
+-pub(crate) fn hide_web_link_destination(destination: &str) -> bool {
+-    static DISPLAY: LazyLock<WebLinkDisplay> = LazyLock::new(|| {
+-        if !std::io::stdout().is_terminal() || std::env::var_os("STY").is_some() {
+-            return WebLinkDisplay::WithDestination;
+-        }
+-        WebLinkDisplay::for_terminal(&terminal_info(), std::env::var("TERM").ok().as_deref())
+-    });
+-    DISPLAY.hide_destination(destination)
+-}
+-
+-#[cfg(test)]
+-#[path = "web_links_tests.rs"]
+-mod tests;
++pub(crate) fn hide_web_link_destination(_: &str) -> bool { false }
+--- a/src/terminal_hyperlinks.rs
++++ b/src/terminal_hyperlinks.rs
+@@ -3,12 +3,11 @@
+ //! Layout code measures and wraps ordinary ratatui lines. Hyperlink annotations are applied only
+ //! when text reaches a terminal buffer or scrollback writer so OSC 8 bytes never affect geometry.
+
+-mod paragraph;
++
+ mod source;
+
+-pub(crate) use paragraph::HyperlinkParagraph;
+-pub(crate) use paragraph::HyperlinkRows;
+-pub(crate) use paragraph::HyperlinkText;
++
++
+ pub(crate) use source::LineWrapPolicy;
+ pub(crate) use source::LogicalLineSource;
+
+@@ -92,7 +91,7 @@
+         {
+             return None;
+         }
+-        Url::from_file_path(target).ok().map(Self)
++        None
+     }
+ }
+
+@@ -617,7 +616,7 @@
+ fn trusted_file_destination(destination: &str) -> Option<String> {
+     let safe_destination = sanitized_destination(destination)?;
+     let parsed = Url::parse(&safe_destination).ok()?;
+-    (parsed.scheme() == "file" && parsed.to_file_path().is_ok()).then_some(safe_destination)
++    None
+ }
+
+ fn sanitized_destination(destination: &str) -> Option<String> {
+--- a/src/markdown_render.rs
++++ b/src/markdown_render.rs
+@@ -47,6 +47,7 @@
+ use crate::render::highlight::highlight_code_to_lines;
+ use crate::render::line_utils::line_to_static;
+ use crate::style::accent_color;
++use crate::style::for_role;
+ use crate::style::table_separator_style;
+ use crate::terminal_hyperlinks::HyperlinkLine;
+ use crate::terminal_hyperlinks::remap_wrapped_line;
+@@ -140,20 +141,20 @@
+             h4: Style::new().italic(),
+             h5: Style::new().italic(),
+             h6: Style::new().italic(),
+-            code: foreground_style_for_scopes_with_theme(
++            code: for_role("inline-code", foreground_style_for_scopes_with_theme(
+                 theme,
+                 &[
+                     "markup.inline.raw.string.markdown",
+                     "markup.raw.inline.markdown",
+                 ],
+             )
+-            .unwrap_or_else(|| Style::new().fg(accent_color())),
+-            emphasis: Style::new().italic(),
+-            strong: Style::new().bold(),
+-            strikethrough: Style::new().crossed_out(),
+-            ordered_list_marker: Style::new().light_blue(),
+-            unordered_list_marker: Style::new(),
+-            link: Style::new().fg(accent_color()).underlined(),
++            .unwrap_or_else(|| Style::new().fg(accent_color()))),
++            emphasis: for_role("emphasis", Style::new().italic()),
++            strong: for_role("strong", Style::new().bold()),
++            strikethrough: for_role("strikethrough", Style::new().crossed_out()),
++            ordered_list_marker: for_role("ordered-list-marker", Style::new().light_blue()),
++            unordered_list_marker: for_role("list-marker", Style::new()),
++            link: for_role("link", Style::new().fg(accent_color()).underlined()),
+             blockquote: Style::new().green(),
+         }
+     }
+@@ -581,7 +582,7 @@
+                 if !self.text.is_empty() {
+                     self.push_blank_line();
+                 }
+-                self.push_line(Line::from("———"));
++                self.push_line(Line::from(Span::styled("———", for_role("thematic-break", Style::default()))));
+                 self.copy_line.rule = true;
+                 self.needs_newline = true;
+             }
+@@ -797,7 +798,7 @@
+         };
+         let content = format!("{} ", "#".repeat(level as usize));
+         let heading = content.len();
+-        self.push_line(Line::from(vec![Span::styled(content, heading_style)]));
++        self.push_line(Line::from(vec![Span::styled(content, for_role("heading-marker", heading_style))]));
+         self.copy_line.heading = heading;
+         self.push_inline_style(heading_style);
+         self.needs_newline = false;
+@@ -820,7 +821,7 @@
+             self.needs_newline = false;
+         }
+         self.indent_stack.push(IndentContext::new(
+-            vec![Span::from("> ")],
++            vec![Span::styled("> ", for_role("blockquote-marker", Style::default()))],
+             /*marker*/ None,
+             /*is_list*/ false,
+         ));
+@@ -1444,10 +1445,10 @@
+             .into_iter()
+             .flat_map(|spillover| spillover.lines)
+             .collect();
+-        let header_style =
++        let header_style = for_role("table-header",
+             foreground_style_for_scopes(&["entity.name.type", "support.type", "variable"])
+                 .unwrap_or(self.styles.strong)
+-                .bold();
++                .bold());
+         let separator_style = table_separator_style();
+
+         let Some(column_widths) = widths else {
+@@ -1902,10 +1903,10 @@
+         alignments: &[Alignment],
+     ) -> Vec<HyperlinkLine> {
+         let mut out = Vec::new();
+-        out.push(Self::row_to_pipe_line(header));
+-        out.push(HyperlinkLine::new(Line::from(
+-            Self::alignments_to_pipe_delimiter(alignments),
+-        )));
++        out.push(Self::row_to_pipe_line(header).style(for_role("table-header", Style::default())));
++        out.push(HyperlinkLine::new(Line::from(Span::styled(
++            Self::alignments_to_pipe_delimiter(alignments), table_separator_style(),
++        ))));
+         out.extend(rows.iter().map(|row| Self::row_to_pipe_line(row)));
+         out
+     }
+--- a/src/markdown_render/task_lists.rs
++++ b/src/markdown_render/task_lists.rs
+@@ -2,6 +2,7 @@
+ //! Keep the hanging indent aligned with the task text, including in loose lists.
+
+ use super::Writer;
++use crate::style::for_role;
+ use ratatui::text::Span;
+
+ impl Writer<'_, '_> {
+@@ -19,7 +20,15 @@
+         {
+             let prefix = span.content.strip_suffix("• ").unwrap_or(&span.content);
+             let checkbox = if checked { "☑" } else { "☐" };
+-            span.content = format!("{prefix}{checkbox} ").into();
++            let style = for_role(if checked { "task-checked" } else { "task-unchecked" }, span.style);
++            if style == span.style {
++                span.content = format!("{prefix}{checkbox} ").into();
++            } else if prefix.is_empty() {
++                *span = Span::styled(format!("{checkbox} "), style);
++            } else {
++                span.content = prefix.to_owned().into();
++                marker.push(Span::styled(format!("{checkbox} "), style));
++            }
+             context.prefix = vec![Span::from(" ".repeat(Self::spans_display_width(marker)))];
+             context
+                 .copy_marker
+--- a/src/render/highlight.rs
++++ b/src/render/highlight.rs
+@@ -688,12 +688,51 @@
+     let mut h = HighlightLines::new(syntax, theme);
+     let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
+
+-    for line in LinesWithEndings::from(code) {
+-        let ranges = h.highlight_line(line, syntax_set()).ok()?;
+-        lines.push(highlighted_line_spans(ranges));
+-    }
++    crate::SYNTAX_OVERRIDES.with_borrow(|theme| {
++        let mut overrides = theme.as_ref().map(|theme| HighlightLines::new(syntax, theme));
++        for line in LinesWithEndings::from(code) {
++            let ranges = h.highlight_line(line, syntax_set()).ok()?;
++            let ranges = if let Some(highlighter) = &mut overrides {
++                overlay_foregrounds(ranges, highlighter.highlight_line(line, syntax_set()).ok()?)
++            } else {
++                ranges
++            };
++            lines.push(highlighted_line_spans(ranges));
++        }
++        Some(())
++    })?;
+
+     Some(lines)
++}
++
++fn overlay_foregrounds<'a>(
++    base: Vec<(SyntectStyle, &'a str)>,
++    overrides: Vec<(SyntectStyle, &'a str)>,
++) -> Vec<(SyntectStyle, &'a str)> {
++    let mut overrides = overrides.into_iter().filter(|(_, text)| !text.is_empty());
++    let mut overlay = overrides.next();
++    let mut result = Vec::new();
++    for (base_style, mut text) in base {
++        while !text.is_empty() {
++            let Some((override_style, rest)) = overlay else {
++                result.push((base_style, text));
++                break;
++            };
++            let length = text.len().min(rest.len());
++            let mut style = base_style;
++            if override_style.foreground != crate::UNSET_SYNTAX_COLOR {
++                style.foreground = override_style.foreground;
++            }
++            result.push((style, &text[..length]));
++            text = &text[length..];
++            overlay = if length == rest.len() {
++                overrides.next()
++            } else {
++                Some((override_style, &rest[length..]))
++            };
++        }
++    }
++    result
+ }
+
+ /// Convert one highlighted line into the spans shared by full and streaming renders.
+--- a/src/markdown_render.rs
++++ b/src/markdown_render.rs
+@@ -2142,7 +2142,7 @@
+
+     fn push_inline_style(&mut self, style: Style) {
+         let current = self.inline_styles.last().copied().unwrap_or_default();
+-        let merged = current.patch(style);
++        let merged = crate::style::patch(current, style);
+         self.inline_styles.push(merged);
+     }
+
+@@ -2156,7 +2156,7 @@
+         {
+             link.has_visible_label |=
+                 !span.content.trim().is_empty() && display_width(&span.content) > 0;
+-            span.style = span.style.patch(self.styles.link);
++            span.style = crate::style::patch(span.style, self.styles.link);
+         }
+         span
+     }
+@@ -2224,12 +2224,10 @@
+                     .local_label_spans
+                     .iter()
+                     .any(|span| !span.content.trim().is_empty());
+-                let style = self
+-                    .inline_styles
+-                    .last()
+-                    .copied()
+-                    .unwrap_or_default()
+-                    .patch(self.styles.code);
++                let style = crate::style::patch(
++                    self.inline_styles.last().copied().unwrap_or_default(),
++                    self.styles.code,
++                );
+                 let span = Span::styled(local_target_display, style);
+                 if self.in_table_cell() {
+                     if show_label {
+--- a/src/render/highlight.rs
++++ b/src/render/highlight.rs
+@@ -685,6 +685,43 @@
+     }
+
+     let syntax = find_syntax(lang)?;
++    if crate::style::tracks() {
++        return crate::SYNTAX_OVERRIDES.with_borrow(|overrides| {
++            let mut parser = syntect::parsing::ParseState::new(syntax);
++            let mut stack = syntect::parsing::ScopeStack::new();
++            let highlighter = Highlighter::new(theme);
++            let override_highlighter = overrides.as_ref().map(Highlighter::new);
++            let mut lines = Vec::new();
++            for line in LinesWithEndings::from(code) {
++                let changes = parser.parse_line(line, syntax_set()).ok()?;
++                let mut spans = Vec::new();
++                let mut position = 0;
++                for (end, command) in changes.into_iter().chain(
++                    std::iter::once((line.len(), syntect::parsing::ScopeStackOp::Noop))
++                ) {
++                    let text = line[position..end].trim_end_matches(['\n', '\r']);
++                    if !text.is_empty() {
++                        let mut syntax_style = highlighter.style_for_stack(&stack.scopes);
++                        if let Some(overrides) = &override_highlighter {
++                            let fg = overrides.style_for_stack(&stack.scopes).foreground;
++                            if fg != crate::UNSET_SYNTAX_COLOR {
++                                syntax_style.foreground = fg;
++                            }
++                        }
++                        let style = crate::style::scope(convert_style(syntax_style), &stack.scopes);
++                        spans.push(Span::styled(text.to_owned(), style));
++                    }
++                    stack.apply(&command).ok()?;
++                    position = end;
++                }
++                if spans.is_empty() {
++                    spans.push(Span::raw(String::new()));
++                }
++                lines.push(spans);
++            }
++            Some(lines)
++        });
++    }
+     let mut h = HighlightLines::new(syntax, theme);
+     let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
+
+--- a/src/render/highlight.rs
++++ b/src/render/highlight.rs
+@@ -691,6 +691,7 @@
+             let mut stack = syntect::parsing::ScopeStack::new();
+             let highlighter = Highlighter::new(theme);
+             let override_highlighter = overrides.as_ref().map(Highlighter::new);
++            let mut styles = std::collections::HashMap::<Vec<Scope>, Style>::new();
+             let mut lines = Vec::new();
+             for line in LinesWithEndings::from(code) {
+                 let changes = parser.parse_line(line, syntax_set()).ok()?;
+@@ -701,14 +702,20 @@
+                 ) {
+                     let text = line[position..end].trim_end_matches(['\n', '\r']);
+                     if !text.is_empty() {
+-                        let mut syntax_style = highlighter.style_for_stack(&stack.scopes);
+-                        if let Some(overrides) = &override_highlighter {
+-                            let fg = overrides.style_for_stack(&stack.scopes).foreground;
+-                            if fg != crate::UNSET_SYNTAX_COLOR {
+-                                syntax_style.foreground = fg;
++                        let style = if let Some(style) = styles.get(stack.scopes.as_slice()) {
++                            *style
++                        } else {
++                            let mut syntax_style = highlighter.style_for_stack(&stack.scopes);
++                            if let Some(overrides) = &override_highlighter {
++                                let fg = overrides.style_for_stack(&stack.scopes).foreground;
++                                if fg != crate::UNSET_SYNTAX_COLOR {
++                                    syntax_style.foreground = fg;
++                                }
+                             }
+-                        }
+-                        let style = crate::style::scope(convert_style(syntax_style), &stack.scopes);
++                            let style = crate::style::scope(convert_style(syntax_style), &stack.scopes);
++                            styles.insert(stack.scopes.clone(), style);
++                            style
++                        };
+                         spans.push(Span::styled(text.to_owned(), style));
+                     }
+                     stack.apply(&command).ok()?;
+diff --git a/src/markdown_copy/table.rs b/src/markdown_copy/table.rs
+--- a/src/markdown_copy/table.rs
++++ b/src/markdown_copy/table.rs
+@@ -39,6 +39,12 @@ impl TableLine {
+             fragments: Vec::new(),
+         }
+     }
++
++    pub(crate) fn cell_fragments(&self) -> impl Iterator<Item = (usize, usize, Range<usize>)> + '_ {
++        self.fragments
++            .iter()
++            .map(|fragment| (fragment.row, fragment.column, fragment.output.clone()))
++    }
+ }
+
+ pub(crate) fn annotate_cell(

@@ -33,6 +33,7 @@ export type SelectionCommands = {
   copySelection: (options?: {
     rich?: boolean;
     ansi?: boolean;
+    markdown?: boolean;
     event?: ClipboardEvent;
   }) => Promise<ClipboardCommandResult>;
   cutSelection: (options?: {
@@ -48,6 +49,7 @@ export type SelectionCommands = {
 export type SelectionCommandContext = {
   isActive?: () => boolean;
   getState: () => CanvasState;
+  getMarkdownBlocks?: () => readonly import('@chardesk/editor-core/markdownBlocks').MarkdownBlock[];
   mutations: SelectionMutationPort;
 };
 

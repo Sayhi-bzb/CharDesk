@@ -3,6 +3,9 @@ import { BACKGROUND_COLOR } from './constants.js';
 
 export type AnsiStyleState = {
   color: string;
+  foregroundMode?: GridCell['foregroundMode'];
+  foregroundRef?: string;
+  backgroundRef?: string;
   bgColor?: string;
   attrs?: TextAttributes;
   href?: string;
@@ -195,6 +198,9 @@ export const toShortestAnsiColor = (prefix: 38 | 48, color: string) => {
 export const styleStateToCell = (char: string, style: AnsiStyleState): GridCell => ({
   char,
   color: style.color,
+  ...(style.foregroundMode ? { foregroundMode: style.foregroundMode } : {}),
+  ...(style.foregroundRef ? { foregroundRef: style.foregroundRef } : {}),
+  ...(style.backgroundRef ? { backgroundRef: style.backgroundRef } : {}),
   ...(style.bgColor ? { bgColor: style.bgColor } : {}),
   ...(style.attrs ? { attrs: { ...style.attrs } } : {}),
   ...(style.href ? { href: style.href } : {}),

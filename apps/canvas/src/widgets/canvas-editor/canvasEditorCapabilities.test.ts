@@ -41,6 +41,7 @@ describe("Canvas editor capability policy", () => {
       blackboardCapabilities,
     )).toEqual([
       { type: "action", id: "copy" },
+      { type: "action", id: "copy-markdown" },
       { type: "action", id: "copy-ansi" },
       { type: "action", id: "snapshot-png" },
     ]);

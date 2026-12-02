@@ -29,11 +29,11 @@ describe('canvas render passes', () => {
     ).toEqual({ content: true, interaction: true });
   });
 
-  it('refreshes a contrast Range backdrop whenever content changes', () => {
+  it('refreshes cursor contrast whenever content changes', () => {
     expect(resolveCanvasRenderPasses(CANVAS_FRAME_INVALIDATION.background))
       .toEqual({ content: true, interaction: false });
     expect(resolveCanvasRenderPasses(CANVAS_FRAME_INVALIDATION.background, {
-      contrastRangeActive: true,
+      contentDependentCursor: true,
     })).toEqual({ content: true, interaction: true });
   });
 });

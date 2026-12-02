@@ -73,7 +73,7 @@ export type CharDeskCellRangeGeometry = Readonly<{
 export type CharDeskCellRangePaintStyle = Readonly<{
   surface: string;
   border: string;
-  surfaceEffect?: "tint" | "contrast";
+  surfaceEffect?: "tint" | "contrast" | "outline";
 }>;
 
 export const createCharDeskRectRangeGeometry = (

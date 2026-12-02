@@ -147,8 +147,8 @@ that their apparent color matches the Canvas.
 ## Verify the result
 
 - Check exact characters and foreground/background colors with a small
-  `canvas_read` region using `representation: "cells"`.
-- Read the returned picture bounds with `representation: "image"` to assess
+  `canvas_read` region using `format: "text"` and `include: ["appearance"]`.
+- Read the returned picture bounds with `format: "image"` to assess
   composition, aspect, clipping and color. Navigation projections are not exact
   character evidence; use bounded exact reads when needed.
 - For reusable encoders, verify all four coverage pairs, upper/lower row order,

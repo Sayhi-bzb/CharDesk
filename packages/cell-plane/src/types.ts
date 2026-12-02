@@ -5,9 +5,14 @@ export interface Point {
   y: number;
 }
 
+export type ForegroundMode = 'theme' | 'fixed';
+
 export interface GridCell {
   char: string;
   color: string;
+  foregroundMode?: ForegroundMode;
+  foregroundRef?: string;
+  backgroundRef?: string;
   bgColor?: string;
   attrs?: TextAttributes;
   href?: string;
@@ -16,6 +21,9 @@ export interface GridCell {
 export interface GridPoint extends Point {
   char: string;
   color?: string;
+  foregroundMode?: ForegroundMode;
+  foregroundRef?: string;
+  backgroundRef?: string;
   bgColor?: string;
   attrs?: TextAttributes;
   href?: string;

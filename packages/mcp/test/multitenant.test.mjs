@@ -92,6 +92,20 @@ test('page permissions and local HTTP authentication remain enforced', async (t)
   assert.equal(new URL(discovery.body.bridgeUrl).search, '');
 });
 
+for (const [search, read] of [[true, false], [false, true], [true, true]]) {
+  test(`search context requires both grants (search=${search}, read=${read})`, async (t) => {
+    const f = await fixture(t);
+    await f.page({ grant: { scope: 'canvas', canvasId: 'allowed', permissions: {
+      inspect: true, search, read, write: false,
+    } } });
+    const input = { query: '警告', canvasId: 'allowed' };
+    assert.equal((await f.call('canvas_search', input)).status, search ? 200 : 403);
+    const result = await f.call('canvas_search', { ...input, context: { paddingX: 2, paddingY: 1 } });
+    assert.equal(result.status, search && read ? 200 : 403);
+    if (!search || !read) assert.equal(result.body.error.code, 'permission_denied');
+  });
+}
+
 test('invalid requests and sourceRef failures do not retain request budgets', async (t) => {
   const f = await fixture(t);
   await f.page();

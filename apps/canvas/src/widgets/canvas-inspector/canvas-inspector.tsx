@@ -348,6 +348,14 @@ export function CanvasInspectorControl({
               <ColorPickerPanel
                 value={model.activeColor}
                 onPick={applyColor}
+                onReset={() => {
+                  if (readOnly) return;
+                  if (model.canvasPickDestination === "background") applyColor(COLOR_PRIMARY_TEXT);
+                  else {
+                    canvas.commands.preferences.setBrushColor(COLOR_PRIMARY_TEXT, "theme");
+                    if (model.hasSelection) canvas.commands.selection.setForegroundColor(null);
+                  }
+                }}
                 appearance={resolvedTheme}
                 density="compact"
                 defaultColor={COLOR_PRIMARY_TEXT}

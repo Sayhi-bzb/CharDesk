@@ -1,3 +1,4 @@
+import type { MarkdownBlockChange } from './markdownBlocks.js';
 import type { CanvasMode } from './contracts.js';
 import type { CellPlaneOperation } from '@chardesk/cell-plane';
 import type { CanvasAnchorChange } from './canvasAnchorModel.js';
@@ -10,12 +11,14 @@ export type CanvasMutationEnvelope =
       pageId: string;
       changes: readonly CanvasAnchorChange[];
       operation?: CellPlaneOperation;
+      markdownChanges?: readonly MarkdownBlockChange[];
     }
   | {
       kind: 'cell-plane';
       documentId: string;
       pageId: string;
       operation: CellPlaneOperation;
+      markdownChanges?: readonly MarkdownBlockChange[];
     }
   | {
       kind: 'page-metadata';

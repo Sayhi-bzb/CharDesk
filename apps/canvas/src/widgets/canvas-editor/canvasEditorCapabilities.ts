@@ -21,6 +21,7 @@ const COPY_ACTIONS = new Set<EditorActionId>([
   "copy",
   "copy-rich",
   "copy-ansi",
+  "copy-markdown",
   "snapshot-png",
 ]);
 

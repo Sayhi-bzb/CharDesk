@@ -95,6 +95,8 @@ const isAnsiSignificantPiece = (piece: AnsiPiece) => {
   if (!piece.cell) return false;
   const style = resolveAnsiPieceStyle(piece);
   return (
+    !!piece.cell.foregroundRef ||
+    !!piece.cell.backgroundRef ||
     !!style.background ||
     !!style.href ||
     !!style.attrs?.underline ||
@@ -282,7 +284,7 @@ export const exportSelectionToJSON = (grid: GridCellSource, selections: Selectio
   if (selections.length === 0) return null;
   const { minX, minY, maxX, maxY } = getSelectionsBoundingBox(selections);
 
-  const cells: { x: number; y: number; char: string; color: string }[] = [];
+  const cells: (GridCell & { x: number; y: number })[] = [];
 
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
@@ -293,6 +295,9 @@ export const exportSelectionToJSON = (grid: GridCellSource, selections: Selectio
           y: y - minY,
           char: cell.char,
           color: cell.color,
+          ...(cell.foregroundMode ? { foregroundMode: cell.foregroundMode } : {}),
+          ...(cell.foregroundRef ? { foregroundRef: cell.foregroundRef } : {}),
+          ...(cell.backgroundRef ? { backgroundRef: cell.backgroundRef } : {}),
           ...(cell.bgColor ? { bgColor: cell.bgColor } : {}),
           ...(cloneTextAttributes(cell.attrs) ? { attrs: cloneTextAttributes(cell.attrs) } : {}),
           ...(cell.href ? { href: cell.href } : {}),

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { RGBA, type TerminalColors } from '@opentui/core';
+import { RGBA, createTextAttributes, type TerminalColors } from '@opentui/core';
 import { createTestRenderer } from '@opentui/core/testing';
 import { TerminalAppearanceRuntime } from './appearance.ts';
 import { TerminalSettingsStore } from './settings.ts';
@@ -335,5 +335,161 @@ test('template tokens use the captured terminal palette and identity templates r
     expect(appearance.materializeTemplate('spotify').rows).toEqual(identity);
   } finally {
     appearance.dispose();
+  }
+});
+
+test('OpenTUI recolors Light Markdown and pastes again using the new theme', async () => {
+  const settings = new TerminalSettingsStore();
+  const appearance = new TerminalAppearanceRuntime(settings);
+  const setup = await createTestRenderer({ width: 70, height: 22 });
+  const model = new TerminalCanvas('', {
+    prepareText: (...args) =>
+      createTextPreparation('markdown', () => appearance.capture(), settings.renderProfile)(...args),
+  });
+  const surface = new CanvasSurface(setup.renderer, model, 'semantic-colors', 'darwin', false, undefined, settings, appearance);
+  setup.renderer.root.add(surface);
+  try {
+    model.viewport = { ...model.viewport, x: 0, y: 0 };
+    appearance.acceptPalette(palette('#111111', '#ffffff'), 'light');
+    const source = 'Survey **stars**\n\n```python\nfor star in stars:\n    print(star)\n```';
+    await paste(model, source);
+    model.commands.pointAt({ x: 40, y: 0 });
+    const original = model.plane.materialize();
+    const code = [...original].find(([, cell]) => cell.foregroundRef?.includes('keyword.control'));
+    expect(code).toBeDefined();
+    const [x, y] = code![0].split(',').map(Number);
+    const pixel = (x: number, y: number) => {
+      let color: number[] = [];
+      setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+        const at = (CANVAS_TOP + y) * cells.width + x;
+        color = RGBA.fromArray(cells.fg.slice(at * 4, at * 4 + 4)).toInts().slice(0, 3);
+      });
+      return color;
+    };
+    model.apply({ rows: [{ y: 0, erase: [], spans: [{ x: 25, text: 'Z', color: '#ca4832' }] }] });
+    model.markSaved();
+    await setup.renderOnce();
+    const light = pixel(x!, y!);
+    settings.setRenderProfile({ ...settings.renderProfile, canvasTheme: { kind: 'builtin', id: 'catppuccin-mocha' } });
+    await appearance.capture();
+    await setup.renderOnce();
+    expect(pixel(x!, y!)).not.toEqual(light);
+    expect(pixel(0, 0)).toEqual([205, 214, 244]);
+    expect(pixel(25, 0)).toEqual([202, 72, 50]);
+    expect(model.plane.get({ x: x!, y: y! })).toEqual(code![1]);
+    expect(model.dirty).toBe(false);
+    model.cursor = { x: 0, y: 10 };
+    await paste(model, source);
+    model.commands.pointAt({ x: 40, y: 0 });
+    await setup.renderOnce();
+    expect(pixel(0, 10)).toEqual([205, 214, 244]);
+  } finally {
+    await setup.dispose();
+    appearance.dispose();
+    model.dispose();
+  }
+});
+
+test('one theme paints the header, canvas, footer and dialogs, and Automatic restores native colors', async () => {
+  const setup = await createTestRenderer({ width: 90, height: 26 });
+  const settings = new TerminalSettingsStore();
+  const appearance = new TerminalAppearanceRuntime(settings);
+  const model = new TerminalCanvas('A\x1b[38;2;201;70;30mB\x1b[0m');
+  const surface = new CanvasSurface(setup.renderer, model, 'global-theme', 'darwin', false, undefined, settings, appearance);
+  setup.renderer.root.add(surface);
+  const detach = attachControls(surface, () => {});
+  const sample = (x: number, y: number) => {
+    let value!: { foreground: RGBA; background: RGBA };
+    setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+      const offset = (y * cells.width + x) * 4;
+      value = {
+        foreground: RGBA.fromArray(cells.fg.slice(offset, offset + 4)),
+        background: RGBA.fromArray(cells.bg.slice(offset, offset + 4)),
+      };
+    });
+    return value;
+  };
+  try {
+    model.viewport = { ...model.viewport, x: 0, y: 0 };
+    appearance.acceptPalette(palette('#111111', '#ffffff'), 'light');
+    model.commands.pointAt({ x: 22, y: 3 });
+    const version = model.version;
+    for (const [id, foreground, background, mode] of [
+      ['dracula', '#f8f8f2', '#282a36', 'dark'],
+      ['catppuccin-latte', '#4c4f69', '#eff1f5', 'light'],
+    ] as const) {
+      settings.setRenderProfile({ canvasTheme: { kind: 'builtin', id } });
+      const active = await appearance.capture();
+      expect(active.themeMode).toBe(mode);
+      expect(active.palette?.background).toBe('#ffffff');
+      const bg = RGBA.fromHex(background).toInts();
+      await setup.renderOnce();
+      for (const y of [0, CANVAS_TOP, surface.footerBounds.y, surface.footerBounds.y + 1])
+        expect(sample(89, y).background.toInts()).toEqual(bg);
+      expect(sample(0, CANVAS_TOP).foreground.toInts()).toEqual(RGBA.fromHex(foreground).toInts());
+      expect(sample(1, CANVAS_TOP).foreground.toInts().slice(0, 3)).toEqual([201, 70, 30]);
+      surface.activateDock('settings');
+      await setup.renderOnce();
+      const modal = surface.panelLayout;
+      expect(sample(modal.x + 1, modal.y).background.toInts()).toEqual(bg);
+      surface.panel!.onClose?.();
+    }
+    settings.setRenderProfile({ canvasTheme: { kind: 'auto' } });
+    await appearance.capture();
+    await setup.renderOnce();
+    expect(sample(89, 0).background.intent).toBe('default');
+    expect(sample(89, surface.footerBounds.y).background.intent).toBe('default');
+    expect(model.version).toBe(version);
+  } finally {
+    detach();
+    await setup.dispose();
+    appearance.dispose();
+    model.dispose();
+  }
+});
+
+test('the canvas cursor and range remain visible on cells matching their theme colors', async () => {
+  const settings = new TerminalSettingsStore();
+  settings.setRenderProfile({ canvasTheme: { kind: 'builtin', id: 'catppuccin-mocha' } });
+  const appearance = new TerminalAppearanceRuntime(settings);
+  const setup = await createTestRenderer({ width: 70, height: 22 });
+  const model = new TerminalCanvas('\x1b[48;2;132;137;161m界\x1b[0m\x1b[38;2;86;89;109mQ\x1b[0m');
+  const surface = new CanvasSurface(setup.renderer, model, 'contrast', 'darwin', false, undefined, settings, appearance);
+  setup.renderer.root.add(surface);
+  const detach = attachControls(surface, () => {});
+  try {
+    model.viewport = { ...model.viewport, x: 0, y: 0 };
+    surface.setTool('edit');
+    model.commands.pointAt({ x: 1, y: 0 });
+    model.commands.beginInsert();
+    await appearance.capture();
+    await setup.renderOnce();
+    const cursor = setup.renderer.getCursorState();
+    expect(cursor.visible).toBe(true);
+    expect(cursor.color.toInts().slice(0, 3)).not.toEqual([132, 137, 161]);
+    surface.activateDock('settings');
+    await setup.renderOnce();
+    expect(setup.renderer.getCursorState().visible).toBe(false);
+    surface.panel!.onClose?.();
+
+    const original = model.plane.materialize();
+    model.commands.selectAll();
+    surface.searchHighlights = [{ x: 2, y: 0, width: 1, height: 1 }];
+    await setup.renderOnce();
+    setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+      const at = CANVAS_TOP * cells.width + 2;
+      const bg = RGBA.fromArray(cells.bg.slice(at * 4, at * 4 + 4));
+      const fg = RGBA.fromArray(cells.fg.slice(at * 4, at * 4 + 4));
+      expect(bg.toInts().slice(0, 3)).toEqual([86, 89, 109]);
+      expect(fg.toInts().slice(0, 3)).not.toEqual([86, 89, 109]);
+      expect(cells.attributes[at]! & createTextAttributes({ underline: true })).toBeTruthy();
+    });
+    expect(model.plane.materialize()).toEqual(original);
+    expect(setup.renderer.getCursorState().visible).toBe(false);
+  } finally {
+    detach();
+    await setup.dispose();
+    appearance.dispose();
+    model.dispose();
   }
 });

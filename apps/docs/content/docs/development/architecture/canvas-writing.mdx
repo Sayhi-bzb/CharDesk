@@ -36,14 +36,14 @@ script produce output once and write it to Canvas without the agent copying the
 output into a second tool call. Browser-only WebMCP calls must provide `content`.
 
 `format` defaults to `raw` and accepts `markdown`, `ansi`, and `auto`.
-`writeMode` defaults to `patch`, which skips unstyled whitespace. `replace`
-writes whitespace in the input footprint. `style` supplies defaults for new
+`writeMode` defaults to `patch`. Whitespace is transparent in this mode when it
+has no visible style. `replace` writes whitespace in the input footprint. `style` supplies defaults for new
 Cells. Styles from the material take precedence for the fields they set.
 Use `canvas_erase` to clear a rectangle and `canvas_fill` to style existing
 characters. Slide overflow rejects the complete write before mutation.
 
-Only Projection Cells persist; the literal input is not retained as editable
-source. This is not a source-document write API.
+Writes persist Projection Cells. A Markdown write can also retain a verified
+block for [Markdown export](/development/architecture/canvas-reading#selection-export).
 
 ## Result and verification
 
@@ -53,8 +53,8 @@ written positions returns `bounds: null` without creating history. Writes commit
 do not change the user's camera, cursor, or selection. A Canvas or Slide switch
 during rendering cancels the write; renderer failures never partially write.
 
-Use returned bounds as the viewport of [Canvas reading](/development/architecture/canvas-reading). Its
-coordinate rulers and sampled symbols are generated output, not write payloads.
+Verify the written range with the returned bounds and the
+[Canvas read contract](/development/architecture/canvas-reading).
 Invalid input, missing Canvas, unavailable runtime, source-backed content, Slide
 overflow, and execution failures return explicit error codes. Local CLI reader pages
 do not register this write tool.

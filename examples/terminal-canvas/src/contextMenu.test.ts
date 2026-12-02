@@ -31,6 +31,7 @@ test('a theme change during PNG delivery invalidates its clipboard guard without
   };
   try {
     f.setup.renderer.emit('palette', terminal);
+    await f.surface.appearance.capture();
     f.model.commands.selectAll();
     const content = f.model.plane.materialize(),
       selection = structuredClone(f.model.selection);
@@ -284,16 +285,21 @@ test('menu matches the Web editing action order and preserves linked text when c
     await f.right(3);
     expect(f.menu.items.map((item) => item.id)).toEqual([
       'copy',
+      'copy-markdown',
       'copy-ansi',
       'snapshot-png',
       'paste',
       'separator',
       'delete-selection',
     ]);
-    expect(f.menu.items[4]?.separator).toBe(true);
+    expect(f.menu.items[5]?.separator).toBe(true);
     await f.item('copy');
     await f.setup.waitFor(() => f.surface.status === 'Copied');
     expect(f.writes).toEqual(['A 🦀']);
+    await f.right(3);
+    await f.item('copy-markdown');
+    await f.setup.waitFor(() => f.writes.length === 2);
+    expect(f.writes[1]).toBe(`A [🦀](<${href}>)`);
     expect(f.model.selection).toEqual(selection);
     expect(f.model.canUndo).toBe(false);
   } finally {

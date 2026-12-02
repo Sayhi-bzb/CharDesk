@@ -1,4 +1,5 @@
-import type { TextAttributes } from '@chardesk/cell-plane/types';
+import type { MarkdownBlockSeed } from './markdownBlocks.js';
+import type { ForegroundMode, TextAttributes } from '@chardesk/cell-plane/types';
 import type { CanvasAnchorSeed } from './canvasAnchorModel.js';
 
 export interface RichTextCell {
@@ -6,6 +7,9 @@ export interface RichTextCell {
   y: number;
   char: string;
   color: string;
+  foregroundMode?: ForegroundMode;
+  foregroundRef?: string;
+  backgroundRef?: string;
   bgColor?: string;
   attrs?: TextAttributes;
   href?: string;
@@ -18,6 +22,7 @@ export interface RichTextSpan extends Omit<RichTextCell, 'y' | 'char'> {
 
 export interface RichTextRow {
   y: number;
+  markdownBlock?: MarkdownBlockSeed;
   spans: RichTextSpan[];
 }
 

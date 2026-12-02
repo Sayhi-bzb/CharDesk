@@ -25,6 +25,11 @@ export const EDITOR_COMMAND_META: Record<EditorActionId, ActionMeta<EditorAction
     label: "Copy with Color",
     icon: HOST_ICONOLOGY.editorAction["copy-rich"],
   },
+  "copy-markdown": {
+    id: "copy-markdown",
+    label: "Copy as Markdown",
+    icon: HOST_ICONOLOGY.editorAction["copy-ansi"],
+  },
   "copy-ansi": {
     id: "copy-ansi",
     label: "Copy as ANSI",
@@ -143,6 +148,7 @@ export const APP_ACTION_META: Record<SidebarActionId, ActionMeta<SidebarActionId
 
 export const CANVAS_CONTEXT_MENU: ContextMenuEntry[] = [
   { type: "action", id: "copy" },
+  { type: "action", id: "copy-markdown" },
   { type: "action", id: "copy-ansi" },
   { type: "action", id: "snapshot-png" },
   { type: "action", id: "paste" },

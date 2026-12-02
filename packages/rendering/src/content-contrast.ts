@@ -50,3 +50,15 @@ export function deriveContentNeutral(
   }
   return palette.foreground;
 }
+
+export function resolveContrastingColor(
+  preferred: string,
+  background: string,
+  minimumContrast: number,
+  fallback?: string
+): string {
+  if (contentColorContrast(preferred, background) >= minimumContrast) return preferred;
+  if (fallback && contentColorContrast(fallback, background) >= minimumContrast) return fallback;
+  return contentColorContrast('#000000', background) >= contentColorContrast('#ffffff', background)
+    ? '#000000' : '#ffffff';
+}

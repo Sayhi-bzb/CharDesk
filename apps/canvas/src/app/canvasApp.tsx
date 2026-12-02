@@ -70,7 +70,7 @@ const createRouteAgentTools = () => createChardeskAgentTools({
   rendering: {
     render: host.textRenderingWorker.render,
     getProfile: host.textRendering.getProfile,
-    getContext: () => ({ themeMode: host.canvasAppearance.getSnapshot().resolvedTheme }),
+    getContext: host.canvasAppearance.getTextAppearance,
     getArtifactPalette: () => host.canvasAppearance.getSnapshot().palette,
   },
   readOnly: isLocalDocumentReaderRoute(window.location),
@@ -82,12 +82,12 @@ configureLocalAgent({
     ? null : 'application',
   canvasId: () => isWorkspaceRoute(window.location) || isRetiredBlackboardRoute(window.location)
     ? null : host.canvas.getState().activeCanvasId,
-  execute: async (name, input) => {
+  execute: async (name, input, context) => {
     if (isWorkspaceRoute(window.location) || isRetiredBlackboardRoute(window.location)) throw new Error('Open a Canvas first');
     const tools = createRouteAgentTools();
     const tool = tools.find((tool) => tool.name === name);
       if (!tool) throw new Error('Canvas tool is unavailable on this page');
-    return tool.execute(input);
+    return tool.execute(input, context);
   },
 });
 restoreLocalAgent();

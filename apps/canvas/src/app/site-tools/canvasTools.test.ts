@@ -129,65 +129,32 @@ describe("Canvas reading tool", () => {
     const canvas = host();
     const tool = createCanvasReadTool(canvas, rendering);
     expect(tool.readOnly).toBe(true);
-    expect(await tool.execute({ viewport: [0, 0, 4, 2] })).toMatchObject({ viewport: [0, 0, 4, 2], mode: "text", overviewOnly: false });
+    expect(await tool.execute({ viewport: [0, 0, 4, 2] })).toMatchObject({ viewport: [0, 0, 4, 2], level: "exact" });
     expect(canvas.materializeSession).toHaveBeenCalledWith("canvas-a");
-    expect(await tool.execute({ viewport: [0, 0, 4, 2], style: "appearance" })).toMatchObject({
-      content: expect.stringContaining("y=0 x=0{fg:#000}"),
+    expect(await tool.execute({ viewport: [0, 0, 4, 2], include: ["storedStyle"] })).toMatchObject({
+      format: "markdown",
+      content: "A",
+      spans: [{ x: 0, y: 0, width: 1, attributes: { storedStyle: { color: "#000" } } }],
     });
-  });
-
-  it("keeps text as the default and exposes optional image blocks", async () => {
-    const canvas = host();
-    const tool = createCanvasReadTool(canvas, rendering);
-    const text = await tool.execute({ viewport: [0, 0, 4, 2] });
-    expect(text).toMatchObject({ representation: "text", style: "none", appearance: null, contentBlocks: [{ type: "text" }] });
-    expect((text as { content: string }).content).not.toContain("styles:");
-    const appearance = await tool.execute({ viewport: [0, 0, 4, 2], style: "appearance" });
-    expect(appearance).toMatchObject({ style: "appearance", appearance: { regions: [{ bounds: [0, 0, 1, 1], style: { color: "#000" } }] } });
-    const image = await tool.execute({ viewport: [0, 0, 4, 2], representation: "image", detail: "low" });
-    expect(image).toMatchObject({ representation: "image", content: "", image: null, contentBlocks: [{ type: "note", text: "Image unavailable; use representation: text." }] });
-    const both = await tool.execute({ viewport: [0, 0, 4, 2], representation: "both" });
-    expect(both).toMatchObject({ representation: "both", contentBlocks: [{ type: "text" }, { type: "note" }] });
-  });
-
-  it("exposes Unicode, coordinates and all styles to content-only clients", async () => {
-    const canvas=host();
-    const expected=[{x:4,y:2,char:"▀",color:"#12ab34",bgColor:"#112233",bold:true},{x:6,y:2,char:"界",color:"#abcdef"}];
-    canvas.materializeSession.mockResolvedValue({id:"canvas-a",name:"Example",mode:"freeform",slideDeck:null,surface:createGridSurfaceReader(new Map(expected.map(({x,y,...cell})=>[`${x},${y}`,cell])))});
-    const result=await createCanvasReadTool(canvas,rendering).execute({viewport:[4,2,5,1],representation:"cells"});
-    const read=result as {cells:Record<string,unknown>[];contentBlocks:{type:string;text:string}[]};
-    const visible=JSON.parse(read.contentBlocks[0]!.text) as {exact:boolean;columns:string[];cells:unknown[][]};
-    expect(visible.exact).toBe(true);
-    const decoded=visible.cells.map(row=>Object.fromEntries(visible.columns.flatMap((key,i)=>row[i]===null?[]:[[key,row[i]]])));
-    expect(decoded).toEqual(read.cells);
-    expect(decoded).toEqual(expect.arrayContaining(expected));
   });
 
   it("keeps a dense exact camera with styles within the MCP transport envelope", async () => {
-    const canvas=host();
-    const grid=new Map<string,{char:string;color:string;bgColor:string;bold:boolean;italic:boolean;underline:boolean}>();
-    for(let y=0;y<40;y++)for(let x=0;x<100;x++)grid.set(`${x},${y}`,{char:"▀",color:"#12ab34",bgColor:"#112233",bold:true,italic:true,underline:true});
-    canvas.materializeSession.mockResolvedValue({id:"canvas-a",name:"Dense",mode:"freeform",slideDeck:null,surface:createGridSurfaceReader(grid)});
-    const result=await createCanvasReadTool(canvas,rendering).execute({viewport:[0,0,100,40],representation:"cells"}) as {cells:unknown[];contentBlocks:{text:string}[]};
-    const visible=JSON.parse(result.contentBlocks[0]!.text);
-    expect(visible.exact).toBe(true);
-    expect(visible.cells).toHaveLength(4000);
-    expect(result.cells).toHaveLength(4000);
-    const decoded=visible.cells.map((row: unknown[])=>{
-      const cell=Object.fromEntries(visible.columns.map((key: string,i: number)=>[key,row[i]]));
-      const {styleIndex,...position}=cell;
-      return styleIndex === undefined ? cell : {...position,...visible.styles[styleIndex as number]};
-    });
-    expect(decoded).toEqual(result.cells);
-    expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(1024*1024);
+    const canvas = host();
+    const grid = new Map<string, { char: string; color: string; bgColor: string }>();
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 300; x++)
+      grid.set(`${x},${y}`, { char: "▀", color: "#12ab34", bgColor: "#112233" });
+    canvas.materializeSession.mockResolvedValue({ id: "canvas-a", name: "Dense", mode: "freeform", slideDeck: null, surface: createGridSurfaceReader(grid) });
+    const result = await createCanvasReadTool(canvas, rendering).execute({ viewport: [0, 0, 300, 40], format: "text", include: ["storedStyle"] });
+    expect(result).toMatchObject({ level: "exact", spans: Array.from({ length: 40 }, (_, y) => ({ x: 0, y, width: 300 })) });
+    expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(1024 * 1024);
   });
 
   it("distinguishes an empty exact region from a sampled navigation view", async () => {
-    const tool=createCanvasReadTool(host(),rendering);
-    const empty=await tool.execute({viewport:[20,20,2,1],representation:"cells"}) as {contentBlocks:{text:string}[]};
-    expect(JSON.parse(empty.contentBlocks[0]!.text)).toMatchObject({exact:true,cells:[]});
-    const broad=await tool.execute({viewport:[0,0,10000,10000],representation:"cells"}) as {contentBlocks:{text:string}[]};
-    expect(JSON.parse(broad.contentBlocks[0]!.text)).toMatchObject({exact:false,overviewOnly:true,cells:[],navigation:expect.any(String)});
+    const tool = createCanvasReadTool(host(), rendering);
+    expect(await tool.execute({ viewport: [20, 20, 2, 1], format: "text" }))
+      .toMatchObject({ level: "exact", content: "  " });
+    expect(await tool.execute({ viewport: [0, 0, 10000, 10000] }))
+      .toMatchObject({ level: "density", nextViewport: [0, 0, 100, 40] });
   });
 
   it("returns actionable errors for invalid input and missing sessions", async () => {
@@ -195,7 +162,7 @@ describe("Canvas reading tool", () => {
     expect(await tool.execute({})).toMatchObject({ code: "canvas_not_active" });
     expect(await tool.execute({ viewport: [0, 0, -1, 1] })).toMatchObject({ code: "invalid_input" });
     expect(await tool.execute({ scale: 2 })).toMatchObject({ code: "invalid_input" });
-    expect(await tool.execute({ representation: "video" })).toMatchObject({ code: "invalid_input" });
+    expect(await tool.execute({ format: "video" })).toMatchObject({ code: "invalid_input" });
     expect(await tool.execute({ detail: "nearest" })).toMatchObject({ code: "invalid_input" });
     const canvas = host();
     canvas.materializeSession.mockResolvedValue(null as never);
@@ -205,9 +172,9 @@ describe("Canvas reading tool", () => {
   it("follows the active session on each call", async () => {
     const canvas = host();
     const tool = createCanvasReadTool(canvas, rendering);
-    expect(await tool.execute({})).toMatchObject({ viewport: [0, 0, 1, 1] });
+    expect(await tool.execute({})).toMatchObject({ viewport: [0, 0, 100, 40] });
     vi.spyOn(canvas, "getState").mockReturnValue({ ...canvas.getState(), activeCanvasId: "canvas-b" });
-    expect(await tool.execute({})).toMatchObject({ viewport: [0, 0, 1, 1] });
+    expect(await tool.execute({})).toMatchObject({ viewport: [0, 0, 100, 40] });
     expect(canvas.materializeSession).toHaveBeenLastCalledWith("canvas-b");
   });
 });

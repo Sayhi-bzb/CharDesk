@@ -1,9 +1,12 @@
+import { normalizeContentRgb } from "@chardesk/rendering/theme";
 import {
   DEFAULT_TEXT_RENDER_PROFILE,
   MARKDOWN_WRAP_WIDTH_MIN,
   MARKDOWN_WRAP_WIDTH_MAX,
   normalizeCharDeskTextRenderProfile,
   createTextProfileMarkdownOptions,
+  resolveCanvasTheme,
+  getCanvasColorOverrides,
 } from "@chardesk/chargraph/profile";
 export { DEFAULT_TEXT_RENDER_PROFILE, MARKDOWN_WRAP_WIDTH_MIN, MARKDOWN_WRAP_WIDTH_MAX };
 import {
@@ -64,7 +67,8 @@ const readProfile = (storage: TextRenderingStorage | false | undefined) => {
         typeof saved !== "object" ||
         !("markdownWrapEnabled" in saved) ||
         !("markdownWrapWidth" in saved) ||
-        !("markdownAutoAnchorsEnabled" in saved)
+        !("markdownAutoAnchorsEnabled" in saved) ||
+        !("canvasTheme" in saved)
       ) {
         try {
           storage.setItem(TEXT_RENDER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
@@ -94,15 +98,20 @@ const readProfile = (storage: TextRenderingStorage | false | undefined) => {
 
 const toRenderedRows = (
   rows: Awaited<ReturnType<typeof compileCharDeskText>>["rows"],
-  defaultColor: string
+  defaultColor: string,
+  fixedMarkdown: boolean
 ) =>
   rows.map((row) => ({
     y: row.y,
+    ...(row.markdownBlock ? { markdownBlock: row.markdownBlock } : {}),
     spans: row.spans.map((span) => ({
       x: span.x,
       width: span.width,
       text: span.text,
       color: span.color ?? defaultColor,
+      ...(fixedMarkdown && span.color === "#000000" ? { foregroundMode: "fixed" as const } : {}),
+      ...(span.foregroundRef ? { foregroundRef: span.foregroundRef } : {}),
+      ...(span.backgroundRef ? { backgroundRef: span.backgroundRef } : {}),
       ...(span.bgColor ? { bgColor: span.bgColor } : {}),
       ...(span.attrs ? { attrs: { ...span.attrs } } : {}),
       ...(span.href ? { href: span.href } : {}),
@@ -176,6 +185,8 @@ export class TextRenderingRuntime {
         y: cell.y,
         char: cell.text,
         color: cell.color ?? defaultColor,
+        ...(cell.foregroundRef ? { foregroundRef: cell.foregroundRef } : {}),
+        ...(cell.backgroundRef ? { backgroundRef: cell.backgroundRef } : {}),
         ...(cell.bgColor ? { bgColor: cell.bgColor } : {}),
         ...(cell.attrs ? { attrs: { ...cell.attrs } } : {}),
         ...(cell.href ? { href: cell.href } : {}),
@@ -189,39 +200,53 @@ export class TextRenderingRuntime {
     source: string,
     defaultColor: string,
     context: TextRenderContext = DEFAULT_TEXT_RENDER_CONTEXT
-  ): Promise<CompactTextRenderResult> =>
-    this.#compile(source, defaultColor, context).then((rendered) => {
+  ): Promise<CompactTextRenderResult> => {
+    const named = this.#profile.canvasTheme && this.#profile.canvasTheme.kind !== "auto";
+    return this.#compile(source, defaultColor, context).then((rendered) => {
       const renderer = toTextRendererId(rendered.renderer);
       const pipeline = rendered.pipeline.map(toTextRendererId);
       return {
         kind: "spans",
         renderer,
         pipeline,
-        rows: toRenderedRows(rendered.rows, defaultColor),
+        rows: toRenderedRows(rendered.rows, defaultColor, Boolean(named) && renderer === "markdown"),
         width: rendered.width,
         height: rendered.height,
         diagnostics: rendered.diagnostics,
         headings: renderer === "markdown" ? rendered.headings : [],
       };
     });
+  };
 
-  #compile(source: string, defaultColor: string, context: TextRenderContext) {
+  async #compile(source: string, defaultColor: string, context: TextRenderContext) {
     const profile = this.#profile;
     const themeMode = context.themeMode === "dark" ? "dark" : "light";
     const theme = this.getResolvedTheme(themeMode);
     const mode = context.rendererMode ?? profile.mode;
+    const hostColors = {
+      foreground: normalizeContentRgb(context.hostColors?.foreground ?? "") ?? theme.foreground,
+      background: normalizeContentRgb(context.hostColors?.background ?? "") ?? theme.background,
+      grid: normalizeContentRgb(context.hostColors?.grid ?? "") ?? theme["grid-subtle"],
+    };
+    const canvasColors = context.purpose !== undefined
+      ? await resolveCanvasTheme(profile.canvasTheme, hostColors, getCanvasColorOverrides(profile, themeMode))
+        .catch(() => hostColors)
+      : undefined;
     return compileCharDeskText(source, {
       format: mode,
       semanticSpans: context.semanticSpans,
       defaultStyle: { color: defaultColor },
       pipelineDefaultStyles: {
-        markdown: { color: context.defaultForeground ?? theme.foreground },
+        markdown: { color: canvasColors?.foreground ?? context.defaultForeground ?? theme.foreground },
       },
       markdown: {
         ...createTextProfileMarkdownOptions(profile, {
           theme,
+          canvasColors,
           themeMode,
           forced: mode === "markdown",
+          codexLayout: context.purpose !== undefined,
+          trackCanvasStyles: context.purpose !== undefined,
         }),
       },
     });
@@ -229,7 +254,7 @@ export class TextRenderingRuntime {
 
   #resolveThemes() {
     return createTextRenderThemeMap((mode) =>
-      resolveTextRenderTheme(mode, this.#profile.renderThemes[mode])
+      resolveTextRenderTheme(mode, getCanvasColorOverrides(this.#profile, mode))
     );
   }
 }

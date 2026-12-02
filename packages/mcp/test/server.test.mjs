@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile, mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fixture } from './fixture.mjs';
+import { fixture, readResult } from './fixture.mjs';
 import { MCP_NAME, MCP_VERSION } from '../src/version.mjs';
 
 test('stdio preserves tools, sourceRef and visual content through HTTP', async (t) => {
@@ -16,6 +16,19 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
     'canvas_manage', 'canvas_read', 'canvas_search', 'canvas_write',
   ]);
   const writeTool = tools.find(({name}) => name === 'canvas_write');
+  const readTool = tools.find(({name}) => name === 'canvas_read');
+  assert.deepEqual(readTool.inputSchema.properties.format.enum, ['markdown', 'text', 'image']);
+  assert.equal(readTool.inputSchema.properties.format.default, 'markdown');
+  assert.ok(readTool.inputSchema.properties.viewport);
+  assert.deepEqual(readTool.outputSchema.oneOf[0].properties.level.enum, ['exact', 'projection', 'density']);
+  assert.ok(readTool.outputSchema.oneOf[0].properties.markdownBlock);
+  assert.equal(readTool.inputSchema.properties.bounds, undefined);
+  assert.ok(writeTool.inputSchema.properties.sourceRef);
+  const codeDescription = tools.find(({name}) => name === 'canvas_code').description;
+  assert.match(codeDescription, /canvas\.read\([^\n]*bounds\?: Bounds[^\n]*rows\(\): string\[\]/);
+  assert.match(codeDescription, /canvas\.search\([^\n]*bounds\?: Bounds/);
+  assert.match(codeDescription, /canvas\.write\([^\n]*content: string/);
+  assert.doesNotMatch(codeDescription, /canvas\.write\([^\n]*sourceRef/);
   assert.deepEqual(writeTool.inputSchema.properties.writeMode.enum, ['replace', 'patch']);
   assert.equal(writeTool.inputSchema.properties.writeMode.default, 'patch');
   const removed = await client.callTool({ name: 'canvas_render', arguments: { at: [0, 0], source: 'old' } });
@@ -42,7 +55,7 @@ test('MCP reports page readiness errors without closing its transport', async (t
   const unavailable = await client.callTool({ name: 'canvas_manage', arguments: { action: 'list' } });
   assert.equal(unavailable.isError, true);
   assert.match(unavailable.content[0].text, /page_unavailable/);
-  await f.page({ reply: () => ({ ok: true, contentBlocks: [
+  await f.page({ reply: () => ({ ...readResult, viewport: [0, 0, 1, 1], format: 'image', image: { width: 9, height: 20, mimeType: 'image/png', scale: 1 }, contentBlocks: [
     { type: 'note', text: 'visible note' }, { type: 'text', text: 'exact text' },
     { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=', width: 9, height: 20, scale: 1 },
   ] }) });
@@ -51,22 +64,30 @@ test('MCP reports page readiness errors without closing its transport', async (t
     { type: 'text', text: 'visible note' }, { type: 'text', text: 'exact text' },
     { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
   ]);
-  assert.equal(result.structuredContent.contentBlocks[2].width, 9);
+  assert.equal(result.structuredContent.image.width, 9);
 });
 
 
-test('stdio keeps model-facing Cell values equivalent to structured values', async t => {
-  const f=await fixture(t);
-  const cells=[{x:3,y:2,char:'▀',color:'#12ab34',bgColor:'#112233'}];
-  const visible={exact:true,columns:['x','y','char','color','bgColor'],cells:[[3,2,'▀','#12ab34','#112233']]};
-  await f.page({reply:()=>({cells,contentBlocks:[{type:'text',text:JSON.stringify(visible)}]})});
-  const client=await f.client();
-  const result=await client.callTool({name:'canvas_read',arguments:{representation:'cells',viewport:[3,2,1,1]}});
-  const content=JSON.parse(result.content[0].text);
-  const decoded=content.cells.map(row=>Object.fromEntries(content.columns.map((key,i)=>[key,row[i]])));
-  assert.deepEqual(decoded,result.structuredContent.cells);
+test('stdio carries Markdown and attribute spans through the public read contract', async t => {
+  const f = await fixture(t);
+  const viewport = [3, 2, 1, 1];
+  const nextViewport = [3, 3, 1, 1];
+  const content = '**A**';
+  const spans = [{ x: 3, y: 2, width: 1, attributes: { semantics: { bold: true } } }];
+  const resultData = { ...readResult, viewport, nextViewport, content, spans };
+  const overflow = { ok: false, code: 'read_limit', message: 'Read a smaller viewport.', nextViewport: viewport };
+  await f.page({ reply: ({ params }) => params.input.viewport[2] > 300
+    ? overflow
+    : { ...resultData, contentBlocks: [{ type: 'text', text: content }] } });
+  const client = await f.client();
+  await client.listTools();
+  const result = await client.callTool({ name: 'canvas_read', arguments: { level: 'exact', viewport, include: ['semantics'] } });
+  assert.deepEqual(result.content, [{ type: 'text', text: content }]);
+  assert.deepEqual(result.structuredContent, resultData);
+  const failed = await client.callTool({ name: 'canvas_read', arguments: { level: 'exact', viewport: [3, 2, 301, 1] } });
+  assert.equal(failed.isError, true);
+  assert.deepEqual(failed.structuredContent, overflow);
 });
-
 
 test('scriptRef resolves current file contents and rejects conflicting or invalid inputs', async t => {
   const f=await fixture(t); const page=await f.page(); const client=await f.client();

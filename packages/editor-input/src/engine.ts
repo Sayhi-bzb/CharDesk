@@ -94,6 +94,7 @@ export function connectBindings<T extends object, E extends KeymapEvent, Context
   options: {
     context: () => Context;
     execute: (entry: RegisteredKeymapEntry<Context>, event: E) => boolean | void;
+    acceptsEvent?: (entry: RegisteredKeymapEntry<Context>, event: E) => boolean;
     enabled?: () => boolean;
     repeat?: (event: E) => boolean;
     priority?: number;
@@ -144,6 +145,7 @@ export function connectBindings<T extends object, E extends KeymapEvent, Context
               title: entry.label,
               category: entry.category,
               run: ({ event }) => {
+                if (options.acceptsEvent?.(entry, event) === false) return false;
                 if (options.repeat?.(event) && (entry.repeat ?? 'ignore') === 'ignore') return;
                 return options.execute(entry, event);
               },
@@ -156,21 +158,21 @@ export function connectBindings<T extends object, E extends KeymapEvent, Context
   };
   refresh();
   const unsubscribe = catalog.subscribe(refresh);
-  const resolveStroke = (stroke: KeyStrokeInput, exact = false) => {
+  const resolveStroke = (stroke: KeyStrokeInput, exact = false, event?: E) => {
     for (const candidate of keymap.getActiveKeys()) {
       if (!keymap.createKeyMatcher(candidate.stroke)(stroke)) continue;
       const command =
         typeof candidate.command === 'string' ? entries.get(candidate.command) : undefined;
-      if (command) return command;
+      if (command && (!event || options.acceptsEvent?.(command, event) !== false)) return command;
       if (!exact && candidate.continues && candidate.tokenName) {
         const entry = tokenEntries.get(candidate.tokenName);
-        if (entry) return entry;
+        if (entry && (!event || options.acceptsEvent?.(entry, event) !== false)) return entry;
       }
     }
     return undefined;
   };
   return {
-    resolveEvent: (event: E) => resolveStroke(event),
+    resolveEvent: (event: E) => resolveStroke(event, false, event),
     resolve(input: KeyInput) {
       if (input.composing || input.modifiers.altGraph || input.phase !== 'down') return undefined;
       for (const stroke of inputCandidates(input)) {

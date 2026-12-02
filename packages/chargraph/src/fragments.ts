@@ -1,4 +1,4 @@
-import type { CharDeskTextStyle } from "@chardesk/protocol";
+import { colorReferences, type CharDeskTextStyle } from "@chardesk/protocol";
 import type {
   CharGraphFragment,
   CharGraphRenderResult,
@@ -9,6 +9,7 @@ export const mergeCharGraphStyle = (
   base: CharDeskTextStyle,
   decoration?: CharDeskTextStyle
 ): CharDeskTextStyle => ({
+  ...colorReferences(base, decoration ?? {}),
   ...((decoration?.color ?? base.color)
     ? { color: decoration?.color ?? base.color }
     : {}),
@@ -28,6 +29,8 @@ export const createCharGraphFragment = (
 ): CharGraphFragment => ({
   text,
   ...(style.color ? { color: style.color } : {}),
+  ...(style.foregroundRef ? { foregroundRef: style.foregroundRef } : {}),
+  ...(style.backgroundRef ? { backgroundRef: style.backgroundRef } : {}),
   ...(style.bgColor ? { bgColor: style.bgColor } : {}),
   ...(style.attrs ? { attrs: { ...style.attrs } } : {}),
   ...(href ? { href } : {}),
@@ -72,7 +75,8 @@ export const styleCharGraphFragments = (
   decoration?: CharDeskTextStyle,
   href?: string
 ) => fragments.map((item) => ({
-  ...item,
+  text: item.text,
+  ...(item.origin ? { origin: item.origin } : {}),
   ...mergeCharGraphStyle(item, decoration),
   ...(href ?? item.href ? { href: href ?? item.href } : {}),
 }));
@@ -124,3 +128,15 @@ export const joinCharGraphLines = (
     ? [createCharGraphFragment("\n", {}, separatorOrigin)]
     : []),
 ]);
+
+export const MARKDOWN_ROLE_PREFIX = "role:graph-";
+
+export const trackMarkdownRoles = <T extends Record<string, CharDeskTextStyle>>(styles: T) =>
+  Object.fromEntries(Object.entries(styles).map(([role, style]) => {
+    const reference = `${MARKDOWN_ROLE_PREFIX}${role}`;
+    return [role, {
+      ...style,
+      ...(style.color || !style.bgColor ? { foregroundRef: reference } : {}),
+      ...(style.bgColor || role === "inline-code" || role === "table-header" ? { backgroundRef: reference } : {}),
+    }];
+  })) as T;

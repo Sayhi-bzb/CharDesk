@@ -1,4 +1,4 @@
-import { createTextAttributes } from '@opentui/core';
+import { RGBA, createTextAttributes } from '@opentui/core';
 import { expect, test } from 'bun:test';
 import { createTestRenderer, KeyCodes, ManualClock, MouseButtons } from '@opentui/core/testing';
 import { attachControls } from './controller.ts';
@@ -65,31 +65,36 @@ test('header actions reserve one row while footer tools and canvas follow resize
   }
 });
 
-test('active cells use one native block cursor without injecting inverse or underline into text, wide followers or spaces', async () => {
+test('clicking paints active narrow, wide and blank cells independently of the input caret', async () => {
   const setup = await createTestRenderer({ width: 70, height: 20 });
   const model = new TerminalCanvas('A界🦀');
   try {
-    setup.renderer.setCursorStyle({ style: 'underline' });
     const surface = new CanvasSurface(setup.renderer, model, 'cursor', 'darwin');
+    surface.settings.set('cursorStyle', 'line');
     setup.renderer.root.add(surface);
     surface.setTool('edit');
     model.viewport = { ...model.viewport, x: -3, y: -2 };
-    for (const x of [0, 1, 3, 5]) {
-      model.commands.pointAt({ x, y: 0 });
+    const background = (x: number) => setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+      const at = (CANVAS_TOP - model.viewport.y) * cells.width + x - model.viewport.x;
+      return RGBA.fromArray(cells.bg.slice(at * 4, at * 4 + 4));
+    });
+    const original = model.plane.materialize();
+    for (const [x, anchor, width] of [[0, 0, 1], [2, 1, 2], [4, 3, 2], [5, 5, 1]] as const) {
+      await setup.mockMouse.click(x - model.viewport.x, CANVAS_TOP - model.viewport.y);
       await setup.renderOnce();
-      expect(setup.renderer.getCursorState()).toMatchObject({
-        x: x - model.viewport.x + 1,
-        y: CANVAS_TOP - model.viewport.y + 1,
-        visible: true,
-        style: 'block',
-      });
-      setup.renderer.currentRenderBuffer.withBuffers((cells) => {
-        const row = (CANVAS_TOP - model.viewport.y) * cells.width;
-        const mask = createTextAttributes({ inverse: true, underline: true });
-        for (let cellX = 0; cellX <= 5; cellX++)
-          expect(cells.attributes[row + cellX - model.viewport.x]! & mask).toBe(0);
-      });
+      expect(model.cursor.x).toBe(anchor);
+      expect(setup.renderer.getCursorState().visible).toBe(false);
+      for (let offset = 0; offset < width; offset++) {
+        expect(background(anchor + offset).intent).not.toBe('default');
+        expect(background(anchor + offset).toInts()).toEqual(background(anchor).toInts());
+      }
+      expect(background(anchor + width).intent).toBe('default');
     }
+    expect(model.plane.materialize()).toEqual(original);
+    model.commands.beginInsert();
+    await setup.renderOnce();
+    expect(setup.renderer.getCursorState()).toMatchObject({ visible: true, style: 'line' });
+    expect(background(5).intent).toBe('default');
     model.commands.selectAll();
     await setup.renderOnce();
     expect(setup.renderer.getCursorState().visible).toBe(false);

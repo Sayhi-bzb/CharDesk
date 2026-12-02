@@ -1,10 +1,16 @@
-import { expect, test } from "vitest";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test, vi } from "vitest";
 import { createApplicationEditorHost } from "@/app/compositionRoot";
 import { FreeformEditorSession } from "@chardesk/editor-core/runtime";
+import { parseCanvasDocument } from "@chardesk/editor-core/documentText";
 import {
   buildRichClipboardHtml,
   parseRichClipboardHtml,
 } from "@chardesk/editor-core/clipboard/rich";
+import { createCanvasVisualThemeFixture } from "@/shared/canvas-appearance/test-theme";
+import { toCanvasVisual } from "@/shared/cell-rendering/canvas-drawing";
+import codexMarkdownLayout from "../../../../examples/codex-markdown-layout.chardesk?raw";
 
 test("Web copy → native rich paste → native copy → Web paste retains wide glyph styles, links and undo", async () => {
   const host = createApplicationEditorHost(),
@@ -20,6 +26,8 @@ test("Web copy → native rich paste → native copy → Web paste retains wide 
       char: "🦀",
       color: "#123456",
       bgColor: "#abcdef",
+      foregroundRef: "role:link",
+      backgroundRef: "role:inline-code",
       attrs: { bold: true as const, underline: true as const },
       href: "https://example.com",
     };
@@ -125,6 +133,32 @@ test("Web Markdown paste fits a CJK table to the configured width and keeps link
   }
 });
 
+test("Web and Terminal open the same prelaid Codex Markdown grid", async () => {
+  const host = createApplicationEditorHost();
+  const { document } = parseCanvasDocument(codexMarkdownLayout);
+  const terminal = new FreeformEditorSession("", { document });
+  try {
+    await host.canvas.commands.sessions.import(codexMarkdownLayout);
+    const web = host.canvas.getState().contentSurface.reader;
+    expect(web.getContentBounds()).toEqual({ x: 0, y: 0, width: 80, height: 16 });
+    expect(web.materialize()).toEqual(terminal.plane.materialize());
+    terminal.resize(30, 12);
+    const frame = terminal.frame();
+    expect(frame.viewport).toMatchObject({ width: 30, height: 12 });
+    expect(frame.source.get({ x: 42, y: 15 })?.char).toBe("🦀");
+    expect(web.materialize()).toEqual(terminal.plane.materialize());
+    expect(web.get({ x: 0, y: 15 })).toMatchObject({
+      char: "参",
+      href: "https://example.com/chardesk",
+    });
+    expect(web.get({ x: 42, y: 15 })?.char).toBe("🦀");
+    expect(document.pages[0]?.anchors?.[0]).toMatchObject({ label: "现在的架构" });
+  } finally {
+    terminal.dispose();
+    await host.dispose();
+  }
+});
+
 test.each([
   { name: "plain Markdown", carrier: "plain", mode: undefined, wraps: true, markdown: true },
   { name: "plain Markdown with wrapping disabled", carrier: "plain", mode: undefined, wrapEnabled: false, wraps: false, markdown: true },
@@ -151,7 +185,7 @@ test.each([
     textRendering.setProfile({
       ...profile,
       mode: "auto",
-      markdownWrapEnabled: !("wrapEnabled" in scenario) || scenario.wrapEnabled,
+      markdownWrapEnabled: scenario.wrapEnabled ?? true,
       markdownWrapWidth: 80,
     });
     canvas.commands.grid.replace([]);
@@ -183,3 +217,75 @@ test.each([
     await host.dispose();
   }
 });
+
+test.each(["text/plain", "text/html"] as const)(
+  "Web recolors %s pasted under Light and uses the new theme immediately for another paste",
+  async (carrier) => {
+    const bytes = await readFile(resolve(process.cwd(), "../../packages/chargraph/src/codex-layout.wasm"));
+    const fetchAsset = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      String(input).endsWith("/codex-layout.wasm")
+        ? Promise.resolve(new Response(bytes))
+        : fetchAsset(input, init)
+    );
+    const host = createApplicationEditorHost();
+    try {
+      const { canvas, canvasAppearance, textRendering } = host;
+      const waitForTheme = async (background: string) => {
+        await vi.waitFor(() => {
+          const palette = canvasAppearance.getSnapshot().palette;
+          expect(palette.background).toBe(background);
+          expect(palette.resolveColor).toBeDefined();
+        });
+        return canvasAppearance.getSnapshot().palette;
+      };
+      const lightBackground = "oklch(0.975 0.002 286)";
+      canvasAppearance.sync("light", createCanvasVisualThemeFixture({
+        canvas: { artifact: { foreground: "oklch(0.141 0.005 286)", background: lightBackground, grid: "#dedede" } },
+      }));
+      const light = await waitForTheme(lightBackground);
+      canvas.commands.grid.replace([["30,0", { char: "A", color: "#ca4832" }]]);
+      const source = "Survey **stars**\n\n```python\nfor star in stars:\n    print(star)\n```";
+      const rendered = "Survey stars\n\nfor star in stars:\n    print(star)";
+      const html = '<p>Survey <strong>stars</strong></p><pre><code class="language-python">for star in stars:\n    print(star)</code></pre>';
+      const paste = async (y: number) => {
+        canvas.commands.staticGrid.clearSelection();
+        canvas.commands.staticGrid.setActiveCell({ x: 0, y });
+        return canvas.commands.selection.paste({
+          eventDataTransfer: {
+            getData: (type: string) => type === "text/plain" ? (carrier === "text/html" ? rendered : source)
+              : type === "text/html" && carrier === "text/html" ? html : "",
+          } as DataTransfer,
+        });
+      };
+
+      expect(await paste(0)).toMatchObject({ status: "applied", changed: true });
+      const cells = canvas.getState().contentSurface.reader.materialize();
+      const prose = cells.get("0,0")!;
+      const strong = cells.get("7,0")!;
+      const scope = [...cells.values()].find(cell => cell.foregroundRef?.includes("keyword.control"));
+      expect(prose.foregroundRef).toBe("role:foreground");
+      expect(prose.color).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(scope).toBeDefined();
+
+      textRendering.setProfile({
+        ...textRendering.getProfile(),
+        canvasTheme: { kind: "builtin", id: "catppuccin-mocha" },
+      });
+      expect(await paste(10)).toMatchObject({ status: "applied", changed: true });
+      const dark = await waitForTheme("#1e1e2e");
+      expect(canvas.getState().contentSurface.reader.get({ x: 0, y: 10 }))
+        .toMatchObject({ char: "S", color: "#cdd6f4", foregroundRef: "role:foreground" });
+      expect(toCanvasVisual(prose, light).color).not.toBe("#cdd6f4");
+      expect(toCanvasVisual(prose, dark).color).toBe("#cdd6f4");
+      expect(toCanvasVisual(strong, dark).color).toBe("#cdd6f4");
+      expect(toCanvasVisual(scope!, light).color).not.toBe(toCanvasVisual(scope!, dark).color);
+      expect(toCanvasVisual(cells.get("30,0")!, dark).color).toBe("#ca4832");
+      canvas.commands.history.undo();
+      expect(canvas.getState().contentSurface.reader.materialize()).toEqual(cells);
+    } finally {
+      await host.dispose();
+      vi.unstubAllGlobals();
+    }
+  }
+);

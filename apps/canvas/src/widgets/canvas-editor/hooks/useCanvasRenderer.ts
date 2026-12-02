@@ -49,7 +49,6 @@ import type { CanvasCursorPreference } from '@/shared/canvas-cursor/runtime';
 import { DEFAULT_CHARDESK_CELL_CURSOR_BLINK_INTERVAL_MS } from '@chardesk/rendering';
 import {
   drawCharDeskCanvasRange,
-  drawCharDeskCanvasRangeBackdrop,
   loadCharDeskCanvasFonts,
 } from '@chardesk/rendering/canvas';
 import {
@@ -72,7 +71,7 @@ type CanvasCellPresentationContext = Readonly<{
 
 export const resolveCanvasRenderPasses = (
   invalidation: CanvasFrameInvalidation,
-  options: Readonly<{ contrastRangeActive?: boolean }> = {}
+  options: Readonly<{ contentDependentCursor?: boolean }> = {}
 ) => {
   const content = CanvasRenderManager.includes(invalidation, 'background');
   return {
@@ -80,7 +79,7 @@ export const resolveCanvasRenderPasses = (
     interaction:
       CanvasRenderManager.includes(invalidation, 'scratch') ||
       CanvasRenderManager.includes(invalidation, 'overlay') ||
-      (content && options.contrastRangeActive === true),
+      (content && options.contentDependentCursor === true),
   };
 };
 
@@ -343,11 +342,8 @@ export const useCanvasRenderer = (
         ctx.clip();
         return true;
       };
-      const contrastRangeActive =
-        cellPresentation.visual?.kind === 'range' &&
-        palette.rangeSurfaceEffect === 'contrast';
       const renderPasses = resolveCanvasRenderPasses(invalidation, {
-        contrastRangeActive,
+        contentDependentCursor: cellPresentation.visual?.kind === 'terminal-cursor',
       });
       const renderBackground = renderPasses.content;
       const suppressContentRendering = shouldSuppressCanvasContentRendering(
@@ -448,22 +444,6 @@ export const useCanvasRenderer = (
           Math.min(2, dpr)
         );
         clipToSlidePage(scratchCtx);
-        if (
-          contrastRangeActive &&
-          cellPresentation.visual?.kind === 'range'
-        ) {
-          drawCharDeskCanvasRangeBackdrop(scratchCtx, {
-            geometry: cellPresentation.visual.geometry,
-            source: bgCanvas,
-            width: surfaceGeometry.width,
-            height: surfaceGeometry.height,
-            options: {
-              metrics: DEFAULT_CANVAS_CELL_METRICS,
-              offset: renderOffset,
-              zoom,
-            },
-          });
-        }
         drawLayer(
           scratchCtx,
           scratchLayer,
@@ -504,7 +484,7 @@ export const useCanvasRenderer = (
             style: {
               surface: palette.rangeSurface,
               border: palette.rangeBorder,
-              surfaceEffect: palette.rangeSurfaceEffect,
+              surfaceEffect: "outline",
             },
             options: {
               metrics: DEFAULT_CANVAS_CELL_METRICS,

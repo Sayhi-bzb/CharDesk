@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import type { CanvasMode } from './contracts.js';
 import type { GridCell } from '@chardesk/cell-plane/types';
+import type { MarkdownBlock } from './markdownBlocks.js';
 import type { CanvasAnchor } from './canvasAnchorModel.js';
 import { gridEntriesToCellPlaneOperation, type CellPlaneOperation } from '@chardesk/cell-plane';
 
@@ -23,6 +24,7 @@ export type CanvasPageDescriptor = {
 export type CanvasPageDraft = CanvasPageDescriptor & {
   grid?: [string, GridCell][];
   anchors?: CanvasAnchor[];
+  markdownBlocks?: MarkdownBlock[];
 };
 
 export type CanvasDocumentDraft = {
@@ -36,6 +38,7 @@ export type CanvasYPage = {
   descriptor: CanvasPageDescriptor;
   operations: Y.Array<CellPlaneOperation>;
   anchors: Y.Map<CanvasAnchor>;
+  markdownBlocks: Y.Map<MarkdownBlock>;
 };
 
 export type CanvasYDocumentRoot = {
@@ -98,6 +101,7 @@ export const readCanvasYPage = (root: CanvasYDocumentRoot, pageId: string): Canv
     descriptor,
     operations: root.doc.getArray<CellPlaneOperation>(prefix + PAGE_OPERATIONS),
     anchors: root.doc.getMap<CanvasAnchor>(prefix + PAGE_ANCHORS),
+    markdownBlocks: root.doc.getMap<MarkdownBlock>(prefix + 'markdown-blocks'),
   };
 };
 
@@ -120,6 +124,8 @@ export const createCanvasYPage = (
     page.anchors.clear();
     draft.anchors.forEach((anchor) => page.anchors.set(anchor.id, anchor));
   }
+  page.markdownBlocks.clear();
+  draft.markdownBlocks?.forEach(block => page.markdownBlocks.set(block.id, block));
   if (!root.pageOrder.toArray().includes(draft.id)) {
     root.pageOrder.push([draft.id]);
   }

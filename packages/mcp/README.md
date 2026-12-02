@@ -137,21 +137,12 @@ Verification: [bridge upgrades](test/upgrade.test.mjs),
 [MCP tool integration](test/server.test.mjs),
 [real browser lifecycle](../../tests/local-mcp/production-bridge.spec.mjs).
 
-Canvas reads default to lightweight exact text without style notes. Agents may
-request a spatial appearance map, exact Cell records, an image block for visual
-inspection, or both when comparison is necessary:
-
-```json
-{ "representation": "text" }
-{ "representation": "text", "style": "appearance" }
-{ "representation": "cells" }
-{ "representation": "image", "detail": "low" }
-{ "representation": "both" }
-```
-
-Text remains authoritative for Unicode and Cell coordinates. The MCP bridge exposes
-visual blocks through standard `content[]` and machine-readable read metadata through
-`structuredContent`.
+Canvas reads default to semantic Markdown. Use `format: "text"` for exact
+spatial text and `format: "image"` for a PNG. Request Cell attributes with
+`include: ["semantics", "storedStyle", "appearance"]`.
+Stdio MCP and WebMCP advertise the same Read output schema. See the
+[Canvas read contract](../../apps/docs/content/docs/development/architecture/canvas-reading.mdx)
+for levels, window selection, continuation, and Canvas Code accessors.
 
 Canvas management also exposes Slide pages through `canvas_manage`:
 use `list_pages` to discover stable `pageId` and `name` values, then pass
@@ -173,13 +164,22 @@ script limit and existing preview/apply, timeout and capability limits. A script
 file contains the async function body, with the injected `canvas` API; Node
 imports, filesystem calls and module entry points are not supported.
 
+Code Mode uses one draft per Canvas page. `preview` reads its own edits and
+returns `changed` and `bounds`. `apply` commits once after checking the live
+version. Pass `pageId` to pin a Web Slide page. Search `matches[].bounds` can be
+passed directly to `canvas.fill({ bounds, style })` or `canvas.erase({ bounds })`.
+Lifecycle changes use `canvas_manage` directly. Clipboard writes, when available,
+remain host side effects. Canvas calls check their own permissions and throw an
+error with `code` when a tool fails.
+
 Results include `scriptHash`, the SHA-256 of the exact executed UTF-8 source.
 Failures preserve `error.name`, `error.message` and available `error.frames`
 with one-based user-script `line`/`column`, excluding injected wrapper frames and
 host stacks. `phase` separates load, evaluate, capability and runtime failures.
 `mutationState` is `none`, `preview` or `inspect`; `inspect` requires reading the
-Canvas before retrying because dispatched writes may have changed it. Pending
-capabilities additionally report `pendingHostCalls` and `executionUnknown`.
+affected state before retrying a dispatched host side effect. Uncommitted draft
+edits are discarded. Pending host side effects can also report
+`pendingHostCalls` and `executionUnknown`.
 No automatic repair or replay occurs.
 
 Embedded brokers may set `startBroker({sourceRoots:[...]})` to restrict all local

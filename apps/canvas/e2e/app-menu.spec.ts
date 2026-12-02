@@ -183,9 +183,71 @@ test.describe('App menu', () => {
     await expect(sideRegion).toBeVisible();
   });
 
+  test('copies one clipped range as Markdown from the context menu', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text: string) => localStorage.setItem('test-markdown-copy', text) },
+      });
+    });
+    await page.goto('/');
+    await page.evaluate(async () => {
+      const { getApplicationEditorHost } = await import('../src/app/compositionRoot.ts');
+      const { canvas } = getApplicationEditorHost();
+      await canvas.ready;
+      canvas.commands.grid.replace([
+        ['0,0', { char: 'a', color: '#000000' }],
+        ['1,0', { char: 'b', color: '#000000', attrs: { bold: true } }],
+        ['2,0', { char: 'c', color: '#000000', attrs: { bold: true } }],
+        ['0,1', { char: 'd', color: '#000000' }],
+        ['1,1', { char: 'e', color: '#000000' }],
+      ]);
+      canvas.commands.staticGrid.setSelectionRange({ start: { x: 0, y: 0 }, end: { x: 1, y: 1 } });
+    });
+    await page.getByTestId('canvas-editor-surface').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy as Markdown', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('test-markdown-copy'))).toBe('a**b**\nde');
+  });
+
+  test('copies just the complete selected table column and matches Canvas Read', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text: string) => localStorage.setItem('test-table-column-copy', text) },
+      });
+    });
+    await page.goto('/?webmcp=polyfill');
+    await expect(page.locator('html')).toHaveAttribute('data-webmcp-status', 'ready', { timeout: 15_000 });
+    const result = await page.evaluate(async () => {
+      const { getApplicationEditorHost } = await import('../src/app/compositionRoot.ts');
+      const { canvas } = getApplicationEditorHost();
+      const context = (document as Document & { modelContext: {
+        getTools(): Promise<Array<{ name: string }>>;
+        executeTool(tool: { name: string }, input: string): Promise<unknown>;
+      } }).modelContext;
+      const tools = await context.getTools();
+      const call = async (name: string, input: object) => {
+        const result = await context.executeTool(tools.find(tool => tool.name === name)!, JSON.stringify(input));
+        return typeof result === 'string' ? JSON.parse(result) : result;
+      };
+      await canvas.ready;
+      canvas.commands.grid.replace([]);
+      const written = await call('canvas_write', { at: [0, 0], format: 'markdown',
+        content: '| Fruit | Qty |\n| :--- | ---: |\n| **Green apple** | 3 |\n| | 2 |\n| Pear | 1 |' });
+      const [, , , height] = written.bounds;
+      canvas.commands.staticGrid.setSelectionRange({ start: { x: 0, y: 0 }, end: { x: 12, y: height - 1 } });
+      return (await call('canvas_read', { viewport: [0, 0, 13, height] })).content;
+    });
+    const expected = '| Fruit |\n| :--- |\n| **Green apple** |\n|  |\n| Pear |';
+    expect(result).toBe(expected);
+    await page.getByTestId('canvas-editor-surface').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy as Markdown', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('test-table-column-copy'))).toBe(expected);
+  });
+
   test('chooses Markdown for a single context-menu paste', async ({ page }) => {
     await page.addInitScript(() => {
-      const source = '**格式覆盖**';
+      const source = '**格式覆盖**\n\n```python\nresult = 3\n```';
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: {
@@ -221,10 +283,81 @@ test.describe('App menu', () => {
       const cells = [...canvas.getState().contentSurface.reader.materialize().values()];
       return {
         text: cells.map((cell) => cell.char).join(''),
-        bold: cells.length > 0 && cells.every((cell) => cell.attrs?.bold),
+        bold: cells.filter(cell => cell.attrs?.bold).map(cell => cell.char).join(''),
+        assignmentColor: cells.find(cell => cell.char === '=')?.color,
         mode: textRendering.getProfile().mode,
       };
-    })).toEqual({ text: '格式覆盖', bold: true, mode: 'raw' });
+    })).toEqual({
+      text: '格式覆盖result = 3',
+      bold: '格式覆盖',
+      assignmentColor: '#179299',
+      mode: 'raw',
+    });
+  });
+
+  test('previews Canvas themes, cancels drafts, and restores saved themes', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto('/');
+    const openDisplay = async () => {
+      const menu = page.getByRole('button', { name: 'Open menu' });
+      const settings = page.getByRole('menuitem', { name: 'Settings' });
+      await expect(async () => {
+        if (!(await settings.isVisible())) await menu.click({ timeout: 1500 });
+        await expect(settings).toBeVisible({ timeout: 1500 });
+      }).toPass({ timeout: 8000 });
+      await settings.click();
+      await page.getByRole('combobox', { name: 'Settings sections' }).click();
+      await page.getByRole('option', { name: 'Display', exact: true }).click();
+    };
+    await openDisplay();
+    const readCanvasBackground = () => page.evaluate(async () => {
+      const { getApplicationEditorHost } = await import('../src/app/compositionRoot.ts');
+      return getApplicationEditorHost().canvasAppearance.getSnapshot().palette.background;
+    });
+    const originalBackground = await readCanvasBackground();
+    const trigger = page.getByRole('button', { name: 'Canvas theme' });
+    await trigger.click();
+    const choices = page.getByLabel('Canvas theme', { exact: true }).filter({ has: page.locator('option') });
+    await expect(choices.locator('option[value="catppuccin-mocha"]')).toHaveCount(1);
+    await choices.selectOption('catppuccin-mocha');
+    await expect(page.getByLabel('Markdown preview')).toContainText('Night Sky Survey');
+    await expect(page.getByLabel('Markdown preview')).toContainText('targets.items()');
+    await expect(page.getByLabel('Markdown preview')).toHaveCSS('background-color', 'rgb(30, 30, 46)');
+    expect(await readCanvasBackground()).toBe(originalBackground);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(trigger).toHaveText('Automatic');
+    await trigger.click();
+    await choices.selectOption('catppuccin-latte');
+    await expect(page.getByLabel('Markdown preview')).toContainText('targets.items()');
+    await expect(page.getByLabel('Markdown preview')).toHaveCSS('background-color', 'rgb(239, 241, 245)');
+    await page.getByLabel('Import .tmTheme').setInputFiles({
+      name: 'invalid.tmTheme', mimeType: 'text/xml', buffer: Buffer.from('not a plist'),
+    });
+    await expect(page.getByRole('alert')).toContainText('Could not import');
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(trigger).toHaveText('catppuccin-latte');
+    await expect.poll(readCanvasBackground).toBe('#eff1f5');
+    await page.reload();
+    await openDisplay();
+    await expect(trigger).toHaveText('catppuccin-latte');
+    await expect.poll(readCanvasBackground).toBe('#eff1f5');
+    await trigger.click();
+    await page.getByLabel('Import .tmTheme').setInputFiles({
+      name: 'fixture.tmTheme',
+      mimeType: 'text/xml',
+      buffer: Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>name</key><string>Fixture</string>
+<key>settings</key><array><dict><key>settings</key><dict>
+<key>foreground</key><string>#123456</string>
+</dict></dict></array></dict></plist>`),
+    });
+    await expect(page.getByLabel('Markdown preview').locator('span[style*="rgb(18, 52, 86)"]').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await page.reload();
+    await openDisplay();
+    await expect(trigger).toHaveText('Fixture');
+    await trigger.click();
+    await expect(choices).toHaveValue(/^tmtheme:[a-f0-9]{64}$/u);
   });
 
   test('auto-detects imports and exposes language and shortcuts in Settings', async ({ page }) => {

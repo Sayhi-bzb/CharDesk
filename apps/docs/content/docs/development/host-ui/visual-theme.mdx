@@ -37,21 +37,21 @@ imperative drawing values. `CanvasAppearanceBridge` publishes one typed theme
 snapshot and revision to the main renderer, Minimap, slide preview, and imperative
 commands so theme changes invalidate every affected layer together. Selection,
 cursor, handles, picker, viewport chrome, and preview defaults belong to this
-bridge. Document cell colors, ANSI palettes,
-and CharGraph render themes remain artifact-owned. Freeform Canvas projects
-those colors through the Host-resolved `CanvasArtifactPalette`; the canonical
-`#000000` foreground follows the Host only on cells without an explicit
-background. Foregrounds paired with a background and all other colors remain
-literal. Main Canvas, CellFrame previews, Minimap, and PNG export consume that
-same runtime snapshot. Slide pages retain their white-paper palette. Theme state
-does not enter document, history, session, or collaboration data.
+bridge. Freeform Canvas resolves a local preference through the shared
+[Canvas theme resolver](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/chargraph/src/text-profile.ts).
+The effective palette feeds the Canvas, theme preview, Minimap, and PNG output.
+Slide pages retain their white-paper palette. Theme preferences stay local to
+the host.
 
-Display owns paired Light and Dark content palettes shared by CharGraph and
-theme-aware Canvas templates. Paste and template Drop capture the resolved Host
-theme once, then materialize ordinary literal Cell colors. Sidebar and drag
-previews follow the active content palette, including its user overrides;
-switching Host theme never recolors existing Freeform content. Display settings
-edit the overrides for the currently resolved Host theme, while renderer feature
-toggles remain shared. Profiles saved by the former Light-only renderer migrate
-their color overrides to Light; Dark starts from its built-in palette. Template
-tokens are catalog metadata and never enter document or collaboration data.
+Cells store fixed colors and may carry a foreground mode. Theme foregrounds
+resolve against the active Canvas palette. Legacy unmarked `#000000` without a
+background follows the Canvas foreground. The
+[CellPlane codec](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-plane/src/model.ts)
+and [native document codec](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/editor-core/src/documentText.ts)
+preserve the distinction between theme foreground and fixed black.
+
+The shared profile resolves color overrides ahead of the selected theme and host
+defaults. Older Light and Dark overrides remain available until the corresponding
+color is edited. Markdown paste captures the active palette and materializes
+syntax styles as fixed Cell colors. Template tokens are catalog metadata and
+never enter document or collaboration data.

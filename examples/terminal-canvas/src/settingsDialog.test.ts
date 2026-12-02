@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createTestRenderer, KeyCodes, ManualClock } from '@opentui/core/testing';
 import { RGBA } from '@opentui/core';
 import { attachControls } from './controller.ts';
@@ -9,10 +12,13 @@ import { resolveTerminalPolicy } from './terminalPolicy.ts';
 import type { ClipboardTextPreparation } from '@chardesk/editor-core/clipboard/commands';
 import { createTextPreparation } from './text.ts';
 
-async function fixture(kittyKeyboard = true, prepareText?: ClipboardTextPreparation) {
+async function fixture(
+  kittyKeyboard = true,
+  prepareText?: ClipboardTextPreparation,
+  settings = new TerminalSettingsStore()
+) {
   const clock = new ManualClock();
   const setup = await createTestRenderer({ width: 90, height: 26, kittyKeyboard, clock });
-  const settings = new TerminalSettingsStore();
   const model = new TerminalCanvas('A🦀界B', {
     prepareText:
       prepareText ?? ((...args) => createTextPreparation(settings.values.pasteMode)(...args)),
@@ -65,6 +71,104 @@ async function fixture(kittyKeyboard = true, prepareText?: ClipboardTextPreparat
     },
   };
 }
+
+test('Theme preferences preview drafts, import local themes, and restore saved settings', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'chardesk-theme-settings-'));
+  const path = join(directory, 'settings.json');
+  const invalid = join(directory, 'invalid.tmTheme');
+  const theme = join(directory, 'fixture.tmTheme');
+  await writeFile(invalid, 'invalid');
+  await writeFile(theme, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>name</key><string>Fixture</string>
+<key>settings</key><array><dict><key>settings</key><dict>
+<key>foreground</key><string>#123456</string>
+</dict></dict></array></dict></plist>`);
+  const settings = await TerminalSettingsStore.load(path);
+  const f = await fixture(true, undefined, settings);
+  try {
+    const input = f.setup.mockInput;
+    const openPicker = () => {
+      input.pressEnter();
+      expect(f.surface.panel?.title).toBe('Theme');
+    };
+    const preview = async () => {
+      for (let tick = 0; tick < 150 && !f.surface.panel?.actions; tick++) await Bun.sleep(10);
+      expect(f.surface.panel?.error).toBeUndefined();
+      expect(f.surface.panel?.actions?.[0]?.id).toBe('apply');
+      return f.surface.panel!.preview!;
+    };
+    const choose = (name: string) => {
+      const index = f.surface.panel!.items.indexOf(name);
+      expect(index).toBeGreaterThan(0);
+      const step = index < f.surface.panel!.selected ? 'up' : 'down';
+      for (let i = Math.abs(index - f.surface.panel!.selected); i > 0; i--) input.pressArrow(step);
+      expect(f.surface.panel?.selected).toBe(index);
+    };
+    f.surface.activateDock('settings');
+    f.surface.panel!.selected = f.surface.panel!.items.findIndex(item => item.startsWith('Theme'));
+    openPicker();
+    await preview();
+    choose('catppuccin-mocha');
+    const mocha = await preview();
+    await f.setup.renderOnce();
+    expect(f.setup.captureCharFrame()).toContain('Night Sky Survey');
+    const previewBackground = () => f.setup.captureSpans().lines
+      .flatMap(row => row.spans)
+      .find(span => span.text.includes('Night Sky Survey'))?.bg.toInts();
+    expect(previewBackground()).toEqual(RGBA.fromHex('#1e1e2e').toInts());
+    expect(f.surface.appearance.getSnapshot().canvasTheme).toBeNull();
+    choose('catppuccin-latte');
+    const latte = await preview();
+    await f.setup.renderOnce();
+    expect(previewBackground()).toEqual(RGBA.fromHex('#eff1f5').toInts());
+    expect(latte.rows).not.toEqual(mocha.rows);
+    expect(latte.rows.map(row => row.spans.map(span => span.text).join(''))).toEqual(
+      mocha.rows.map(row => row.spans.map(span => span.text).join(''))
+    );
+    await f.escape();
+    expect(settings.renderProfile.canvasTheme).toEqual({ kind: 'auto' });
+
+    openPicker();
+    await preview();
+    choose('catppuccin-mocha');
+    await preview();
+    input.pressEnter();
+    expect((await f.surface.appearance.capture()).canvasTheme).toMatchObject({
+      foreground: '#cdd6f4', background: '#1e1e2e',
+    });
+    openPicker();
+    await preview();
+    choose('Automatic');
+    await preview();
+    input.pressEnter();
+    expect((await f.surface.appearance.capture()).canvasTheme).toBeNull();
+
+    openPicker();
+    await preview();
+    input.pressArrow('up');
+    input.pressEnter();
+    await input.pasteBracketedText(invalid);
+    input.pressEnter();
+    for (let tick = 0; tick < 100 && !f.surface.panel?.error; tick++) await Bun.sleep(10);
+    expect(f.surface.panel?.error).toBe('Could not import .tmTheme file');
+    await f.escape();
+    await preview();
+    input.pressArrow('up');
+    input.pressEnter();
+    await input.pasteBracketedText(theme);
+    input.pressEnter();
+    const imported = await preview();
+    expect(imported.rows.flatMap(row => row.spans).some(span => span.color === '#123456')).toBe(true);
+    input.pressEnter();
+    await settings.flush();
+    const restored = await TerminalSettingsStore.load(path);
+    expect(restored.renderProfile.canvasTheme).toMatchObject({ kind: 'custom', name: 'Fixture' });
+    expect(restored.renderProfile.canvasTheme).toEqual(settings.renderProfile.canvasTheme);
+  } finally {
+    await f.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 for (const kitty of [false, true]) {
   test(`Settings modal owns keyboard/paste input and preserves document and selection (Kitty ${kitty})`, async () => {
@@ -233,6 +337,52 @@ test('toolbar, tabs, value rows, reset and close targets work without click-thro
   }
 });
 
+test('aligns Settings labels and values with the shared dialog content columns', async () => {
+  const f = await fixture();
+  try {
+    const { surface, setup } = f;
+    surface.activateDock('settings');
+    await setup.renderOnce();
+    const appearance = surface.panelLayout;
+    const lines = setup.captureCharFrame().split('\n');
+    const themeIndex = surface.panel!.items.indexOf('Theme');
+    const theme = surface.panel!.itemValues![themeIndex]!;
+    expect(lines[appearance.y]!.indexOf('Settings')).toBe(appearance.bodyX);
+    expect(lines[appearance.itemsY + themeIndex]!.indexOf('Theme')).toBe(appearance.bodyX);
+    expect(lines[appearance.itemsY + themeIndex]!.indexOf(theme))
+      .toBe(lines[appearance.itemsY]!.indexOf('‹'));
+
+    const rendering = surface.panelTabControls.find((tab) => tab.label.trim() === 'Rendering')!;
+    await setup.mockMouse.click(rendering.x + 1, rendering.y);
+    for (const width of [90, 34]) {
+      setup.resize(width, 26);
+      await setup.renderOnce();
+      const layout = surface.panelLayout;
+      const frame = setup.captureCharFrame().split('\n');
+      const valueX = frame[layout.itemsY + 1]!.indexOf('80');
+      expect(valueX).toBeGreaterThan(layout.bodyX);
+      for (const offset of [0, 2]) expect(frame[layout.itemsY + offset]!.indexOf('On')).toBe(valueX);
+      expect(frame[layout.itemsY + 1]!.indexOf('Wrap width')).toBe(layout.bodyX);
+      expect(frame[layout.itemsY + 1]![layout.x + layout.width - 1]).toBe('│');
+    }
+
+    await f.escape();
+    surface.input.openPanel({
+      dialog: true, title: 'Command', hint: '', items: [], selected: 0,
+      scrollArea: { lines: ['Command details'], scrollTop: 0 },
+      status: 'Status', footerStatus: 'Page 1', actionPlacement: 'dialog-footer',
+    }, f);
+    await setup.renderOnce();
+    const layout = surface.panelLayout;
+    const detail = setup.captureCharFrame().split('\n');
+    expect(detail[layout.itemsY]!.indexOf('Command details')).toBe(layout.bodyX);
+    expect(detail[layout.itemsY + layout.rows]!.indexOf('Status')).toBe(layout.bodyX);
+    expect(detail[layout.y + layout.height - 2]!.indexOf('Page 1')).toBe(layout.bodyX);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('small terminals consume changes safely and recover the dialog after resizing', async () => {
   const f = await fixture();
   try {
@@ -298,21 +448,33 @@ test('opening Settings cancels an older asynchronous paste before it can mutate 
 
 test('changing Paste settings affects the next real paste without restarting the session', async () => {
   const f = await fixture();
+  const pasteAt = async (y: number, source: string, expected: string) => {
+    const point = { x: 0, y };
+    f.model.commands.pointAt(point);
+    let unsubscribe = () => {};
+    const committed = new Promise<void>(resolve => {
+      unsubscribe = f.model.subscribe(() => {
+        if (f.model.plane.get(point)?.char === expected) resolve();
+      });
+    });
+    try {
+      await f.setup.mockInput.pasteBracketedText(source);
+      await committed;
+    } finally {
+      unsubscribe();
+    }
+  };
   try {
     f.surface.activateDock('settings');
     f.setup.mockInput.pressTab();
     f.setup.mockInput.pressTab();
     f.setup.mockInput.pressArrow('right');
     await f.escape();
-    f.model.commands.pointAt({ x: 0, y: 3 });
-    await f.setup.mockInput.pasteBracketedText('**literal**');
-    await f.setup.waitFor(() => f.model.plane.get({ x: 0, y: 3 })?.char === '*');
+    await pasteAt(3, '**literal**', '*');
     f.surface.activateDock('settings');
     f.setup.mockInput.pressArrow('left');
     await f.escape();
-    f.model.commands.pointAt({ x: 0, y: 5 });
-    await f.setup.mockInput.pasteBracketedText('**bold**');
-    await f.setup.waitFor(() => f.model.plane.get({ x: 0, y: 5 })?.char === 'b');
+    await pasteAt(5, '**bold**', 'b');
     expect(f.model.plane.get({ x: 0, y: 5 })?.attrs?.bold).toBe(true);
     expect(f.model.plane.get({ x: 0, y: 3 })?.char).toBe('*');
     expect(f.model.canUndo).toBe(true);

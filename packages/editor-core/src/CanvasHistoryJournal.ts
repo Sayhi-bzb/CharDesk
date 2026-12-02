@@ -38,7 +38,7 @@ const operationBytes = (envelope: CanvasMutationEnvelope) => {
   if (envelope.kind !== 'cell-plane') return JSON.stringify(envelope).length * 2;
   const operation = envelope.operation;
   return (
-    128 +
+    128 + (envelope.markdownChanges ? JSON.stringify(envelope.markdownChanges).length * 2 : 0) +
     ('payload' in operation
       ? operation.payload.byteLength
       : JSON.stringify(operation.rows).length * 2)

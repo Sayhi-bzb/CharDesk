@@ -3,8 +3,10 @@ import { intersectCellRects, type CellRect } from '@chardesk/cell-core';
 import type { CanvasActivityEvent, CanvasAgents } from '@chardesk/local-runtime/agents';
 import type { CanvasSurface } from './surface.ts';
 import { MAX_WRITE_UNITS, TachyonEffects, type ReadPulse, type WriteSweep } from './tachyonfx.ts';
-import { activityBadges } from './activityBadges.ts';
+import { activityBadges, activityTitles } from './activityBadges.ts';
 import { MutationPresentation } from './mutationPresentation.ts';
+
+type WritePreview = { bounds: CellRect; border: CellRect[]; start: number };
 
 type Entry = {
   event: CanvasActivityEvent;
@@ -12,15 +14,28 @@ type Entry = {
   alpha: number;
   time: number;
   expires: number;
-  mutation?: { presentation: MutationPresentation; sweep: WriteSweep };
+  mutation?: { presentation: MutationPresentation; sweep: WriteSweep; preview?: WritePreview };
 };
 const RECENT_MS = 10_000;
+const BORDER_MS = 100;
+const PREVIEW_MS = 180;
+const PREVIEW_MAX_CELLS = 24;
 const ROLE_SLOTS = [4, 5, 6, 3, 2] as const;
+const ROLE_COLORS = { 4: 'accent', 5: 'code', 6: 'link', 3: 'warning', 2: 'success' } as const;
 const roleSlot = (id: string) => {
   let hash = 2166136261;
   for (const char of id) hash = Math.imul(hash ^ char.codePointAt(0)!, 16777619);
   return ROLE_SLOTS[(hash >>> 0) % ROLE_SLOTS.length]!;
 };
+
+function outline({ x, y, width, height }: CellRect): CellRect[] {
+  return [
+    { x: x - 1, y: y - 1, width: width + 2, height: 1 },
+    { x: x - 1, y: y + height, width: width + 2, height: 1 },
+    { x: x - 1, y, width: 1, height },
+    { x: x + width, y, width: 1, height },
+  ];
+}
 
 export class TerminalActivityEffects {
   #effects?: TachyonEffects;
@@ -63,17 +78,25 @@ export class TerminalActivityEffects {
       event.kind !== 'read'
         ? new MutationPresentation(event, this.surface.model.viewport)
         : undefined;
+    const time = this.surface.renderer.clock.now();
+    const { bounds } = event;
+    const preview =
+      event.kind === 'write' &&
+      bounds.width * bounds.height <= PREVIEW_MAX_CELLS &&
+      intersectCellRects(bounds, this.surface.model.viewport)
+        ? { bounds, border: outline(bounds), start: time }
+        : undefined;
     const mutation =
       presentation && presentation.units > 0 && presentation.units <= MAX_WRITE_UNITS
-        ? { presentation, sweep: this.#effects.write(presentation.units, presentation.duration) }
+        ? { presentation, sweep: this.#effects.write(presentation.units, presentation.duration), preview }
         : undefined;
     this.#entries.set(event.agent.id, {
       event,
       pulse: mutation?.sweep ?? (event.kind === 'read' ? this.#effects.read() : null),
       mutation,
       alpha: 0,
-      time: this.surface.renderer.clock.now(),
-      expires: this.surface.renderer.clock.now() + RECENT_MS,
+      time,
+      expires: time + RECENT_MS,
     });
     if ([...this.#entries.values()].some((entry) => entry.pulse))
       this.#stop ??= this.surface.renderer.onAnimationTick(30, () => this.#tick());
@@ -114,7 +137,10 @@ export class TerminalActivityEffects {
     const now = this.surface.renderer.clock.now();
     for (const entry of this.#entries.values()) {
       if (!entry.pulse) continue;
-      const alpha = entry.pulse.advance(Math.max(0, now - entry.time));
+      const preview = entry.mutation?.preview;
+      const sweepStart = preview ? preview.start + PREVIEW_MS : entry.time;
+      if (now < sweepStart) continue;
+      const alpha = entry.pulse.advance(Math.max(0, now - Math.max(entry.time, sweepStart)));
       entry.time = now;
       if (alpha === null) {
         entry.pulse = null;
@@ -126,11 +152,23 @@ export class TerminalActivityEffects {
     this.#idle();
     this.surface.requestRender();
   }
+  #agentColor(id: string) {
+    const slot = roleSlot(id);
+    const { palette, canvasTheme, contentTheme } = this.surface.appearance.getSnapshot();
+    if (canvasTheme) return RGBA.fromHex(contentTheme[ROLE_COLORS[slot]]);
+    return RGBA.fromIndex(slot, palette ? (palette.slots[slot] ?? palette.foreground) : undefined);
+  }
+  #preview(entry: Entry) {
+    const preview = entry.mutation?.preview;
+    if (!preview) return undefined;
+    const elapsed = this.surface.renderer.clock.now() - preview.start;
+    if (elapsed >= PREVIEW_MS) return undefined;
+    return elapsed < BORDER_MS ? preview.border : [preview.bounds];
+  }
   #tint(entry: Entry, base: RGBA, strength = entry.alpha) {
-    const palette = this.surface.appearance.getSnapshot().palette;
     if (strength <= 0) return base;
-    if (!palette) return strength >= 0.12 ? RGBA.fromIndex(roleSlot(entry.event.agent.id)) : base;
-    const actor = RGBA.fromHex(palette.slots[roleSlot(entry.event.agent.id)] ?? palette.foreground);
+    const actor = this.#agentColor(entry.event.agent.id);
+    if (!this.surface.appearance.getSnapshot().artifactPalette) return strength >= 0.12 ? actor : base;
     const amount = strength * 0.2;
     return RGBA.fromValues(
       base.r + (actor.r - base.r) * amount,
@@ -142,6 +180,8 @@ export class TerminalActivityEffects {
   background(x: number, y: number, width: number, base: RGBA) {
     const area = { x, y, width, height: 1 };
     for (const entry of [...this.#entries.values()].reverse()) {
+      const preview = this.#preview(entry);
+      if (preview?.some((bounds) => intersectCellRects(area, bounds))) return this.#agentColor(entry.event.agent.id);
       const feedback = entry.mutation?.presentation.feedback;
       if (feedback && intersectCellRects(area, feedback)) return this.#tint(entry, base, 1);
       if (!entry.mutation && intersectCellRects(area, entry.event.bounds))
@@ -151,6 +191,11 @@ export class TerminalActivityEffects {
   }
   regions(viewport: CellRect) {
     return [...this.#entries.values()].flatMap((entry) => {
+      const preview = this.#preview(entry);
+      if (preview) return preview.flatMap((rect) => {
+        const bounds = intersectCellRects(rect, viewport);
+        return bounds ? [{ bounds, color: this.#agentColor(entry.event.agent.id) }] : [];
+      });
       const feedback = entry.mutation ? entry.mutation.presentation.feedback : entry.event.bounds;
       const bounds = feedback && intersectCellRects(feedback, viewport);
       const color = this.#tint(
@@ -166,15 +211,11 @@ export class TerminalActivityEffects {
   }
   get writeCursor() {
     for (const entry of this.#entries.values()) {
-      const cursor = entry.mutation?.presentation.cursor;
+      const cursor = !this.#preview(entry) && entry.mutation?.presentation.cursor;
       if (cursor)
         return {
           ...cursor,
-          color: RGBA.fromIndex(
-            roleSlot(entry.event.agent.id),
-            this.surface.appearance.getSnapshot().palette?.slots[roleSlot(entry.event.agent.id)] ??
-              undefined
-          ),
+          color: this.#agentColor(entry.event.agent.id),
         };
     }
     return null;
@@ -202,11 +243,25 @@ export class TerminalActivityEffects {
       blocked
     ).map((badge) => ({
       ...badge,
-      color: RGBA.fromIndex(
-        roleSlot(badge.id),
-        this.surface.appearance.getSnapshot().palette?.slots[roleSlot(badge.id)] ?? undefined
-      ),
+      color: this.#agentColor(badge.id),
     }));
+  }
+  titles(viewport: CellRect, blocked: (rect: CellRect) => boolean) {
+    const palette = this.surface.appearance.getSnapshot().artifactPalette;
+    const locations = [...this.#entries.values()].reverse().flatMap((entry) => {
+      if (!entry.pulse) return [];
+      const { agent, bounds } = entry.event;
+      return [{ id: agent.id, name: agent.name, bounds }];
+    });
+    return activityTitles(locations, viewport, blocked).map((title) => {
+      const color = this.#agentColor(title.id);
+      const ink = palette
+        ? RGBA.fromHex(
+            color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722 >= 0.56 ? '#111111' : '#ffffff'
+          )
+        : RGBA.fromIndex(15);
+      return { ...title, color, ink };
+    });
   }
   locate(id: string) {
     const entry = this.#entries.get(id);

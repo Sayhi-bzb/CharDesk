@@ -1,4 +1,5 @@
-import type { CharDeskTextRenderProfile, CharDeskTextFeatureConfig, CharDeskTextFeatureSettings } from "@chardesk/chargraph/profile";
+import type { MarkdownBlockSeed } from '@chardesk/editor-core/markdownBlocks';
+import type { CanvasThemeColors, CharDeskTextRenderProfile, CharDeskTextFeatureConfig, CharDeskTextFeatureSettings } from "@chardesk/chargraph/profile";
 import type {
   CharDeskContentColorDefault,
   CharDeskContentTheme,
@@ -45,6 +46,8 @@ export type TextRenderProfile = CharDeskTextRenderProfile;
 
 export type TextRenderContext = {
   themeMode: TextRenderThemeMode;
+  purpose?: "paste" | "write";
+  hostColors?: CanvasThemeColors;
   rendererMode?: TextRendererMode;
   defaultForeground?: string;
   semanticSpans?: readonly CharDeskSemanticSpan[];
@@ -56,7 +59,7 @@ export type RenderedTextSpan = Omit<GridCell, "char"> & {
   width: number;
   text: string;
 };
-export type RenderedTextRow = { y: number; spans: RenderedTextSpan[] };
+export type RenderedTextRow = { y: number; markdownBlock?: MarkdownBlockSeed; spans: RenderedTextSpan[] };
 
 type TextRenderDiagnostic = {
   code: string;

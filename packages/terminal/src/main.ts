@@ -23,6 +23,7 @@ import {
   terminalRendererEnvironment,
 } from './terminalPolicy.ts';
 import type { TerminalUpdates } from './updates.ts';
+import { joinTerminalCollaboration } from './collaboration.ts';
 
 export async function runTerminal(
   args: string[] = process.argv.slice(2),
@@ -30,7 +31,7 @@ export async function runTerminal(
 ) {
   if (args.slice(0, args.indexOf('--') < 0 ? args.length : args.indexOf('--')).includes('--help')) {
     console.log(
-      'Terminal Unicode Canvas\n\nUsage: bun run start [files.chardesk…] [--blank] [--paste-mode auto|plain|ansi|markdown] [--workspace checkpoint.json] [--settings preferences.json] [--snapshot]\n\nHeader: Settings, Minimap, Sessions. Tab/Shift+Tab select footer Edit/Hand/Style; Enter activates; Shift+F2 tools; Shift+F3 characters; Shift+F4 templates; F6 switch; F8 find; F9 anchors; F10 open; F1 help.\nChanges save automatically. Workspace recovery is enabled. Requires Bun >=1.3.14.'
+      'Terminal Unicode Canvas\n\nUsage: bun run start [files.chardesk…] [--blank] [--paste-mode auto|plain|ansi|markdown] [--workspace checkpoint.json] [--settings preferences.json] [--snapshot]\n       bun run start --join <collaboration-invite>\n\nHeader: Settings, Minimap, Sessions. Tab/Shift+Tab select footer Edit/Hand/Style; Enter activates; Shift+F2 tools; Shift+F3 characters; Shift+F4 templates; F6 switch; F8 find; F9 anchors; F10 open; F1 help.\nChanges save automatically. Workspace recovery is enabled. Requires Bun >=1.3.14.'
     );
   } else {
     let stopEndpoint: LocalEndpoint | undefined;
@@ -39,6 +40,7 @@ export async function runTerminal(
     let sessions: LocalSessions | null = null;
     let workspace: TerminalWorkspace | null = null;
     let persistence: WorkspacePersistence | null = null;
+    let leaveRoom: (() => void) | undefined;
     try {
       const options = parseOptions(args);
       const paths = resolveAppPaths();
@@ -48,12 +50,13 @@ export async function runTerminal(
           options.pasteMode ? { pasteMode: options.pasteMode } : {},
           !options.settingsPath && !paths.overridden ? terminalSettingsPath() : undefined
         );
-      if (settings) appearance = new TerminalAppearanceRuntime(settings);
+      if (settings) appearance = new TerminalAppearanceRuntime(settings, Boolean(options.collaborationInvite));
       const prepareText: ClipboardTextPreparation = (...args) =>
         createTextPreparation(
           settings?.values.pasteMode ?? options.pasteMode,
           appearance ? () => appearance!.ensurePalette() : undefined,
-          settings?.renderProfile
+          settings?.renderProfile,
+          { sharedTheme: Boolean(options.collaborationInvite) }
         )(...args);
       const editorOptions = {
         prepareText,
@@ -80,30 +83,43 @@ export async function runTerminal(
       } else {
         if (!process.stdin.isTTY || !process.stdout.isTTY)
           throw new Error('Use an interactive terminal, or pass --snapshot.');
-        const opened = await openLocalWorkspace(options, paths, editorOptions, [settings!.path!]);
-        workspace = opened.workspace;
-        sessions = opened.sessions;
-        persistence = opened.persistence;
-        const { startLocalEndpoint } = await import('@chardesk/local-runtime/ipc');
-        const welcomeAppearance = new WelcomeAppearance(() => appearance!.getSnapshot());
-        stopEndpoint = await startLocalEndpoint(
-          paths,
-          workspace,
-          sessions,
-          () => {
-            const snapshot = appearance!.getSnapshot();
-            if (!snapshot.palette) return undefined;
-            return {
-              theme: snapshot.mode === 'dark' ? 'dark' : 'light',
-              palette: {
-                color: snapshot.palette.foreground,
-                background: snapshot.palette.background,
-              },
-            };
-          },
-          welcomeAppearance.project
-        );
-        const restored = opened.restored;
+        const opened = options.collaborationInvite
+          ? null
+          : await openLocalWorkspace(options, paths, editorOptions, [settings!.path!]);
+        workspace = opened?.workspace ?? TerminalWorkspace.empty(editorOptions);
+        sessions = opened?.sessions ?? null;
+        persistence = opened?.persistence ?? null;
+        if (options.collaborationInvite) {
+          process.stderr.write('Joining shared canvas…\n');
+          leaveRoom = await joinTerminalCollaboration(workspace.model, options.collaborationInvite);
+        }
+        const welcomeAppearance = new WelcomeAppearance(appearance!.getWelcomeAppearance);
+        if (sessions) {
+          const { startLocalEndpoint } = await import('@chardesk/local-runtime/ipc');
+          stopEndpoint = await startLocalEndpoint(
+            paths,
+            workspace,
+            sessions,
+            () => {
+              const snapshot = appearance!.getSnapshot();
+              if (!snapshot.artifactPalette) return undefined;
+              return {
+                theme: snapshot.themeMode,
+                palette: snapshot.artifactPalette,
+              };
+            },
+            welcomeAppearance.project,
+            async (content, format, foreground) => {
+              const prepare = createTextPreparation(format, () => appearance!.ensurePalette(), settings?.renderProfile, {
+                sharedTheme: Boolean(options.collaborationInvite),
+              });
+              const result = await prepare(content, { foreground: foreground ?? '#000000' });
+              if (!result.richRows) throw new Error('Expected text material for canvas_write.');
+              return result.richRows;
+            }
+          );
+        }
+        const restored = opened?.restored ?? false;
         const { model } = workspace;
         const { createCliRenderer, RGBA, NativeSession } = await import('@opentui/core');
         const { CanvasSurface } = await import('./surface.ts');
@@ -135,13 +151,14 @@ export async function runTerminal(
           const surface = new CanvasSurface(
             renderer,
             model,
-            workspace.active ? basename(workspace.active.path) : '',
+            leaveRoom ? 'Shared canvas' : workspace.active ? basename(workspace.active.path) : '',
             process.platform,
             !restored,
             resolveTerminalPolicy(process.env, renderer.capabilities),
             settings!,
             appearance!,
-            welcomeAppearance
+            welcomeAppearance,
+            Boolean(options.collaborationInvite)
           );
           const copy = surface.messages;
           renderer.root.add(surface);
@@ -159,9 +176,8 @@ export async function runTerminal(
             surface.closing = true;
             surface.feedback.issue('close');
             surface.requestRender();
-            void stopEndpoint!
-              .pause()
-              .then(() => persistence!.close())
+            void (stopEndpoint?.pause() ?? Promise.resolve())
+              .then(() => persistence?.close())
               .then(() => renderer.destroy())
               .catch((error) => {
                 stopEndpoint?.resume();
@@ -176,24 +192,26 @@ export async function runTerminal(
                 surface.requestRender();
               });
           };
-          detach = attachControls(surface, quit, clipboard, workspace, sessions, host.updates);
-          if (!workspace.files.length)
+          detach = attachControls(
+            surface, quit, clipboard, opened?.workspace, opened?.sessions, host.updates
+          );
+          if (opened && !workspace.files.length)
             model.editor.commands.execute('terminal.documents', undefined, 'session-startup');
           if (process.env.CHARDESK_TRACE_INPUT)
             detachTrace = attachInputTrace(surface, process.env.CHARDESK_TRACE_INPUT);
-          if (restored && persistence.conflicts.length)
+          if (restored && persistence?.conflicts.length)
             surface.feedback.show(
               () => copy.recoveryConflict,
               'warning',
               persistence.conflicts.join('\n')
             );
-          if (opened.warnings.length)
+          if (opened?.warnings.length)
             surface.feedback.show(
               () => surface.t('Recovery needs review'),
               'warning',
               opened.warnings.join('\n')
             );
-          persistence.start(workspace, {
+          persistence?.start(workspace, {
             onStatus: (status) => {
               if (status.scope !== 'checkpoint') return;
               if (status.phase === 'error')
@@ -223,13 +241,14 @@ export async function runTerminal(
           await clipboard.dispose();
           renderer.destroy();
           await renderer.closed;
-          await persistence.close();
+          await persistence?.close();
         }
       }
     } catch (error) {
       process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
       process.exitCode = 1;
     } finally {
+      leaveRoom?.();
       appearance?.dispose();
       await settings?.flush();
       await persistence?.abandon();

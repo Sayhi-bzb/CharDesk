@@ -7,14 +7,26 @@ const cellStyle = { type: 'object', properties: {
   ), additionalProperties: false },
 }, additionalProperties: false };
 
-const localToolContracts = [
+export const canvasSearchContextPadding = Object.freeze({ x: 100, y: 40 });
+export const canvasReadFormats = Object.freeze(['markdown', 'text', 'image']);
+export const canvasReadLevels = Object.freeze(['exact', 'projection', 'density']);
+export const canvasReadIncludes = Object.freeze(['semantics', 'storedStyle', 'appearance']);
+export const canvasScriptRegions = Object.freeze({
+  canvas_read: ['viewport'],
+  canvas_search: ['viewport'],
+  canvas_fill: ['at', 'size'],
+  canvas_erase: ['at', 'size'],
+});
+
+const baseToolContracts = [
   {
     name: 'canvas_code', title: 'Run Canvas code', readOnly: false,
-    description: 'Run a bounded JavaScript composition against Scene capabilities. Provide script or scriptRef (a local UTF-8 JavaScript file), never both. The local MCP reads scriptRef; the sandbox itself has no filesystem access. Results identify the executed scriptHash (SHA-256); failures include error type and script-relative locations when available. The script receives ordinary-object APIs: canvas.read, canvas.search, canvas.write({at, pageId, content, format, writeMode, style}), canvas.erase({at, pageId, size}), canvas.fill({at, pageId, size, style}), canvas.manage, canvas.undo, and canvas.clipboard. preview is the default and does not mutate; apply commits projection edits as one undoable operation. Mutation results include impact counts/bounds and persistence=saved|pending|failed|unavailable; pending means the projection is applied while durability is still being retried. No DOM, network, filesystem, or arbitrary MCP access.',
+    description: 'Run bounded JavaScript against one Canvas page. Use script or local scriptRef. Preview is the default and reads its own draft edits; apply commits projection edits as one undoable operation. Results identify the scriptHash; mutation receipts include impact and persistence (saved, pending, failed, unavailable). Pending means the projection was applied and durability is still being retried. Return a JSON-compatible value. Failed method calls throw with error.code. The sandbox has no DOM, network, filesystem, or arbitrary MCP access.',
     inputSchema: { type: 'object', properties: {
       script: { type: 'string', minLength: 1, maxLength: 32768 },
       scriptRef: { type: 'string', minLength: 1, description: 'Local UTF-8 JavaScript file path. Mutually exclusive with script; same 32768-character script limit. Use the same file after edits.' },
       canvasId: { type: 'string', minLength: 1 },
+      pageId: { type: 'string', minLength: 1, description: 'Pin the script to a Slide page.' },
       mode: { type: 'string', enum: ['preview', 'apply'], default: 'preview' },
       timeoutMs: { type: 'integer', minimum: 50, maximum: 10000, default: 2000 },
     }, oneOf: [{ required: ['script'] }, { required: ['scriptRef'] }], additionalProperties: false },
@@ -53,19 +65,73 @@ const localToolContracts = [
   },
   {
     name: 'canvas_read', title: 'Read Canvas viewport', readOnly: true,
-    description: 'Read the rendered Scene surface as a coordinate-labelled Unicode map or optional image block. The exact-text camera is 100×40 Cells: sampleSize=1 and mode=text return exact Unicode; sampleSize>1 is navigation-only projection/density, and the returned next boundary tells the Agent which smaller viewport to read next. Omit canvasId to use the active Scene; pass pageId for a specific Slide page. viewport is [x,y,width,height] in Cell coordinates; an omitted viewport reads the current overview. Default text is lightweight and omits style notes. This does not edit the document.',
+    description: 'Read Canvas as Markdown by default. An omitted viewport reads one 100×40 window, widening once to fit an intersecting Markdown block, up to 300 columns. An explicit viewport is [x,y,width,height] in Cells. Use exact for coordinates or projection/density to navigate. Use nextViewport for the next read. markdownBlock.clipped marks edges beyond the current result. Omit canvasId for the active Canvas; use pageId for a Slide.',
     inputSchema: { type: 'object', properties: {
-      canvasId: { type: 'string', minLength: 1, description: 'Optional short persistent Canvas ID.' },
+      canvasId: { type: 'string', minLength: 1, description: 'Optional persistent Canvas ID.' },
       pageId: { type: 'string', minLength: 1, description: 'Optional stable Slide page ID.' },
       viewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
-      representation: { type: 'string', enum: ['text', 'cells', 'image', 'both'], default: 'text', description: 'text is human-readable; cells returns exact structured Projection Cells; image is for visual layout/color; both returns text and image.' },
-      style: { type: 'string', enum: ['none', 'appearance'], default: 'none', description: 'none keeps text lightweight; appearance returns merged spatial style regions and renderer context. cells always includes exact Cell styles.' },
-      detail: { type: 'string', enum: ['low', 'high', 'original', 'auto'], default: 'auto', description: 'Image rendering detail. Ignored for text and defaults to auto.' },
+      format: { type: 'string', enum: canvasReadFormats, default: 'markdown' },
+      level: { type: 'string', enum: canvasReadLevels, description: 'Auto-selected when omitted. Without a viewport, projection and density cover the content bounds.' },
+      include: { type: 'array', items: { enum: canvasReadIncludes }, maxItems: 3, default: [], description: 'Optional Cell spans with semantic attributes, stored styles, or current display colors.' },
+      detail: { type: 'string', enum: ['low', 'high', 'original', 'auto'], default: 'auto', description: 'Image resolution. Defaults to auto.' },
     }, additionalProperties: false },
+    outputSchema: {
+      type: 'object',
+      oneOf: [
+        {
+          type: 'object',
+          properties: {
+            viewport: { type: ['array', 'null'], items: { type: 'integer' }, minItems: 4, maxItems: 4 },
+            version: { type: ['string', 'null'] },
+            format: { enum: canvasReadFormats },
+            content: { type: 'string' },
+            level: { enum: canvasReadLevels, description: 'Exact content or a navigation-only projection or density view.' },
+            nextViewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: 'Viewport for the next read. On errors, retry with this smaller range.' },
+            markdownBlock: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                bounds: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
+                clipped: { type: 'object', properties: {
+                  left: { type: 'boolean' }, right: { type: 'boolean' },
+                  above: { type: 'boolean' }, below: { type: 'boolean' },
+                }, required: ['left', 'right', 'above', 'below'] },
+              },
+              required: ['id', 'bounds', 'clipped'],
+              description: 'Selected Markdown block, its full bounds, and edges outside this read.',
+            },
+            spans: {
+              type: 'array',
+              items: { type: 'object', properties: {
+                x: { type: 'integer' }, y: { type: 'integer' },
+                width: { type: 'integer', minimum: 1 }, attributes: { type: 'object' },
+              }, required: ['x', 'y', 'width', 'attributes'] },
+            },
+            image: {
+              type: 'object',
+              properties: {
+                mimeType: { const: 'image/png' }, width: { type: 'integer', minimum: 1 },
+                height: { type: 'integer', minimum: 1 }, scale: { type: 'number', exclusiveMinimum: 0 },
+              },
+              required: ['mimeType', 'width', 'height', 'scale'],
+            },
+          },
+          required: ['viewport', 'version', 'format', 'content', 'level'],
+        },
+        {
+          type: 'object',
+          properties: {
+            ok: { const: false }, code: { type: 'string' }, message: { type: 'string' },
+            nextViewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: 'Viewport for the next read. On errors, retry with this smaller range.' },
+          },
+          required: ['ok', 'code', 'message'],
+        },
+      ],
+    },
   },
   {
     name: 'canvas_search', title: 'Search Canvas text', readOnly: true,
-    description: 'Search rendered Scene text at Cell precision. Pass pageId for a specific Slide page. Literal and case-sensitive matching is the default; regex, ignoreCase, viewport, and continuation are supported. Results contain exact match origins, bounds, and content without surrounding context.',
+    description: 'Search rendered Scene text at Cell precision. Pass pageId for a specific Slide page. Literal and case-sensitive matching is the default; regex, ignoreCase, viewport, and continuation are supported. Optional context adds bounded surrounding text to matches and requires read access.',
     inputSchema: { type: 'object', properties: {
       query: { type: 'string', minLength: 1, maxLength: 4096 },
       canvasId: { type: 'string', minLength: 1, description: 'Optional short persistent Canvas ID.' },
@@ -73,6 +139,10 @@ const localToolContracts = [
       regex: { type: 'boolean', default: false }, ignoreCase: { type: 'boolean', default: false },
       viewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
       after: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2 },
+      context: { type: 'object', properties: {
+        paddingX: { type: 'integer', minimum: 0, maximum: canvasSearchContextPadding.x },
+        paddingY: { type: 'integer', minimum: 0, maximum: canvasSearchContextPadding.y },
+      }, required: ['paddingX', 'paddingY'], additionalProperties: false },
     }, required: ['query'], additionalProperties: false },
   },
   {
@@ -91,7 +161,55 @@ const localToolContracts = [
   },
 ];
 
-export { localToolContracts };
+const scriptResults = {
+  canvas_read: '{ viewport: Bounds | null; nextViewport?: Bounds; markdownBlock?: { id: string; bounds: Bounds; clipped: { left: boolean; right: boolean; above: boolean; below: boolean } }; level: "exact" | "projection" | "density"; content: string; version: string | null; rows(): string[]; columns(): CellSlot[][]; cells(): Cell[] }',
+  canvas_search: '{ matches: { origin: Point; bounds: Bounds; content: string; context?: { viewport: Bounds; content: string } }[]; next: Point | null; contextTruncated?: boolean }',
+  canvas_write: '{ bounds: Bounds | null; writtenCells: number }',
+  canvas_fill: '{ bounds: Bounds | null; styledCells: number }',
+  canvas_erase: '{ bounds: Bounds | null; erasedCells: number }',
+};
+
+function scriptType(schema) {
+  if (schema.enum) return schema.enum.map(value => JSON.stringify(value)).join(' | ');
+  if (schema.type === 'object') return scriptObject(schema.properties, schema.required);
+  if (schema.type === 'integer') return 'number';
+  if (schema.type === 'array') {
+    if (schema.items?.enum) return `(${scriptType(schema.items)})[]`;
+    return schema.minItems === 4 ? 'Bounds' : 'Point';
+  }
+  return schema.type;
+}
+
+function scriptObject(properties, required = []) {
+  return '{ ' + Object.entries(properties).map(([name, schema]) =>
+    `${name}${required.includes(name) ? '' : '?'}: ${scriptType(schema)}`
+  ).join('; ') + ' }';
+}
+
+const scriptSignatures = Object.entries(scriptResults).map(([name, result]) => {
+  const { properties, required = [] } = baseToolContracts.find(tool => tool.name === name).inputSchema;
+  const region = canvasScriptRegions[name] ?? [];
+  const params = Object.fromEntries(Object.entries(properties).filter(([key]) =>
+    key !== 'sourceRef' && !region.includes(key)
+  ));
+  const mandatory = required.filter(key => !region.includes(key));
+  if (region.length) {
+    params.bounds = { type: 'array', minItems: 4 };
+    if (region.some(key => required.includes(key))) mandatory.push('bounds');
+  }
+  if ('content' in params) mandatory.push('content');
+  return `canvas.${name.slice('canvas_'.length)}(input: ${scriptObject(params, mandatory)}): Promise<${result}>`;
+});
+
+export const localToolContracts = baseToolContracts.map(tool => tool.name === 'canvas_code' ? {
+  ...tool,
+  description: [
+    tool.description,
+    'Methods take ordinary objects. Point = [x, y]; Bounds = [x, y, width, height]; Cell has x, y, width, char and optional semantics, storedStyle, and appearance. CellSlot has kind cell, continuation (with anchor), or empty. Methods return at least the fields below.',
+    ...scriptSignatures,
+    'Exact reads support up to 300×40 Cells. Use nextViewport to continue reading. Rows preserve spaces; join with "\\n" and use raw/replace to copy them. Manage, undo, and clipboard are also available under canvas.',
+  ].join('\n'),
+} : tool);
 
 export const tools = localToolContracts.map(({ readOnly, ...tool }) => ({
   ...tool,
@@ -100,6 +218,10 @@ export const tools = localToolContracts.map(({ readOnly, ...tool }) => ({
 
 export const toolNames = new Set(tools.map(({ name }) => name));
 
-export const permissionFor = (name, input) => name === 'canvas_read' ? 'read'
+export const permissionFor = (name, input) => name === 'canvas_read' || name === 'clipboard_read' ? 'read'
   : name === 'canvas_search' ? 'search'
     : name === 'canvas_manage' && ['list', 'list_pages'].includes(input?.action) ? 'inspect' : 'write';
+
+export const permissionsFor = (name, input) => name === 'canvas_search' && input?.context !== undefined
+  ? ['search', 'read']
+  : [permissionFor(name, input)];

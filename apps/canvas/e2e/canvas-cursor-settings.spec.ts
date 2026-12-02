@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const liveHostImport = `import(performance.getEntriesByType('resource').find(entry =>
-  new URL(entry.name).pathname === '/src/app/compositionRoot.ts').name)`;
-
-const cursorPreference = (page: Page) => page.evaluate<{ shape: string; blink: boolean }>(
-  `${liveHostImport}.then(({getApplicationEditorHost}) =>
-    getApplicationEditorHost().canvasCursor.getSnapshot())`
-);
+const cursorPreference = (page: Page) => page.evaluate(async () => {
+  const entry = performance.getEntriesByType("resource").find(resource =>
+    new URL(resource.name).pathname === "/src/app/compositionRoot.ts"
+  );
+  if (!entry) return null;
+  const { getApplicationEditorHost } = await import(entry.name);
+  return getApplicationEditorHost().canvasCursor.getSnapshot();
+});
 
 async function openCursorSettings(page: Page) {
   await page.getByRole("button", { name: "Open menu" }).click();
@@ -60,4 +61,40 @@ test("Canvas consumes the persisted terminal cursor preference", async ({ page }
   await openCursorSettings(page);
   await expect(page.getByRole("combobox", { name: "Canvas cursor" })).toHaveText("Underline");
   await expect(page.getByRole("checkbox", { name: "Blink cursor" })).not.toBeChecked();
+});
+
+test("all cursor shapes paint visible pixels on a matching wide Cell background", async ({ page }) => {
+  await page.goto("/");
+  const changed = await page.evaluate(async () => {
+    const { drawCanvasCellIndicator } = await import("../src/widgets/canvas-editor/rendering/canvasCellIndicator");
+    const { createGridMapSource } = await import("../src/shared/utils/grid-source");
+    const { DEFAULT_CANVAS_FONT_PROFILE } = await import("../src/shared/fonts/canvas-profile");
+    const source = createGridMapSource(new Map([
+      ["0,0", { char: "界", color: "#8489a1", bgColor: "#cdd6f4", attrs: { inverse: true } }],
+    ]));
+    const canvas = document.createElement("canvas");
+    canvas.width = 36;
+    canvas.height = 30;
+    const ctx = canvas.getContext("2d")!;
+    const sizes = [];
+    for (const shape of ["block", "bar", "underline"] as const) {
+      ctx.fillStyle = "#8489a1";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const before = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      drawCanvasCellIndicator(ctx, { kind: "terminal-cursor", point: { x: 1, y: 0 }, shape, blink: false }, {
+        source, offset: { x: 0, y: 0 }, zoom: 1,
+        artifactPalette: { color: "#cdd6f4", background: "#1e1e2e", grid: "#394054" },
+        palette: {
+          selectionSurface: "#56596d", selectionBorder: "#8489a1",
+          textCursorSurface: "rgb(132 137 161)", textCursorForeground: "#1e1e2e",
+        },
+        fontProfile: DEFAULT_CANVAS_FONT_PROFILE,
+      });
+      const after = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      sizes.push(after.reduce((changed, value, index) => changed + Number(value !== before[index]), 0));
+    }
+    return sizes;
+  });
+  expect(changed).toHaveLength(3);
+  expect(changed.every(size => size > 0)).toBe(true);
 });

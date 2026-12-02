@@ -24,6 +24,6 @@ describe('CharDesk favicon', () => {
     'apps/cell-ui/index.html',
     'apps/docs/reader/root.tsx',
   ])('%s references the shared icon', (path) => {
-    expect(read(path)).toMatch(/<link\s+rel="icon"[^>]*href="(?:\.\/|\/)icon\.svg"/);
+    expect(read(path)).toMatch(/<link\s+rel="icon"[^>]*href="(?:\.\/|\/|%BASE_URL%)icon\.svg"/);
   });
 });

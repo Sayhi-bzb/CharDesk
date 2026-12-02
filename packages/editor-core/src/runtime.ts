@@ -1,3 +1,5 @@
+import type { CanvasContentPatch } from "./markdownBlocks.js";
+
 import { createShapePoints, planDrawingPatch, planForegroundFill } from './drawing/planner.js';
 import {
   DEFAULT_DRAWING_SETTINGS,
@@ -514,7 +516,7 @@ export class FreeformEditorSession {
     focusContent: () => this.#execute('viewport.focus'),
     pasteProvided: (text: string) =>
       this.#execute<ClipboardCommandResult>('clipboard.pasteProvided', text),
-    copy: (options?: { rich?: boolean; ansi?: boolean }) =>
+    copy: (options?: { rich?: boolean; ansi?: boolean; markdown?: boolean }) =>
       this.#execute<ClipboardCommandResult>('clipboard.copy', options),
     cut: () => this.#execute<ClipboardCommandResult>('clipboard.cut'),
     paste: () => this.#execute<ClipboardCommandResult>('clipboard.paste'),
@@ -542,6 +544,7 @@ export class FreeformEditorSession {
       onPasteDiagnostics: (diagnostics) => {
         this.#pasteDiagnostics = diagnostics;
       },
+      getMarkdownBlocks: () => this.documents.getMarkdownBlocksAt(this.documents.getActiveAddress()),
       getState: () => ({
         target: JSON.stringify({
           address: this.documents.getActiveAddress(),
@@ -584,7 +587,9 @@ export class FreeformEditorSession {
   }
   #plainCells(text: string, color = FOREGROUND): RichTextCell[] {
     return parseCharDeskText(text, { syntax: 'plain', defaultStyle: { color } }).cells.map(
-      (cell) => ({ x: cell.x, y: cell.y, char: cell.text, color: cell.color ?? color })
+      (cell) => ({ x: cell.x, y: cell.y, char: cell.text, color: cell.color ?? color,
+        ...(color === FOREGROUND ? { foregroundMode: 'theme' as const } : {}),
+      })
     );
   }
   #pasteCells(cells: readonly RichTextCell[], at?: CellPoint, selectResult = true) {
@@ -810,6 +815,7 @@ export class FreeformEditorSession {
                   ? {
                       rich: 'rich' in input && input.rich === true,
                       ansi: 'ansi' in input && input.ansi === true,
+                      markdown: 'markdown' in input && input.markdown === true,
                     }
                   : undefined;
               request = this.#clipboard.copy(options);
@@ -1177,7 +1183,7 @@ export class FreeformEditorSession {
     return true;
   }
   apply(
-    patch: CellPlanePatch,
+    patch: CanvasContentPatch,
     movedAnchors?: ReturnType<typeof planRangeMoveAnchors>,
     createdAnchors: readonly CanvasAnchorSeed[] = []
   ) {
@@ -1378,7 +1384,7 @@ export class FreeformEditorSession {
       const ranges = getGridSelectionRanges(getStaticGridSelection(this.#interaction));
       this.documents.mutateGridAt(
         this.documents.getActiveAddress(),
-        (grid) => fillGridSelection(grid, this.plane, ranges, text, FOREGROUND),
+        (grid) => fillGridSelection(grid, this.plane, ranges, text, FOREGROUND, { foregroundMode: 'theme' }),
         'save'
       );
       this.#lastTyped = null;
@@ -1428,6 +1434,7 @@ export class FreeformEditorSession {
         ...span,
         x: (row.y === 0 ? origin.x : this.#inputColumn) + span.x,
         color: span.color ?? FOREGROUND,
+        foregroundMode: 'theme' as const,
       })),
     }));
     this.apply(prepareCanvasRowsWrite({ x: 0, y: 0 }, rows, 'replace').patch);

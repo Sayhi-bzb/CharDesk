@@ -29,7 +29,6 @@ import {
   isCellPlaneOperation,
   toLegacyCellPlaneOperation,
   type CellPlaneOperation,
-  type CellPlanePatch,
   type CanvasSurfaceReader,
 } from '@chardesk/cell-plane';
 import { areJsonValuesEqual } from './equality.js';
@@ -52,6 +51,9 @@ import {
 import { CanvasHistoryJournal } from './CanvasHistoryJournal.js';
 import { CanvasMutationPerformance } from './CanvasMutationPerformance.js';
 import type { CanvasMutationEnvelope } from './canvasMutationEnvelope.js';
+
+import { containsMarkdownBounds, intersectsMarkdownBounds, liveMarkdownBlocks, makeMarkdownBlock, markdownBlockProof,
+  readMarkdownBlock, type CanvasContentPatch, type MarkdownBlock, type MarkdownBlockChange } from './markdownBlocks.js';
 
 export type CanvasHistoryMode = 'save' | 'merge' | 'none' | 'reset';
 export type CanvasHistoryCommitReceipt = Readonly<{
@@ -241,7 +243,7 @@ export class CanvasDocumentRegistry {
 
   commitContentPatchAt = (
     address: CanvasDocumentAddress,
-    patch: CellPlanePatch,
+    patch: CanvasContentPatch,
     options: { baseVersion: string; operationId?: string }
   ) =>
     this.#contentCommits.run(() => {
@@ -267,7 +269,7 @@ export class CanvasDocumentRegistry {
     if (!document || !page) throw new Error(`Canvas page not found: ${address.pageId}`);
     const version = this.getContentVersion(address.documentId);
     const index = new CellPlaneIndex(structuredClone(page.operations.toArray()));
-    return { version, reader: index as CanvasSurfaceReader, dispose: () => index.dispose() };
+    return { version, reader: index as CanvasSurfaceReader, markdownBlocks: liveMarkdownBlocks(page.markdownBlocks.values(), index), dispose: () => index.dispose() };
   };
 
   forkContentDocument = (documentId: string) => {
@@ -582,6 +584,13 @@ export class CanvasDocumentRegistry {
   getPageDescriptor = (documentId: string, pageId: string) =>
     this.#documents.get(documentId)?.pages.get(pageId)?.descriptor ?? null;
 
+  getMarkdownBlocksAt = (address: CanvasDocumentAddress): MarkdownBlock[] => {
+    const document = this.#documents.get(address.documentId);
+    const page = document?.pages.get(address.pageId);
+    return document && page?.markdownBlocks.size
+      ? liveMarkdownBlocks(page.markdownBlocks.values(), this.#ensurePageIndex(document, page)) : [];
+  };
+
   getDocumentDraft = (documentId = this.#active.id): CanvasDocumentDraft | null => {
     const document = this.#documents.get(documentId);
     if (!document) return null;
@@ -601,6 +610,7 @@ export class CanvasDocumentRegistry {
             ...page.descriptor,
             grid: Array.from(this.#ensurePageIndex(document, page).materialize()),
             anchors: this.getAnchorsAt({ documentId, pageId }),
+            ...(page.markdownBlocks.size ? { markdownBlocks: this.getMarkdownBlocksAt({ documentId, pageId }) } : {}),
           },
         ];
       }),
@@ -667,6 +677,7 @@ export class CanvasDocumentRegistry {
           ...page.descriptor,
           grid,
           anchors: this.getAnchorsAt({ documentId: id, pageId: page.descriptor.id }),
+          ...(page.markdownBlocks.size ? { markdownBlocks: this.getMarkdownBlocksAt({ documentId: id, pageId: page.descriptor.id }) } : {}),
         },
       ],
     };
@@ -743,6 +754,7 @@ export class CanvasDocumentRegistry {
       const previousOrder = readCanvasPageOrder(document.root);
       document.doc.transact(() => {
         readCanvasYPage(document.root, pageId)?.anchors.clear();
+        readCanvasYPage(document.root, pageId)?.markdownBlocks.clear();
         document.root.pages.delete(pageId);
         const index = document.root.pageOrder.toArray().indexOf(pageId);
         if (index >= 0) document.root.pageOrder.delete(index, 1);
@@ -838,6 +850,7 @@ export class CanvasDocumentRegistry {
             id: sharedPageId,
             grid: Array.from(this.#ensurePageIndex(document, activePage).materialize()),
             anchors: this.getAnchorsAt({ documentId: id, pageId: activePage.descriptor.id }),
+            markdownBlocks: this.getMarkdownBlocksAt({ documentId: id, pageId: activePage.descriptor.id }),
           };
 
     document.doc.transact(() => {
@@ -847,6 +860,7 @@ export class CanvasDocumentRegistry {
       ) {
         for (const pageId of readCanvasPageOrder(document.root)) {
           readCanvasYPage(document.root, pageId)?.anchors.clear();
+          readCanvasYPage(document.root, pageId)?.markdownBlocks.clear();
         }
         document.root.pages.clear();
         document.root.pageOrder.delete(0, document.root.pageOrder.length);
@@ -1145,6 +1159,8 @@ export class CanvasDocumentRegistry {
             ? new Map(this.getAnchorsAt(address).map((anchor) => [anchor.id, anchor]))
             : new Map<string, CanvasAnchor>();
           let anchorChanges: CanvasAnchorChange[] = [];
+          const markdownBefore = new Map(page.markdownBlocks.entries());
+          let markdownChanges: MarkdownBlockChange[] = [];
           if (timings) timings.forwardEncodeMs = performance.now() - forwardStartedAt;
           if (operation) {
             const pushStartedAt = profiling ? performance.now() : 0;
@@ -1154,6 +1170,11 @@ export class CanvasDocumentRegistry {
                 : operation,
             ]);
             if (timings) timings.yjsPushMs = performance.now() - pushStartedAt;
+            if (markdownBefore.size > 0) markdownChanges = this.#updateMarkdownBlocks(page, operation, { rows: [] },
+              point => {
+                const change = changes.get(GridManager.toKey(point.x, point.y));
+                return change ? change.after : reader.getCell(point);
+              });
             if (page.anchors.size > 0) {
               const changedRows = new Set(
                 Array.from(changes.keys(), (key) => GridManager.fromKey(key).y)
@@ -1188,6 +1209,7 @@ export class CanvasDocumentRegistry {
             if (inverse) {
               const historyStartedAt = profiling ? performance.now() : 0;
               const mode = normalizeHistoryMode(history);
+              const markdownInverse = markdownChanges.map(({ id }) => ({ id, value: markdownBefore.get(id) ?? null }));
               if (anchorChanges.length > 0) {
                 this.#captureAnchorHistory(
                   address,
@@ -1195,9 +1217,9 @@ export class CanvasDocumentRegistry {
                   anchorChanges.map(({ id }) => ({ id, value: anchorBefore.get(id) ?? null })),
                   mode,
                   operation,
-                  inverse
+                  inverse, markdownChanges, markdownInverse
                 );
-              } else this.#captureHistory(address, operation, inverse, mode);
+              } else this.#captureHistory(address, operation, inverse, mode, markdownChanges, markdownInverse);
               if (timings) {
                 timings.historyCaptureMs = performance.now() - historyStartedAt;
               }
@@ -1251,12 +1273,12 @@ export class CanvasDocumentRegistry {
       return result;
     });
 
-  applyCellPlanePatch = (patch: CellPlanePatch, history: CanvasHistoryMode | boolean = 'save') =>
+  applyCellPlanePatch = (patch: CanvasContentPatch, history: CanvasHistoryMode | boolean = 'save') =>
     this.applyCellPlanePatchAt(this.getActiveAddress(), patch, history);
 
   applyCellPlanePatchAt = (
     address: CanvasDocumentAddress,
-    patch: CellPlanePatch,
+    patch: CanvasContentPatch,
     history: CanvasHistoryMode | boolean = 'save',
     movedAnchors?: Readonly<{
       ids: readonly string[];
@@ -1275,12 +1297,27 @@ export class CanvasDocumentRegistry {
         `${document.doc.clientID}:${this.#operationSequence++}`,
         patch
       );
-      if (!operation) return null;
+      if (!operation) {
+        if (patch.replaceMarkdownBlocks) {
+          const before = new Map(page.markdownBlocks);
+          const next = new Map(liveMarkdownBlocks(patch.replaceMarkdownBlocks, this.#ensurePageIndex(document, page)).map(block => [block.id, block]));
+          const ids = [...new Set([...before.keys(), ...next.keys()])].filter(id => !areJsonValuesEqual(before.get(id), next.get(id)));
+          if (ids.length) {
+            const forward = ids.map(id => ({ id, value: next.get(id) ?? null }));
+            this.runTransactionAt(address, () => this.#applyMarkdownBlockChanges(page, forward), history);
+            this.#captureAnchorHistory(address, [], [], normalizeHistoryMode(history), undefined, undefined,
+              forward, ids.map(id => ({ id, value: before.get(id) ?? null })));
+          }
+        }
+        return null;
+      }
       const inverse = this.#createInverseCellPlaneOperation(document, page, operation);
       const anchorBefore = new Map(this.getAnchorsAt(address).map((anchor) => [anchor.id, anchor]));
       let anchorChanges: CanvasAnchorChange[] = [];
+      const markdownBefore = new Map(page.markdownBlocks.entries());
+      let markdownChanges: MarkdownBlockChange[] = [];
       const projected =
-        page.anchors.size > 0 || createdAnchors.length > 0
+        page.anchors.size > 0 || createdAnchors.length > 0 || markdownBefore.size > 0 || patch.markdownBlocks?.length || patch.replaceMarkdownBlocks
           ? this.#projectOperationCells(document, page, operation)
           : null;
       try {
@@ -1293,6 +1330,7 @@ export class CanvasDocumentRegistry {
                 : operation,
             ]);
             if (projected) {
+              markdownChanges = this.#updateMarkdownBlocks(page, operation, patch, projected.getCell);
               anchorChanges = this.#refreshAnchorsAfterContent(
                 page,
                 projected.getCell,
@@ -1313,23 +1351,24 @@ export class CanvasDocumentRegistry {
       } finally {
         projected?.dispose();
       }
-      if (inverse) {
+      if (inverse || markdownChanges.length) {
         const mode = normalizeHistoryMode(history);
-        if (anchorChanges.length > 0)
+        const markdownInverse = markdownChanges.map(({ id }) => ({ id, value: markdownBefore.get(id) ?? null }));
+        if (anchorChanges.length > 0 || !inverse)
           this.#captureAnchorHistory(
             address,
             anchorChanges,
             anchorChanges.map(({ id }) => ({ id, value: anchorBefore.get(id) ?? null })),
             mode,
-            operation,
-            inverse
+            inverse ? operation : undefined,
+            inverse, markdownChanges, markdownInverse
           );
-        else this.#captureHistory(address, operation, inverse, mode);
+        else this.#captureHistory(address, operation, inverse, mode, markdownChanges, markdownInverse);
       }
       this.#emitMutation(
         anchorChanges.length > 0
-          ? { kind: 'anchors', ...address, changes: anchorChanges, operation }
-          : { kind: 'cell-plane', ...address, operation },
+          ? { kind: 'anchors', ...address, changes: anchorChanges, operation, markdownChanges }
+          : { kind: 'cell-plane', ...address, operation, markdownChanges },
         inverse
       );
       return operation;
@@ -1345,6 +1384,7 @@ export class CanvasDocumentRegistry {
         () => {
           page.operations.delete(0, page.operations.length);
           page.anchors.clear();
+          page.markdownBlocks.clear();
           const bootstrap = gridEntriesToCellPlaneOperation(
             `bootstrap:${address.documentId}:${address.pageId}:${this.#operationSequence++}`,
             entries
@@ -1523,6 +1563,21 @@ export class CanvasDocumentRegistry {
           document.cellPlaneIndex = runtime.cellPlaneIndex;
         }
       }
+      if (!event.transaction.local && runtime.markdownBlocks.size) {
+        const index = runtime.cellPlaneIndex ?? rebuildContentIndex();
+        try {
+          const invalid: string[] = [];
+          for (const [id, raw] of runtime.markdownBlocks) {
+            const block = readMarkdownBlock(raw);
+            if (!block || markdownBlockProof(index, block.bounds) !== block.proof) invalid.push(id);
+          }
+          if (invalid.length) document.doc.transact(() => {
+            invalid.forEach(id => runtime.markdownBlocks.delete(id));
+          }, HISTORY_IGNORED_ORIGIN);
+        } finally {
+          if (index !== runtime.cellPlaneIndex) index.dispose();
+        }
+      }
     };
     operations.observe(observeOperations);
     const notify = () => {
@@ -1674,6 +1729,7 @@ export class CanvasDocumentRegistry {
     document.doc.transact(() => {
       for (const pageId of readCanvasPageOrder(document.root)) {
         readCanvasYPage(document.root, pageId)?.anchors.clear();
+        readCanvasYPage(document.root, pageId)?.markdownBlocks.clear();
       }
       document.root.pages.clear();
       document.root.pageOrder.delete(0, document.root.pageOrder.length);
@@ -1746,18 +1802,82 @@ export class CanvasDocumentRegistry {
     address: CanvasDocumentAddress,
     forward: CellPlaneOperation,
     inverse: CellPlaneOperation,
-    mode: CanvasHistoryMode
+    mode: CanvasHistoryMode,
+    markdownChanges?: readonly MarkdownBlockChange[],
+    markdownInverse?: readonly MarkdownBlockChange[]
   ) {
     if (mode !== 'save' && mode !== 'merge') return;
     this.#historyJournal.capture(
       this.#historyKey(address),
       {
-        forward: { kind: 'cell-plane', ...address, operation: forward },
-        inverse: { kind: 'cell-plane', ...address, operation: inverse },
+        forward: { kind: 'cell-plane', ...address, operation: forward, ...(markdownChanges?.length ? { markdownChanges } : {}) },
+        inverse: { kind: 'cell-plane', ...address, operation: inverse, ...(markdownInverse?.length ? { markdownChanges: markdownInverse } : {}) },
       },
       mode
     );
     if (address.documentId === this.#active.id) this.#emitHistory();
+  }
+
+  #applyMarkdownBlockChanges(page: CanvasPageRuntime, changes: readonly MarkdownBlockChange[]) {
+    for (const { id, value } of changes) {
+      if (value) page.markdownBlocks.set(id, value);
+      else page.markdownBlocks.delete(id);
+    }
+  }
+
+  #updateMarkdownBlocks(
+    page: CanvasPageRuntime,
+    operation: CellPlaneOperation,
+    patch: CanvasContentPatch,
+    get: (point: Point) => GridCell | undefined,
+  ): MarkdownBlockChange[] {
+    const reader = {
+      get,
+      getContentBounds: () => null,
+      visit(bounds: import('@chardesk/cell-plane/types').NodeBounds, fn: (x: number, y: number, cell: GridCell) => void) {
+        for (let y = bounds.y; y < bounds.y + bounds.height; y++)
+          for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+            const cell = get({ x, y });
+            if (cell) fn(x, y, cell);
+          }
+      },
+    };
+    const changes = new Map<string, MarkdownBlock | null>();
+    const affected = { ...operation.bounds, x: operation.bounds.x - 1, width: operation.bounds.width + 2 };
+    const move = patch.moveMarkdownBlocks;
+    for (const [id, raw] of page.markdownBlocks) {
+      const block = readMarkdownBlock(raw);
+      if (!block || patch.replaceMarkdownBlocks) {
+        changes.set(id, null);
+      } else if (move && containsMarkdownBounds(move.source, block.bounds)) {
+        const bounds = { ...block.bounds, x: block.bounds.x + move.delta.x, y: block.bounds.y + move.delta.y };
+        changes.set(id, markdownBlockProof(reader, bounds) === block.proof ? { ...block, bounds } : null);
+      } else if ((move && intersectsMarkdownBounds(move.source, block.bounds)) ||
+        (intersectsMarkdownBounds(block.bounds, affected) && markdownBlockProof(reader, block.bounds) !== block.proof)) {
+        changes.set(id, null);
+      }
+    }
+    if (move) {
+      const moved = Array.from(changes.values()).filter((value): value is MarkdownBlock => value !== null);
+      for (const [id, block] of page.markdownBlocks) {
+        const before = readMarkdownBlock(block);
+        if (before && !changes.has(id) && moved.some(value => intersectsMarkdownBounds(before.bounds, value.bounds)))
+          changes.set(id, null);
+      }
+    }
+    for (const block of liveMarkdownBlocks(patch.replaceMarkdownBlocks ?? [], reader))
+      changes.set(block.id, block);
+    for (const [index, seed] of (patch.markdownBlocks ?? []).entries()) {
+      const block = makeMarkdownBlock(seed, operation.id + ':' + index, reader);
+      if (!block) continue;
+      for (const [id, previous] of page.markdownBlocks) {
+        if (intersectsMarkdownBounds(previous.bounds, block.bounds)) changes.set(id, null);
+      }
+      changes.set(block.id, block);
+    }
+    const result = Array.from(changes, ([id, value]) => ({ id, value }));
+    this.#applyMarkdownBlockChanges(page, result);
+    return result;
   }
 
   #applyAnchorChanges(page: CanvasPageRuntime, changes: readonly CanvasAnchorChange[]) {
@@ -1839,7 +1959,9 @@ export class CanvasDocumentRegistry {
     inverse: readonly CanvasAnchorChange[],
     mode: CanvasHistoryMode,
     operation?: CellPlaneOperation,
-    inverseOperation?: CellPlaneOperation | null
+    inverseOperation?: CellPlaneOperation | null,
+    markdownChanges?: readonly MarkdownBlockChange[],
+    markdownInverse?: readonly MarkdownBlockChange[]
   ) {
     if (mode !== 'save' && mode !== 'merge') return;
     this.#historyJournal.capture(
@@ -1849,12 +1971,14 @@ export class CanvasDocumentRegistry {
           kind: 'anchors',
           ...address,
           changes: forward,
+          ...(markdownChanges?.length ? { markdownChanges } : {}),
           ...(operation ? { operation } : {}),
         },
         inverse: {
           kind: 'anchors',
           ...address,
           changes: inverse,
+          ...(markdownInverse?.length ? { markdownChanges: markdownInverse } : {}),
           ...(inverseOperation ? { operation: inverseOperation } : {}),
         },
       },
@@ -1992,12 +2116,14 @@ export class CanvasDocumentRegistry {
       const page = document.pages.get(envelope.pageId);
       if (!page || page.descriptor.kind !== 'cell-plane') return;
       document.doc.transact(
-        () =>
+        () => {
           page.operations.push([
             document.operationFormat === 'legacy'
               ? toLegacyCellPlaneOperation(envelope.operation)
               : envelope.operation,
-          ]),
+          ]);
+          this.#applyMarkdownBlockChanges(page, envelope.markdownChanges ?? []);
+        },
         HISTORY_IGNORED_ORIGIN
       );
       this.#emitMutation(envelope);
@@ -2014,6 +2140,7 @@ export class CanvasDocumentRegistry {
               : envelope.operation,
           ]);
         this.#applyAnchorChanges(page, envelope.changes);
+        this.#applyMarkdownBlockChanges(page, envelope.markdownChanges ?? []);
       }, HISTORY_IGNORED_ORIGIN);
       this.#emitMutation(envelope);
       return;
@@ -2045,6 +2172,7 @@ export class CanvasDocumentRegistry {
     if (envelope.kind === 'page-delete') {
       document.doc.transact(() => {
         readCanvasYPage(document.root, envelope.pageId)?.anchors.clear();
+        readCanvasYPage(document.root, envelope.pageId)?.markdownBlocks.clear();
         document.root.pages.delete(envelope.pageId);
         const index = document.root.pageOrder.toArray().indexOf(envelope.pageId);
         if (index >= 0) document.root.pageOrder.delete(index, 1);

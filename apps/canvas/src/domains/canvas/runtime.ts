@@ -31,6 +31,7 @@ import {
 import { CanvasViewportRuntime, normalizeCanvasViewport } from "./viewportRuntime";
 import type { CanvasState, CanvasStateStore } from "./state/interfaces";
 import type { CanvasStateCommitCoordinator } from "./state/CanvasStateCommitCoordinator";
+import { GridManager } from "@/shared/utils/grid";
 import {
   searchCanvasSurface,
   type CanvasSearchOptions,
@@ -92,6 +93,8 @@ export type CanvasSessionMaterialization = {
   name: string;
   mode: CanvasMode;
   pageId?: string;
+  version?: string;
+  markdownBlocks?: import('@chardesk/editor-core/markdownBlocks').MarkdownBlock[];
   surface: CanvasSurfaceReader;
   slideDeck: SlideDeckSnapshot | null;
 };
@@ -239,6 +242,14 @@ export class CanvasRuntime {
     return snapshot ? searchCanvasSurface(snapshot.surface, query, options) : null;
   };
 
+  getReadViewportOrigin = (canvasId: string, pageId?: string) => {
+    const state = this.getState();
+    if (state.activeCanvasId !== canvasId || (pageId !== undefined && state.slideDeck?.activeSlideId !== pageId))
+      return undefined;
+    const viewport = this.viewport.getBoundSnapshot();
+    return viewport && GridManager.screenToGrid(0, 0, viewport.offset.x, viewport.offset.y, viewport.zoom);
+  };
+
   materializeSession = async (
     sessionId: string,
     pageId?: string,
@@ -270,10 +281,12 @@ export class CanvasRuntime {
       if (!activeSlide) return null;
       return {
         id: session.id,
+        version: this.documents.getContentVersion(session.id),
         name: session.name,
         mode: session.mode,
         pageId: activeSlide.id,
         surface: createGridSurfaceReader(new Map(activeSlide?.grid ?? [])),
+        markdownBlocks: this.documents.getMarkdownBlocksAt({ documentId: session.id, pageId: activeSlide.id }),
         slideDeck,
       };
     }
@@ -283,6 +296,7 @@ export class CanvasRuntime {
       if (!surface) return null;
       return {
         id: session.id,
+        version: this.documents.getContentVersion(session.id),
         name: session.name,
         mode: session.mode,
         surface,
@@ -295,9 +309,11 @@ export class CanvasRuntime {
     if (!seed) return null;
     return {
       id: session.id,
+      version: this.documents.getContentVersion(session.id),
       name: session.name,
       mode: session.mode,
       surface: createGridSurfaceReader(new Map(seed.grid)),
+      markdownBlocks: this.documents.getMarkdownBlocksAt({ documentId: session.id, pageId: this.documents.getDocumentAddress(session.id)!.pageId }),
       document: this.documents.getDocumentDraft(session.id),
       slideDeck: null,
     };

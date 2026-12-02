@@ -1,0 +1,29 @@
+[package]
+name = "chardesk-codex-layout"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+codex-mermaid = { path = "mermaid" }
+itertools = "0.14"
+pulldown-cmark = { version = "=0.10.3", default-features = false, features = ["html"] }
+ratatui = { version = "=0.30.2", default-features = false, features = ["unstable-rendered-line-info", "underline-color"] }
+regex-lite = "0.1.8"
+serde_json = "1"
+syntect = { version = "=5.3.0", default-features = false, features = ["parsing", "plist-load", "regex-fancy"] }
+textwrap = "0.16.2"
+tracing = "0.1"
+two-face = { version = "=0.5.1", default-features = false, features = ["syntect-fancy"] }
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
+url = "2"
+urlencoding = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

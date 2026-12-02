@@ -35,9 +35,10 @@ concurrency and recovery guarantees.
 
 The demo opens in **Hand**. The header contains Settings, Minimap and Sessions;
 the footer Dock contains Edit, Hand and Style. Click any control. Tab/Shift+Tab cycles only the footer Edit, Hand and Style
-controls; Enter/Space activates the focused control. Settings, Minimap, Sessions, Edit and Hand
-have no default direct shortcuts; Settings can assign them. Drawing tools are explicit choices within
-Edit; choose Dock Edit to return to text/selection.
+controls; Enter/Space activates the focused control. See the
+[terminal manual](../../apps/docs/content/manual/terminal.mdx#common-actions) for keyboard entry
+to Edit, cancellation and quitting. Drawing tools are explicit choices within Edit.
+Choose Dock Edit to return to text/selection.
 
 | Control                                                       | Action                                                           |
 | ------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -49,7 +50,6 @@ Edit; choose Dock Edit to return to text/selection.
 | Click inside an existing range                                | Collapse selection and place cursor                              |
 | Type one character in a range                                 | Fill the selected range                                          |
 | Arrows / Ctrl+arrows in Edit                                  | Move cursor / selected range                                     |
-| Esc                                                           | Cancel live drag first, otherwise clear selection; keep the tool |
 | Enter in Edit                                                 | Newline                                                          |
 | Tab / Shift+Tab                                               | Focus next / previous footer Edit, Hand or Style control         |
 | Enter / Space with control focus                              | Run focused button                                               |
@@ -59,7 +59,6 @@ Edit; choose Dock Edit to return to text/selection.
 | Home / F5                                                     | Go to origin / locate content                                    |
 | F1                                                            | Help with platform-specific shortcuts                            |
 | Right-click / Shift+F10                                       | Open the canvas action menu                                      |
-| Ctrl+Q                                                        | Automatically save all documents and quit                        |
 
 All printable letters, including `i/h/m/I/H/M`, are text in Edit while the canvas
 has focus. Header/footer control focus consumes typing and paste; clicking the canvas returns focus.
@@ -68,8 +67,7 @@ move forward or backward. Without a visible tool button, entry uses the first
 or last available button for that direction.
 Tab no longer inserts a tab stop; pasted tabs retain their text behavior.
 Control focus is transient Host state and is not saved in documents or recovery views.
-Click, Escape,
-undo and paste keep the selected tool. Clipboard paste works in either tool and
+Click, undo and paste keep the selected tool. Clipboard paste works in either tool and
 selects its result. Help, focus loss, resize and tool changes cancel active drags.
 
 ### Range input
@@ -487,7 +485,7 @@ switches sections; ↑↓ selects a row; ←→, Enter or clicking a row changes
 Escape or clicking outside closes the dialog. Existing pickers keep their local F11 actions.
 
 Appearance configures **Language** (Follow system / 简体中文 / English), the native
-cursor shape/blink and terminal palette selection background (see [appearance behavior](#terminal-appearance)); Navigation configures the pan step; Paste configures format detection.
+cursor shape/blink, **Theme**, and the selection background (see [appearance behavior](#terminal-appearance)); Navigation configures the pan step; Paste configures format detection.
 Shortcuts searches the shared command/keymap catalog. Enter edits a binding;
 F5 records a replacement of up to two strokes, Enter saves, and Esc cancels.
 Bindings can also be typed; use `/` between alternatives and a space between
@@ -532,16 +530,16 @@ and [rendering/configuration](src/textSettings.test.ts).
 
 ### Terminal appearance
 
-The Host follows terminal colors. [`TerminalAppearanceRuntime`](src/appearance.ts)
-owns one snapshot and revision for native colors, cursor preferences, content
-colors and resolved RGB. Canvas, menus, panels and Minimap consume its semantic
+[`TerminalAppearanceRuntime`](src/appearance.ts) resolves Automatic from the
+terminal and applies named or imported themes to the whole TUI. The snapshot
+includes the terminal palette, active UI colors, and resolved Canvas colors. Canvas, menus, panels and Minimap consume its semantic
 roles. Default text uses the shared [artifact foreground rule](../../packages/cell-plane/src/artifact-style.ts);
 literal document colors and explicit backgrounds remain unchanged.
 
 **Terminal + Settings**\
 　↓ [OpenTUI attachment](src/appearanceHost.ts)\
 **Appearance snapshot + revision**\
-　├→ Screen: native default / ANSI references\
+　├→ Screen: active theme colors or native defaults in Automatic\
 　├→ Paste and template preview: content colors\
 　└→ PNG: resolved RGB captured for the operation
 
@@ -553,8 +551,8 @@ newer state. Some terminals do not report theme changes: use **Settings → Appe
 unknown; screen drawing does not depend on RGB detection succeeding.
 
 New settings default selection background to **Auto contrast**, choosing an ANSI
-slot from the terminal palette. Explicit gray/blue/cyan choices and existing saved
-choices remain authoritative. Borders and the Minimap viewport outline adapt to available contrast.
+slot from the terminal palette in Automatic and a contrast color from the
+active theme otherwise. Explicit gray, blue, and cyan choices use the active palette. Borders and the Minimap viewport outline adapt to available contrast.
 Document text keeps its own foreground even inside a selection; uniform coverage
 includes wide-character followers and empty cells.
 
@@ -562,8 +560,8 @@ Paste captures the appearance before compiling through the shared Markdown theme
 builder. Without terminal RGB, semantic styles inherit the canonical foreground,
 retain attributes and report a diagnostic. Authored ANSI/native documents retain
 their colors. Template previews follow appearance until placement; insertion
-materializes that preview's colors in one undoable write. Existing generated
-content is never recolored by a later Host theme change.
+materializes that preview's colors in one undoable write. Markdown retains theme references and follows the active theme. Authored RGB
+keeps its stored color.
 
 PNG captures resolved terminal foreground/background and checks the appearance
 revision before clipboard delivery. Unavailable RGB fails explicitly. Appearance
@@ -683,8 +681,8 @@ bun run start --snapshot
   [Shared command settling](../../packages/editor-core/README.md) owns that transition.
 - Host colors use terminal defaults and ANSI palette entries; selection/search highlights
   use a uniform terminal palette background selected by [Appearance](#terminal-appearance), without inverse.
-  The active cell uses only the terminal's native cursor (block by default). Document and link
-  underlines remain content styles. Explicit document colors stay in the document.
+  The active cell gets a full-width background highlight. Text entry uses the configured
+  native cursor shape. Document and link underlines remain content styles.
 - If OpenTUI measures a glyph differently from the protocol, the presenter uses
   width-preserving `?` placeholders and reports it. Saving retains original text.
   [Warp's grid advances per code point](https://github.com/warpdotdev/warp/blob/master/app/src/terminal/model/grid/ansi_handler.rs),

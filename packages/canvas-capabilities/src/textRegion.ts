@@ -10,7 +10,11 @@ export const isCanvasCellOccupied = (cell: GridCell) =>
   cell.attrs?.underline === true ||
   cell.attrs?.strike === true;
 
-export const readCanvasTextRegion = (surface: CanvasSurfaceReader, bounds: NodeBounds) => {
+export const readCanvasTextRegion = (
+  surface: CanvasSurfaceReader,
+  bounds: NodeBounds,
+  { includeWhitespace = false } = {}
+) => {
   const text = Array.from({ length: bounds.height }, () => Array<string>(bounds.width).fill(' '));
   const cells: CharDeskStyleNoteCell[] = [];
   for (const row of surface.rows(bounds))
@@ -27,7 +31,7 @@ export const readCanvasTextRegion = (surface: CanvasSurfaceReader, bounds: NodeB
           x + width <= bounds.x + bounds.width
         ) {
           cells.push({ ...cell, x, y: row.y, width });
-          if (isCanvasCellOccupied(cell)) {
+          if (includeWhitespace || isCanvasCellOccupied(cell)) {
             text[localY][x - bounds.x] = cell.char;
             for (let offset = 1; offset < width; offset++) text[localY][x - bounds.x + offset] = '';
           }

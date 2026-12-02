@@ -1,3 +1,4 @@
+import { offsetMarkdownBlocks } from '@chardesk/editor-core/markdownBlocks';
 import { filterRichPasteCells } from "@chardesk/editor-core/clipboard/richCells";
 import { selectWrittenBounds } from "@chardesk/editor-core/selection/commands";
 import { advanceStaticGridTextInput } from "@chardesk/editor-core/selection/static-grid-input-session";
@@ -212,7 +213,7 @@ export const createCanvasTextCommands = (
       const staticGrid = current.interaction.staticGrid;
       const textCursor = getStaticGridCursor(staticGrid);
       const inputSession = staticGrid.mode === "text-edit" ? staticGrid.session : null;
-      const { brushColor, canvasMode } = current;
+      const { brushColor, brushForegroundMode, canvasMode } = current;
 
       const normalized = str.replace(/\r\n?/g, "\n");
       const graphemes = splitGraphemes(normalized);
@@ -258,7 +259,10 @@ export const createCanvasTextCommands = (
           resolveEditorDocumentAddress(documents, current),
           (gridWriter) => {
             writes.forEach(({ point, char }) => {
-              placeCharInYMap(gridWriter, point.x, point.y, char, brushColor, options);
+              placeCharInYMap(gridWriter, point.x, point.y, char, brushColor, {
+                ...options,
+                foregroundMode: brushColor === "#000000" ? brushForegroundMode ?? "theme" : undefined,
+              });
             });
           },
           commits.getDocumentHistoryMode()
@@ -324,6 +328,9 @@ export const createCanvasTextCommands = (
               cell.char,
               {
                 color: cell.color,
+                foregroundMode: cell.foregroundMode,
+                foregroundRef: cell.foregroundRef,
+                backgroundRef: cell.backgroundRef,
                 ...(cell.bgColor ? { bgColor: cell.bgColor } : {}),
                 ...(cell.attrs ? { attrs: cell.attrs } : {}),
                 ...(cell.href ? { href: cell.href } : {}),
@@ -367,6 +374,7 @@ export const createCanvasTextCommands = (
       const operation = documents.applyCellPlanePatchAt(
         resolveEditorDocumentAddress(documents, state),
         {
+          markdownBlocks: offsetMarkdownBlocks(rows.flatMap(row => row.markdownBlock ? [row.markdownBlock] : []), basePos),
           rows: rows.map((row) => ({
             y: basePos.y + row.y,
             erase: [],
@@ -374,10 +382,13 @@ export const createCanvasTextCommands = (
               x: basePos.x + span.x,
               text: span.text,
               color: span.color,
+              foregroundMode: span.foregroundMode,
+              foregroundRef: span.foregroundRef,
+              backgroundRef: span.backgroundRef,
               ...(span.bgColor ? { bgColor: span.bgColor } : {}),
               ...(span.attrs ? { attrs: span.attrs } : {}),
               ...(span.href ? { href: span.href } : {}),
-              preserveTargetBackground: true,
+              preserveTargetBackground: span.bgColor === undefined && span.backgroundRef === undefined,
             })),
           })),
         },

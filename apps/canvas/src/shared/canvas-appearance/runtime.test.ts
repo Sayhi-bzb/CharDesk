@@ -38,6 +38,7 @@ describe("CanvasAppearanceRuntime", () => {
       resolvedTheme: "dark",
       visualTheme,
       palette: { color: "#eee", background: "#111", grid: "#222" },
+      hostPalette: { color: "#eee", background: "#111", grid: "#222" },
       revision: 1,
     });
     expect(listener).toHaveBeenCalledOnce();

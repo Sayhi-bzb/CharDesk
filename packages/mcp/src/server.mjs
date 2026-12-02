@@ -32,6 +32,17 @@ process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 mcp.onclose = stop;
 
+function toolResult(name, result) {
+  const blocks = Array.isArray(result?.contentBlocks)
+    ? result.contentBlocks.map(({ type, mimeType, data, text }) =>
+        type === 'image' ? { type, mimeType, data } : { type: 'text', text })
+    : [{ type: 'text', text: JSON.stringify(result) }];
+  const structuredContent = name === 'canvas_read' && Array.isArray(result?.contentBlocks)
+    ? Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'contentBlocks'))
+    : result;
+  return { content: blocks, structuredContent, isError: result?.ok === false };
+}
+
 mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 mcp.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
   const input = params.arguments || {};
@@ -40,7 +51,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
     const signal = AbortSignal.any([lifecycle.signal, extra.signal]);
     if (process.env.CHARDESK_MCP_BACKEND === 'local') {
       const result = await callLocal(params.name, input, signal);
-      return {content:Array.isArray(result?.contentBlocks)?result.contentBlocks.map(block=>block.type==='note'?{type:'text',text:block.text}:block):[{type:'text',text:JSON.stringify(result)}],structuredContent:result,isError:result?.ok===false};
+      return toolResult(params.name, result);
     }
     const broker = await connection.ensure(signal);
     signal.throwIfAborted();
@@ -57,11 +68,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
     }
     if (response.body?.error) throw new BridgeError(response.body.error.code, response.body.error.message, response.status);
     if (response.status !== 200 || !response.body || !Object.hasOwn(response.body, 'result')) throw new BridgeError('invalid_response', 'Local MCP returned an invalid result.', 502);
-    const result = response.body.result;
-    const blocks = Array.isArray(result?.contentBlocks)
-      ? result.contentBlocks.map((block) => block.type === 'note' ? { type: 'text', text: block.text } : block)
-      : [{ type: 'text', text: JSON.stringify(result) }];
-    return { content: blocks, structuredContent: result, isError: result?.ok === false };
+    return toolResult(params.name, response.body.result);
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: `[${error.code || 'bridge_unavailable'}] ${error.message || 'Canvas request failed.'}` }] };
   }

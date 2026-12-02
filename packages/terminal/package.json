@@ -15,6 +15,7 @@
     "@chardesk/cell-plane": "*",
     "@chardesk/character-library": "*",
     "@chardesk/chargraph": "*",
+    "@chardesk/collaboration-protocol": "*",
     "@chardesk/document": "*",
     "@chardesk/editor-core": "*",
     "@chardesk/editor-input": "*",
@@ -26,6 +27,7 @@
     "@napi-rs/clipboard": "1.1.4",
     "@opentui/core": "0.8.0",
     "@teddyzhu/clipboard": "0.0.12",
-    "@chardesk/local-runtime": "*"
+    "@chardesk/local-runtime": "*",
+    "y-protocols": "^1.0.7"
   }
 }

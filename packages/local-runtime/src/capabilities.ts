@@ -14,6 +14,7 @@ import {
 import { CHARDESK_CONTENT_THEMES } from '@chardesk/rendering/theme';
 import { COLOR_PRIMARY_TEXT } from '@chardesk/cell-plane/constants';
 import { createCanvasCodeTool } from '../../canvas-capabilities/src/code.ts';
+import { createTextProfileMarkdownOptions, DEFAULT_TEXT_RENDER_PROFILE } from '@chardesk/chargraph/profile';
 import { compileCharDeskText } from '@chardesk/chargraph';
 import { randomUUID } from 'node:crypto';
 import {
@@ -21,12 +22,12 @@ import {
   type AgentToolDefinition,
 } from '../../canvas-capabilities/src/index.ts';
 import { tools as contracts } from '../../canvas-capabilities/src/contracts.mjs';
+import { isCanvasSearchContext, searchCanvasWithContext } from '../../canvas-capabilities/src/search.ts';
 import {
   prepareCanvasRowsWrite,
   prepareCanvasErase,
   measureCanvasMutationImpact,
 } from '@chardesk/editor-core/writeText';
-import { searchCanvasSurface } from '@chardesk/editor-core/search';
 import type { LocalCanvasHost, LocalCodeDraft } from './host.ts';
 import type { LocalSessions } from './sessions.ts';
 import type { CanvasSurfaceReader, CellPlaneOperation } from '@chardesk/cell-plane';
@@ -34,8 +35,13 @@ import { WelcomeAppearance } from '@chardesk/canvas-templates/welcome-appearance
 import { normalizeContentRgb } from '@chardesk/rendering/theme';
 import { contentFailure, requestFingerprint, type LocalRequestContext } from './request.ts';
 import { runCodeTransaction } from './codeTransaction.ts';
+import type { CanvasReadOrigin } from '../../canvas-capabilities/src/readWindow.ts';
 
-function prepareLocalWrite(input: Record<string, unknown>) {
+type Material = ReturnType<typeof parseCanvasWriteMaterial>;
+type WriteRows = Parameters<typeof styleCanvasWriteRows>[0];
+export type LocalMaterialCompiler = (content: string, format: Exclude<Material['format'], 'raw'>, foreground?: string) => Promise<WriteRows>;
+
+function prepareLocalWrite(input: Record<string, unknown>, compile?: LocalMaterialCompiler) {
   const at = input.at;
   if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isSafeInteger))
     throw new Error('Expected at: [x,y].');
@@ -44,9 +50,16 @@ function prepareLocalWrite(input: Record<string, unknown>) {
   const position = { x: at[0], y: at[1] };
   if (format === 'raw')
     return prepareCanvasRowsWrite(position, literalRows(content, style ?? {}, COLOR_PRIMARY_TEXT), writeMode);
-  return compileCharDeskText(content, {
-    format,
-  }).then(({ rows }) => prepareCanvasRowsWrite(
+  const rows = compile
+    ? compile(content, format, style?.color)
+    : compileCharDeskText(content, {
+        format,
+        defaultStyle: { color: style?.color },
+        markdown: createTextProfileMarkdownOptions(DEFAULT_TEXT_RENDER_PROFILE, {
+          forced: format === 'markdown', codexLayout: true, trackCanvasStyles: true,
+        }),
+      }).then(result => result.rows);
+  return rows.then(rows => prepareCanvasRowsWrite(
     position,
     styleCanvasWriteRows(rows, style, COLOR_PRIMARY_TEXT),
     writeMode
@@ -58,14 +71,19 @@ export function localCapabilities(
   sessions: LocalSessions,
   persistentHistory = false,
   readAppearance: () => CanvasReadAppearance | undefined = () => undefined,
-  presentSurface?: (source: CanvasSurfaceReader) => CanvasSurfaceReader
+  presentSurface?: (source: CanvasSurfaceReader) => CanvasSurfaceReader,
+  compile?: LocalMaterialCompiler,
+  readOrigin?: () => CanvasReadOrigin | undefined,
 ) {
   return buildLocalCapabilities(
     workspace,
     sessions,
     persistentHistory,
     readAppearance,
-    presentSurface
+    presentSurface,
+    undefined,
+    compile,
+    readOrigin
   );
 }
 
@@ -75,7 +93,9 @@ function buildLocalCapabilities(
   persistentHistory: boolean,
   readAppearance: () => CanvasReadAppearance | undefined,
   presentSurface?: (source: CanvasSurfaceReader) => CanvasSurfaceReader,
-  draft?: LocalCodeDraft
+  draft?: LocalCodeDraft,
+  compile?: LocalMaterialCompiler,
+  readOrigin?: () => CanvasReadOrigin | undefined,
 ) {
   const defaultAppearance: CanvasReadAppearance = {
     theme: 'light',
@@ -189,10 +209,11 @@ function buildLocalCapabilities(
               };
             const plane = model.documents.getContentReader(address.documentId, address.pageId)!;
             if (contract.name === 'canvas_search') {
+              const context = isCanvasSearchContext(input.context) ? input.context : undefined;
               const snapshot = model.documents.captureContentAt(address);
               try {
                 return {
-                  ...searchCanvasSurface(snapshot.reader, input.query as string, input),
+                  ...searchCanvasWithContext(snapshot.reader, input.query as string, { ...input, context }),
                   version: snapshot.version,
                 };
               } finally {
@@ -214,21 +235,26 @@ function buildLocalCapabilities(
                 const surface = presentSurface
                   ? presentSurface(snapshot.reader)
                   : welcome.project(snapshot.reader);
-                const result = await readCanvasSurface(surface, request, {
+                const result = await readCanvasSurface(snapshot.reader, request, {
+                  display: surface,
+                  markdownBlocks: snapshot.markdownBlocks,
+                  origin: workspace.active === file ? readOrigin?.() : undefined,
                   ...appearance,
+                  version: snapshot.version,
                   target: { canvasId: sessions.forFile(file)?.id },
                   renderImage: async (plan) => {
                     const { renderLocalReadImage } = await import('./readImage.ts');
                     return renderLocalReadImage(plan);
                   },
-                });
+                }, context?.readSnapshot);
+                if ('ok' in result) return result;
                 const canvasId = sessions.forFile(file)?.id;
                 if (
                   !draft &&
                   context?.agent &&
                   canvasId &&
                   result.viewport &&
-                  !result.overviewOnly
+                  result.level === 'exact'
                 ) {
                   const [x, y, width, height] = result.viewport;
                   sessions.agents.publishActivity({
@@ -242,7 +268,6 @@ function buildLocalCapabilities(
                 }
                 return {
                   ...result,
-                  version: snapshot.version,
                   ...(file.recoveredCanvasId ? { recoveredCanvasId: file.recoveredCanvasId } : {}),
                 };
               } finally {
@@ -330,7 +355,7 @@ function buildLocalCapabilities(
                 prepared = prepareCanvasRowsWrite({ x: x!, y: y! }, rows, 'patch');
               }
             } else {
-              const preparation = prepareLocalWrite(input);
+              const preparation = prepareLocalWrite(input, compile);
               prepared = preparation instanceof Promise ? await preparation : preparation;
             }
             const impact =
@@ -436,30 +461,17 @@ function buildLocalCapabilities(
     if (!draft) return implementation;
     return {
       ...implementation,
-      async execute(input, context) {
-        const result = await dispatch.execute(implementation.name, input, context);
-        if (result && typeof result === 'object' && 'ok' in result && result.ok === false)
-          throw new Error(
-            'message' in result ? String(result.message) : 'Canvas operation failed.'
-          );
-        return result;
-      },
+      execute: (input, context) => dispatch.execute(implementation.name, input, context),
     };
   };
   const code = createCanvasCodeTool({
+    draft: Boolean(draft),
     read: tool('read'),
     search: tool('search'),
     write: tool('write'),
     erase: tool('erase'),
     fill: tool('fill'),
     manage: tool('manage'),
-    previewWrite: {
-      ...tool('write'),
-      execute: async (input) => {
-        const prepared = await prepareLocalWrite(input);
-        return { ...prepared, patch: undefined, preview: true };
-      },
-    },
     history: {
       beginCheckpoint(operationId, canvasId) {
         const file = canvasId
@@ -503,6 +515,8 @@ function buildLocalCapabilities(
             ? workspace.active
             : workspace.files.find((file) => sessions.forFile(file)?.id === input.canvasId);
         const canvasId = file && sessions.forFile(file)?.id;
+        const liveOrigin = file && workspace.active === file ? readOrigin?.() : undefined;
+        const origin = liveOrigin && { x: liveOrigin.x, y: liveOrigin.y };
         const bound = { ...input, ...(canvasId ? { canvasId } : {}) };
         return runCodeTransaction(
           workspace,
@@ -517,11 +531,13 @@ function buildLocalCapabilities(
               true,
               readAppearance,
               presentSurface,
-              state
-            ).execute('canvas_code', bound, { signal: context?.signal })
+              state,
+              compile,
+              () => origin
+            ).execute('canvas_code', bound, { signal: context?.signal, authorize: context?.authorize })
         );
       }
-      return code.execute(input);
+      return code.execute(input, context);
     },
   };
   const dispatch = createCanvasCapabilities({ tools: implementations });

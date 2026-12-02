@@ -1,5 +1,6 @@
 'use client';
 
+import { getCanvasColorOverrides, getFeatureColorOverrides, updateCanvasColorOverride, updateFeatureColorOverride } from '@chardesk/chargraph/profile';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_TEXT_RENDER_THEMES,
@@ -41,6 +42,7 @@ import {
 
 
 import { ColorPickerPanel } from '@/widgets/color-picker';
+import { MarkdownThemePicker } from './markdown-theme-picker';
 import {
   SettingsDataTable,
   type SettingsDataTableColumn,
@@ -63,6 +65,7 @@ type ColorSegment = {
 type DisplaySetting =
   | { id: 'text-renderer'; kind: 'renderer'; label: 'settings.textRenderer' }
   | { id: 'markdown-wrap'; kind: 'markdown-wrap'; label: 'settings.markdownWrap' }
+  | { id: 'markdown-theme'; kind: 'markdown-theme'; label: 'settings.canvasTheme' }
   | { id: 'markdown-auto-anchors'; kind: 'markdown-auto-anchors'; label: 'settings.markdownAutoAnchors' }
   | {
       id: `theme:${TextRenderThemeTokenId}`;
@@ -110,6 +113,12 @@ const markdownWrapSetting: DisplaySetting = {
   id: 'markdown-wrap',
   kind: 'markdown-wrap',
   label: 'settings.markdownWrap',
+};
+
+const markdownThemeSetting: DisplaySetting = {
+  id: 'markdown-theme',
+  kind: 'markdown-theme',
+  label: 'settings.canvasTheme',
 };
 
 const markdownAutoAnchorsSetting: DisplaySetting = {
@@ -392,7 +401,7 @@ export function DisplaySettingsPanel({
   const textRendering = useTextRenderingRuntime();
   const textRenderProfile = useTextRenderProfile();
   const themeMode = hostResolvedTheme === 'dark' ? 'dark' : 'light';
-  const activeRenderTheme = textRenderProfile.renderThemes[themeMode];
+  const activeRenderTheme = getCanvasColorOverrides(textRenderProfile, themeMode);
   const resolvedRenderTheme = textRendering.getResolvedTheme(themeMode);
   const columns = useMemo<SettingsDataTableColumn<DisplaySettingsColumnId>[]>(
     () => ([
@@ -422,18 +431,18 @@ export function DisplaySettingsPanel({
   const groups = useMemo<SettingsDataTableGroup<DisplaySetting>[]>(
     () => [
       { id: 'rendering', label: t('settings.rendering'), items: [
-        rendererSetting, markdownWrapSetting, markdownAutoAnchorsSetting,
+        rendererSetting, markdownThemeSetting, markdownWrapSetting, markdownAutoAnchorsSetting,
       ] },
       {
         id: 'theme',
-        label: `${t('settings.renderTheme')} · ${t(`settings.theme.${themeMode}`)}`,
+        label: t('settings.renderTheme'),
         items: themeSettings,
       },
       { id: 'inline', label: t('settings.markdownRules.inline'), items: inlineSettings },
       { id: 'math', label: t('settings.markdownRules.math'), items: mathSettings },
       { id: 'blocks', label: t('settings.markdownRules.block'), items: blockSettings },
     ].filter((group) => advanced || group.id === 'rendering'),
-    [t, themeMode, advanced]
+    [t, advanced]
   );
   const revealSetting = useCallback((row: HTMLTableRowElement) => {
     if (typeof row.scrollIntoView === 'function') {
@@ -472,6 +481,15 @@ export function DisplaySettingsPanel({
             : t(setting.label);
         }
         if (columnId === 'value') {
+          if (setting.kind === 'markdown-theme') {
+            return <MarkdownThemePicker
+              profile={textRenderProfile}
+              themeMode={themeMode}
+              onApply={canvasTheme => textRendering.setProfile({
+                ...textRendering.getProfile(), canvasTheme,
+              })}
+            />;
+          }
           if (setting.kind === 'theme-token') {
             return <span className="text-muted-foreground">—</span>;
           }
@@ -553,6 +571,7 @@ export function DisplaySettingsPanel({
         return (
           <>
             {setting.kind === 'renderer' || setting.kind === 'markdown-wrap' ||
+              setting.kind === 'markdown-theme' ||
               setting.kind === 'markdown-auto-anchors' ? (
               <span className="text-muted-foreground" aria-hidden="true">
                 —
@@ -566,24 +585,13 @@ export function DisplaySettingsPanel({
                 onPick={(color) =>
                   textRendering.setProfile({
                     ...textRenderProfile,
-                    renderThemes: {
-                      ...textRenderProfile.renderThemes,
-                      [themeMode]: {
-                        ...activeRenderTheme,
-                        [setting.token]: color,
-                      },
-                    },
+                    ...updateCanvasColorOverride(textRenderProfile, setting.token, color),
                   })
                 }
                 onReset={() => {
-                  const renderTheme = { ...activeRenderTheme };
-                  delete renderTheme[setting.token];
                   textRendering.setProfile({
                     ...textRenderProfile,
-                    renderThemes: {
-                      ...textRenderProfile.renderThemes,
-                      [themeMode]: renderTheme,
-                    },
+                    ...updateCanvasColorOverride(textRenderProfile, setting.token),
                   });
                 }}
               />
@@ -596,37 +604,23 @@ export function DisplaySettingsPanel({
                   : setting.feature.colorSlots}
                 label={t(setting.label)}
                 theme={resolvedRenderTheme}
-                colors={featureConfig!.colors[themeMode]}
+                colors={getFeatureColorOverrides(featureConfig!, themeMode)}
                 appearance={themeMode}
                 onPick={(slot, color) => {
                   textRendering.setProfile({
                     ...textRenderProfile,
                     features: {
                       ...textRenderProfile.features,
-                      [setting.feature.id]: {
-                        ...featureConfig!,
-                        colors: {
-                          ...featureConfig!.colors,
-                          [themeMode]: {
-                            ...featureConfig!.colors[themeMode],
-                            [slot]: color,
-                          },
-                        },
-                      },
+                      [setting.feature.id]: updateFeatureColorOverride(featureConfig!, slot, color),
                     },
                   });
                 }}
                 onReset={(slot) => {
-                  const colors = { ...featureConfig!.colors[themeMode] };
-                  delete colors[slot];
                   textRendering.setProfile({
                     ...textRenderProfile,
                     features: {
                       ...textRenderProfile.features,
-                      [setting.feature.id]: {
-                        ...featureConfig!,
-                        colors: { ...featureConfig!.colors, [themeMode]: colors },
-                      },
+                      [setting.feature.id]: updateFeatureColorOverride(featureConfig!, slot),
                     },
                   });
                 }}

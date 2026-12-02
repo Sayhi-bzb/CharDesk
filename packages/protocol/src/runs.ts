@@ -1,3 +1,4 @@
+import { colorReferences } from "./style-references.js";
 import { createGraphemeCursor, getGraphemeCellWidth } from "./graphemes.js";
 import { CHARDESK_TEXT_PROTOCOL_VERSION } from "./parser.js";
 import {
@@ -21,6 +22,7 @@ const mergeStyle = (
   defaults: CharDeskTextStyle,
   run: CharDeskTextRun
 ): CharDeskTextStyle => ({
+  ...colorReferences(defaults, run),
   ...((run.color ?? defaults.color) ? { color: run.color ?? defaults.color } : {}),
   ...((run.bgColor ?? defaults.bgColor)
     ? { bgColor: run.bgColor ?? defaults.bgColor }

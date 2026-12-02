@@ -208,7 +208,7 @@ for (const [modifier, code, flags] of [
       const content = f.model.plane.materialize();
       f.setup.mockInput.pressKey(`\x1b[${code};${flags}:1u`);
       expect(f.surface.inputModifiers.held[modifier]).toBe(true);
-      f.setup.mockInput.pressKey('\x1b[27;1u');
+      f.setup.mockInput.pressKey('\x1b[57375;1u');
       expect(f.surface.inputModifiers.held).toEqual({ shift: false, alt: false, ctrl: false });
       for (const at of [
         { x: 4, y: 1 },
@@ -292,7 +292,7 @@ test('stale Ctrl cannot append an unintended old cell that Delete later erases',
     await f.click(0);
     const before = f.model.plane.materialize();
     f.setup.mockInput.pressKey('\x1b[57442;5:1u');
-    f.setup.mockInput.pressKey('\x1b[27;1u');
+    f.setup.mockInput.pressKey('\x1b[57375;1u');
     await f.click(4, 1);
     expect(f.model.selection).toBeNull();
     f.setup.mockInput.pressKey('\x1b[3~');

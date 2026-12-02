@@ -59,6 +59,7 @@ export class TerminalKeymapSettings {
     );
     const catalog = this.surface.model.editor.keymap.getSnapshot().entries;
     panel.title = this.surface.t('Settings');
+    panel.itemValues = undefined;
     panel.error = this.surface.settings.error || undefined;
     if (this.#editing) {
       const entry = catalog.find((candidate) => candidate.id === this.#editing);
@@ -91,12 +92,11 @@ export class TerminalKeymapSettings {
       panel.status = undefined;
       panel.hint = this.surface.t('Enter edit · Esc close');
       panel.items = [
-        ...this.#entries.map(
-          (entry) =>
-            `${this.#name(entry)}    ${this.#bindings(entry) || this.surface.t('Unbound')}${entry.userDefined ? ' *' : ''}`
-        ),
+        ...this.#entries.map((entry) => this.#name(entry)),
         this.surface.t('Restore all default shortcuts'),
       ];
+      panel.itemValues = this.#entries.map((entry) =>
+        `${this.#bindings(entry) || this.surface.t('Unbound')}${entry.userDefined ? ' *' : ''}`);
       panel.onPick = (index) => this.pick(panel, index);
       panel.onInput = (value) => {
         this.#query = value;

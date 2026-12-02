@@ -17,7 +17,12 @@ export type CanvasReadProjection = Readonly<{
   overviewOnly: boolean;
   content: string;
 }>;
-export type CanvasReadOptions = Readonly<{ defaultForeground?: string; includeStyles?: boolean }>;
+export type CanvasReadOptions = Readonly<{
+  defaultForeground?: string;
+  includeStyles?: boolean;
+  overviewMode?: 'projection' | 'density';
+  includeSamplingDetails?: boolean;
+}>;
 
 export type CanvasReadImage = Readonly<{
   mimeType: 'image/svg+xml';
@@ -172,18 +177,19 @@ export const readCanvasViewport = (
     return { viewport: null, sampleSize: 1, mode: 'text', overviewOnly: false, content: '' };
   const { x, y, width, height } = bounds;
   const sampleSize = Math.max(
-    1,
+    options.overviewMode ? 2 : 1,
     Math.ceil(width / CANVAS_READ_CAMERA.width),
     Math.ceil(height / CANVAS_READ_CAMERA.height)
   );
   const columns = Math.ceil(width / sampleSize);
   const rows = Math.ceil(height / sampleSize);
-  const mode = sampleSize === 1 ? 'text' : sampleSize <= 4 ? 'projection' : 'density';
+  const mode = options.overviewMode ?? (sampleSize === 1 ? 'text' : sampleSize <= 4 ? 'projection' : 'density');
   const exact = mode === 'text' ? readCanvasTextRegion(surface, bounds) : null;
   const text = exact?.text ?? Array.from({ length: rows }, () => Array<string>(columns).fill(' '));
   const counts = new Float64Array(rows * columns);
   const masks = new Uint8Array(rows * columns);
-  const query = { x: x - 1, y, width: width + 1, height };
+  const left = Math.max(Number.MIN_SAFE_INTEGER, x - 1);
+  const query = { x: left, y, width: width + (x - left), height };
   if (storedBounds && mode !== 'text')
     for (const row of surface.rows(query))
       for (const span of row.spans) {
@@ -263,6 +269,7 @@ export const readCanvasViewport = (
         })
       : 'styles:none';
   const content = [
+    ...(options.includeSamplingDetails === false ? [] : [
     `viewport=[${x},${y},${width},${height}] sampleSize=${sampleSize} mode=${mode}`,
     `camera=${CANVAS_READ_CAMERA.width}×${CANVAS_READ_CAMERA.height}`,
     ...(mode === 'text'
@@ -270,6 +277,7 @@ export const readCanvasViewport = (
       : [
           `next: sampleSize≤${sampleSize - 1} @ viewport≤${CANVAS_READ_CAMERA.width * (sampleSize - 1)}×${CANVAS_READ_CAMERA.height * (sampleSize - 1)}`,
         ]),
+    ]),
     ...(ruler.some((char) => char !== ' ') ? [ruler.join('').trimEnd()] : []),
     `${' '.repeat(prefix)}${rulerMarks.join('')}`,
     ...text.map((line, row) => {

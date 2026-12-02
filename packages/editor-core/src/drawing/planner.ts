@@ -19,7 +19,7 @@ import {
 import { getDefaultSplitBoxPoints } from './splitBox.js';
 import { validateDrawingPoints, validateDrawingWork } from './limits.js';
 
-export type DrawingStyle = { foreground: string; background?: string };
+export type DrawingStyle = { foreground: string; foregroundMode?: GridCell['foregroundMode']; background?: string };
 export type ShapeOptions = { axis?: 'horizontal' | 'vertical' | null };
 export function createShapePoints(
   tool: ToolType,
@@ -71,7 +71,11 @@ export function createShapePoints(
       points = [];
   }
   validateDrawingWork(points.length);
-  return points.map((point) => ({ ...point, color: point.color ?? style.foreground }));
+  return points.map((point) => ({
+    ...point,
+    color: point.color ?? style.foreground,
+    ...(point.color === undefined && style.foregroundMode ? { foregroundMode: style.foregroundMode } : {}),
+  }));
 }
 
 export function planDrawingPatch(
@@ -113,6 +117,9 @@ export function planDrawingPatch(
       writeStyledCell(target, point.x, point.y, {
         char: point.char,
         color,
+        ...(point.foregroundMode ? { foregroundMode: point.foregroundMode } : {}),
+        ...(point.foregroundRef ? { foregroundRef: point.foregroundRef } : {}),
+        ...(point.backgroundRef ? { backgroundRef: point.backgroundRef } : {}),
         ...(point.bgColor ? { bgColor: point.bgColor } : {}),
         ...(point.attrs ? { attrs: point.attrs } : {}),
         ...(point.href ? { href: point.href } : {}),
@@ -124,14 +131,7 @@ export function planDrawingPatch(
     {
       y: number;
       erase: { from: number; to: number }[];
-      spans: {
-        x: number;
-        text: string;
-        color: string;
-        bgColor?: string;
-        attrs?: GridCell['attrs'];
-        href?: string;
-      }[];
+      spans: (Omit<GridCell, 'char'> & { x: number; text: string })[];
     }
   >();
   for (const [key, cell] of changes) {
@@ -157,7 +157,8 @@ export function planDrawingPatch(
 export function planForegroundFill(
   reader: GridCellSource,
   area: SelectionArea,
-  color: string
+  color: string,
+  foregroundMode: GridCell['foregroundMode'] = color === '#000000' ? 'fixed' : undefined
 ): CellPlanePatch {
   validateDrawingPoints(area.start, area.end);
   const minX = Math.min(area.start.x, area.end.x),
@@ -170,7 +171,7 @@ export function planForegroundFill(
     { x: minX - 1, y: minY, width: maxX - minX + 2, height: maxY - minY + 1 },
     (x, y, cell) => {
       if (x + getGraphemeCellWidth(cell.char) > minX && x <= maxX)
-        points.push({ x, y, ...cell, color });
+        points.push({ x, y, ...cell, color, foregroundMode, foregroundRef: undefined });
     }
   );
   return planDrawingPatch(reader, points, [], { backgroundStroke: false });

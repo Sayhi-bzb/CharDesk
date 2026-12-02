@@ -240,7 +240,7 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
       });
       await f.setup.renderOnce();
       let frame = f.setup.captureCharFrame().split('\n');
-      expect(frame[sharedLayout.y]).toContain('┌ Find on current page');
+      expect(frame[sharedLayout.y]?.indexOf('Find on current page')).toBe(sharedLayout.bodyX);
       expect(frame[sharedLayout.y + sharedLayout.height - 1]).toContain('└');
       expect(frame[f.surface.footerBounds.y]).toContain(
         'Find on current page · Enter find · Esc close'
@@ -259,7 +259,7 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
       expect(f.surface.panel?.dialog).toBe(true);
       await f.setup.renderOnce();
       frame = f.setup.captureCharFrame().split('\n');
-      expect(frame[resized.y]).toContain('┌ Find on current page');
+      expect(frame[resized.y]?.indexOf('Find on current page')).toBe(resized.bodyX);
       await f.setup.mockMouse.click(0, 0);
       expect(f.surface.panel).toBeNull();
       expect(model.plane.materialize()).toEqual(content);

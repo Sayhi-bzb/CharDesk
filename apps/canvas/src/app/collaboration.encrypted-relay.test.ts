@@ -3,9 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import WebSocket, { WebSocketServer } from "ws";
-import { EncryptedRelayProvider } from "./encrypted-relay-provider";
-import type { CollaborationDescriptorV7 } from "./model";
-import { CollaborationRuntime } from "./runtime";
+import { EncryptedRelayProvider } from "@chardesk/collaboration-protocol/encrypted-relay-provider";
+import { buildCollaborationUrl, createCollaborationDescriptor } from "@chardesk/collaboration-protocol/room-link";
+import { FreeformEditorSession } from "@chardesk/editor-core/runtime";
+import { joinTerminalCollaboration } from "@chardesk/terminal/collaboration";
+import { CollaborationRuntime, type CollaborationDescriptorV7 } from "@/domains/collaboration/public";
+import { createApplicationEditorHost } from "./compositionRoot";
+import { projectArtifactCellStyle } from "@/shared/canvas-appearance/artifact-style";
 
 const closeServer = (server: Server) =>
   new Promise<void>((resolve, reject) => {
@@ -127,5 +131,80 @@ describe("encrypted collaboration relay", () => {
       .join("");
     expect(wireText).not.toContain("GPU secret");
     expect(wireText).not.toContain("reviewed");
+  }, 10_000);
+
+  it("shares pasted grid rows and reconnects a Terminal guest", async () => {
+    const relay = await startOpaqueRelay();
+    cleanups.push(async () => {
+      for (const socket of relay.sockets.clients) socket.terminate();
+      await new Promise<void>((resolve) => relay.sockets.close(() => resolve()));
+      await closeServer(relay.server);
+    });
+    const host = createApplicationEditorHost();
+    const runtime = createRuntime();
+    const terminal = new FreeformEditorSession();
+    cleanups.push(async () => {
+      await runtime.disconnect();
+      terminal.dispose();
+      await host.dispose();
+    });
+
+    const descriptor = createCollaborationDescriptor("freeform", relay.endpoint);
+    const { canvas } = host;
+    await canvas.ready;
+    canvas.commands.grid.replace([]);
+    const id = canvas.getState().activeCanvasId;
+    canvas.commands.sessions.setCollaboration(id, descriptor);
+    const doc = canvas.queries.getCollaborationDocument(id)!;
+    await runtime.connect(descriptor, doc);
+    await vi.waitFor(() => expect(runtime.getSnapshot().connectionStatus).toBe("online"));
+    const hostSockets = new Set(relay.sockets.clients);
+    const leave = await joinTerminalCollaboration(
+      terminal,
+      buildCollaborationUrl(descriptor, "https://chardesk.com/"),
+      AbortSignal.timeout(4_000),
+      WebSocket as unknown as typeof globalThis.WebSocket
+    );
+    cleanups.push(leave);
+    const readWeb = () => canvas.getState().contentSurface.reader;
+    const fixed = { char: "B", color: "#000000", foregroundMode: "fixed" as const };
+    const themed = { char: "A", color: "#000000", foregroundMode: "theme" as const };
+    canvas.commands.grid.replace([["0,2", themed], ["1,2", fixed]]);
+    await vi.waitFor(() => {
+      expect(terminal.plane.get({ x: 0, y: 2 })).toEqual(themed);
+      expect(terminal.plane.get({ x: 1, y: 2 })).toEqual(fixed);
+    });
+    const mocha = { color: "#cdd6f4", background: "#1e1e2e" };
+    const latte = { color: "#4c4f69", background: "#eff1f5" };
+    expect(projectArtifactCellStyle(terminal.plane.get({ x: 0, y: 2 })!, mocha).color).toBe(mocha.color);
+    expect(projectArtifactCellStyle(readWeb().get({ x: 0, y: 2 })!, latte).color).toBe(latte.color);
+    expect(projectArtifactCellStyle(readWeb().get({ x: 1, y: 2 })!, latte).color).toBe("#000000");
+    canvas.commands.staticGrid.setActiveCell({ x: 0, y: 0 });
+    expect(await canvas.commands.selection.paste({
+      rendererMode: "markdown",
+      eventDataTransfer: { getData: (type: string) => type === "text/plain" ? "**界🦀**" : "" } as DataTransfer,
+    })).toMatchObject({ status: "applied" });
+    await vi.waitFor(() => {
+      expect(terminal.plane.materialize()).toEqual(readWeb().materialize());
+      expect(terminal.plane.get({ x: 2, y: 0 })).toMatchObject({ char: "🦀", attrs: { bold: true } });
+    });
+
+    const guestSocket = [...relay.sockets.clients].find((socket) => !hostSockets.has(socket))!;
+    guestSocket.terminate();
+    terminal.commands.pointAt({ x: 0, y: 4 });
+    const result = terminal.commands.pasteProvided("本地");
+    expect(result.status).toBe("pending");
+    if (result.status !== "pending") throw new Error("Expected asynchronous paste");
+    await expect(result.completion).resolves.toMatchObject({ succeeded: true });
+    await vi.waitFor(() => {
+      expect(readWeb().get({ x: 0, y: 4 })?.char).toBe("本");
+      expect(terminal.plane.materialize()).toEqual(readWeb().materialize());
+    }, { timeout: 4_000 });
+    canvas.commands.history.undo();
+    await vi.waitFor(() => {
+      expect(readWeb().get({ x: 0, y: 0 })).toBeUndefined();
+      expect(readWeb().get({ x: 0, y: 4 })?.char).toBe("本");
+      expect(terminal.plane.materialize()).toEqual(readWeb().materialize());
+    });
   }, 10_000);
 });

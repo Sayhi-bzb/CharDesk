@@ -1,5 +1,4 @@
 export {
-  writeCell,
   writeStyledCell,
   deleteCellAt,
   deleteRect,

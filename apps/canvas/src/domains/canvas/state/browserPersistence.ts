@@ -1073,6 +1073,7 @@ const createCatalogSnapshot = (
   preferences: {
     brushChar: state.brushChar,
     brushColor: state.brushColor,
+    ...(state.brushForegroundMode ? { brushForegroundMode: state.brushForegroundMode } : {}),
     brushBackgroundColor: state.brushBackgroundColor,
     showGrid: state.showGrid,
     exportShowGrid: state.exportShowGrid,

@@ -21,6 +21,7 @@ const SELECTION_FINALIZING_COMMANDS = new Set<EditorActionId>([
   'copy',
   'copy-rich',
   'copy-ansi',
+  'copy-markdown',
   'cut',
 ]);
 const isFormattingCommand = (id: EditorActionId) => id.startsWith('format-');

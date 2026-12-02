@@ -71,15 +71,8 @@ test('local Code Mode preserves scriptRef, render patch mode and one undo checkp
     );
     await call('canvas_write', { at: [0, 0], content: 'Y Y', format: 'raw', writeMode: 'replace' });
     expect(row()).toBe('Y Y');
-    const cells = (await call('canvas_read', {
-      representation: 'cells',
-      viewport: [0, 0, 3, 1],
-    })) as { contentBlocks: Array<{ type: string; text: string }> };
-    expect(cells.contentBlocks[0].type).toBe('text');
-    expect(JSON.parse(cells.contentBlocks[0].text)).toMatchObject({
-      exact: true,
-      columns: expect.arrayContaining(['x', 'y', 'char']),
-    });
+    expect(await call('canvas_read', { format: 'text', viewport: [0, 0, 3, 1] }))
+      .toMatchObject({ content: 'Y Y', level: 'exact' });
   } finally {
     await endpoint?.();
     await sessions?.dispose();
@@ -98,9 +91,14 @@ test('offline and live image reads share PNG blocks and target the current conte
   let endpoint: Awaited<ReturnType<typeof startLocalEndpoint>> | undefined;
   let sessions: LocalSessions | undefined;
   let workspace: TerminalWorkspace | undefined;
-  type ReadResult = Awaited<ReturnType<typeof readCanvasSurface>>;
-  const read = (input: Record<string, unknown>) =>
-    executeLocal('canvas_read', input, { file: path }) as Promise<ReadResult>;
+  const read = async (input: Record<string, unknown>) => {
+    const result = await executeLocal('canvas_read', input, { file: path }) as Awaited<
+      ReturnType<typeof readCanvasSurface>
+    >;
+    if ('ok' in result) throw new Error(result.message);
+    return result;
+  };
+  type ReadResult = Awaited<ReturnType<typeof read>>;
   const pixels = async (result: ReadResult) => {
     const block = result.contentBlocks.find((block) => block.type === 'image')!;
     expect(block.type).toBe('image');
@@ -108,7 +106,7 @@ test('offline and live image reads share PNG blocks and target the current conte
     const bytes = Buffer.from(block.data, 'base64');
     expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
     const decoded = await loadImage(bytes);
-    expect([decoded.width, decoded.height]).toEqual([result.image!.width, result.image!.height]);
+    expect([decoded.width, decoded.height]).toEqual([block.width, block.height]);
     const canvas = createCanvas(decoded.width, decoded.height);
     const context = canvas.getContext('2d');
     context.drawImage(decoded, 0, 0);
@@ -123,12 +121,12 @@ test('offline and live image reads share PNG blocks and target the current conte
         body: '[48;2;18;52;86m🦀界[m',
       })
     );
-    const offline = await read({ representation: 'both', viewport: [1, 0, 3, 1], detail: 'low' });
-    expect(offline.contentBlocks.map(({ type }) => type)).toEqual(['text', 'image']);
+    const offline = await read({ format: 'image', viewport: [1, 0, 3, 1], detail: 'low' });
+    expect(offline.contentBlocks.map(({ type }) => type)).toEqual(['image']);
     expect(offline).toMatchObject({
       viewport: [1, 0, 3, 1],
       image: { width: 27, height: 20 },
-      representation: 'both',
+      format: 'image',
     });
     expect([...(await pixels(offline)).getImageData(0, 0, 1, 1).data]).toEqual([18, 52, 86, 255]);
     sessions = await LocalSessions.open(resolveAppPaths());
@@ -147,21 +145,24 @@ test('offline and live image reads share PNG blocks and target the current conte
     const viewport = { ...workspace.model.viewport },
       selection = structuredClone(workspace.model.selection),
       version = workspace.model.version;
+    expect(await read({ format: 'text' })).toMatchObject({
+      level: 'exact', viewport: [viewport.x, viewport.y, 100, 40],
+    });
     const live = await read({
-      representation: 'both',
-      style: 'appearance',
+      format: 'image',
+      include: ['appearance'],
       viewport: [-4, -2, 8, 2],
       detail: 'low',
     });
-    expect(live.content).toContain('Memory');
+    expect((await read({ viewport: [-4, -2, 8, 2] })).content).toContain('Memory');
     expect(live).toMatchObject({
-      appearance: { theme: 'dark' },
-      structuredContent: { representation: 'both', viewport: [-4, -2, 8, 2] },
+      format: 'image', viewport: [-4, -2, 8, 2],
+      spans: expect.arrayContaining([expect.objectContaining({ attributes: { appearance: expect.any(Object) } })]),
     });
     expect([...(await pixels(live)).getImageData(71, 39, 1, 1).data]).toEqual([17, 34, 51, 255]);
     background = '#223344';
     const refreshed = await read({
-      representation: 'image',
+      format: 'image',
       viewport: [-4, -2, 8, 2],
       detail: 'low',
     });

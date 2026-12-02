@@ -1,5 +1,7 @@
 import type { AgentToolExecutionContext } from '../../canvas-capabilities/src/types.ts';
 import { CanvasVersionConflict } from '@chardesk/editor-core/contentVersion';
+import { CanvasWriteError } from '@chardesk/editor-core/writeText';
+import { CanvasSearchError } from '@chardesk/editor-core/search';
 import { createHash } from 'node:crypto';
 import { OperationCancelled } from './operations.ts';
 import type { AgentIdentity, AgentInvocation } from './agents.ts';
@@ -27,6 +29,8 @@ export const requestFingerprint = (name: string, input: Record<string, unknown>)
     .digest('hex');
 
 export function contentFailure(error: unknown) {
+  if (error instanceof CanvasWriteError || error instanceof CanvasSearchError)
+    return { ok: false, code: error.code, message: error.message };
   return error instanceof CanvasVersionConflict
     ? {
         ok: false,

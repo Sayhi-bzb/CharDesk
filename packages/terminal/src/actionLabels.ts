@@ -21,6 +21,7 @@ export const terminalActionLabels: Readonly<Record<string, string>> = {
   'context-menu': 'Context menu',
   copy: 'Copy',
   'copy-ansi': 'Copy as ANSI',
+  'copy-markdown': 'Copy as Markdown',
   'snapshot-png': 'Snapshot (PNG)',
   cut: 'Cut',
   paste: 'Paste',

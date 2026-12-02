@@ -41,11 +41,10 @@ The bridge owns only active requests and the page connection. Adapter lifetime,
 automatic startup, resource budgets, failure semantics, and upgrade instructions
 are owned by the [MCP package README](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/mcp/README.md).
 
-Canvas reads keep machine metadata separate from visual content. `canvas_read`
-returns `structuredContent` for coordinates, sampling, and optional appearance regions,
-plus `contentBlocks` for text, image, or note blocks. The default is lightweight text
-without style notes; `style: "appearance"`, `representation: "cells"`, and image blocks
-are explicit so extra visual context is never silently added.
+The [Canvas read contract](/development/architecture/canvas-reading) defines output formats, attributes,
+and Canvas Code accessors. Stdio MCP carries text, notes, and PNGs in `content`
+and returns read metadata in `structuredContent`. Browser tools expose the
+same read result with its `contentBlocks`.
 
 ## Page composition
 

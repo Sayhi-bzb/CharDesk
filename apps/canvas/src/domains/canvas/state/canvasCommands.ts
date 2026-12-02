@@ -70,6 +70,7 @@ const slideCommands = createCanvasSlideCommands(commits, documents);
 const selectionCommands = selectionCommandFactory({
   isActive,
   getState: commits.getState,
+  getMarkdownBlocks: () => documents.getMarkdownBlocksAt(resolveAddress()),
   mutations: {
     transact: commits.run,
     deleteSelection: documentCommands.deleteSelection,
@@ -163,7 +164,8 @@ const commands = {
       commits.setState((state) => ({
         brushChar: normalizeBrushChar(char, state.brushChar),
       })),
-    setBrushColor: (color: string) => commits.setState({ brushColor: color }),
+    setBrushColor: (color: string, foregroundMode: "fixed" | "theme" = "fixed") =>
+      commits.setState({ brushColor: color, brushForegroundMode: color === "#000000" ? foregroundMode : undefined }),
     setBrushBackgroundColor: (color: string) =>
       commits.setState({ brushBackgroundColor: color }),
     setShowGrid: (show: boolean) => commits.setState({ showGrid: show }),

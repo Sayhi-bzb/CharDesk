@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shutil
 import signal
@@ -22,7 +23,7 @@ CLI = [BUN, str(ROOT / "packages/cli/dist/cli.js")]
 
 
 class Terminal:
-    def __init__(self, directory):
+    def __init__(self, directory, settings=None):
         self.directory = Path(directory)
         self.target = self.directory / "shared.chardesk"
         self.target.write_text("---\nchardesk: document/v1\nmode: freeform\ntitle: Shared\n---\n")
@@ -34,7 +35,12 @@ class Terminal:
         self.master, self.slave = pty.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
         self.modes = termios.tcgetattr(self.slave)
-        self.child = subprocess.Popen(CLI + ["tui", str(self.target)], stdin=self.slave,
+        args = ["tui", str(self.target)]
+        if settings is not None:
+            config = self.directory / "terminal.json"
+            config.write_text(json.dumps(settings))
+            args += ["--settings", str(config)]
+        self.child = subprocess.Popen(CLI + args, stdin=self.slave,
                                       stdout=self.slave, stderr=self.slave,
                                       env=self.env, cwd=self.directory, close_fds=True)
 
@@ -155,9 +161,142 @@ def interrupted_ui(t):
     assert t.read()["version"] == after["version"]
 
 
-for scenario in (shared_canvas, interrupted_ui):
+def markdown_theme(t):
+    def glyph_is_colored(text, rgb):
+        run = rb"\x1b\[38;2;" + rgb + rb"m(?:\x1b\[[0-9;]*m)*[^\x1b]*" + re.escape(text)
+        return re.search(run, t.wire) is not None
+
+    def row_has_background(row, rgb):
+        run = rb"\x1b\[" + str(row).encode() + rb";[0-9]+H(?:\x1b\[[0-9;]*m)*\x1b\[48;2;" + rgb + rb"m"
+        return re.search(run, t.wire) is not None
+
+    def paste_at(x, y, heading):
+        t.click(x, y)
+        t.wire.clear()
+        t.send(b"\x1b[200~" + heading + b" **stars**\n\n```python\nfor star in stars:\n    print(star)\n```\x1b[201~")
+        t.until(lambda: heading in t.wire, "pasted Markdown")
+        t.wire.clear()
+        t.click(x - 1, y)
+
+    t.until(lambda: b"48;2;239;241;245m" in t.wire, "Latte canvas")
+    t.click(2, 22)
+    paste_at(25, 9, b"FirstProbe")
+    t.until(lambda: glyph_is_colored(b"FirstProbe", b"76;79;105"), "original Markdown ink")
+    t.until(lambda: glyph_is_colored(b"for", b"136;57;239"), "original Python keyword")
+    before = t.read()["version"]
+
+    t.wire.clear()
+    t.click(3, 0)
+    t.until(lambda: b"Theme" in t.wire, "appearance panel")
+    for _ in range(4):
+        t.send(b"\x1b[B")
+    t.send(b"\r")
+    t.until(lambda: b"[ Apply ]" in t.wire, "theme picker")
+    t.send(b"\x1b[B")
+    t.send(b"\x1b[B")
+    t.until(lambda: b"48;2;30;30;46m" in t.wire, "Mocha preview")
+    t.wire.clear()
+    t.send(b"\r")
+    settings = t.directory / "terminal.json"
+    def mocha_saved():
+        canvas_theme = json.loads(settings.read_text()).get("textProfile", {}).get("canvasTheme", {})
+        return canvas_theme.get("id") == "catppuccin-mocha"
+    t.until(mocha_saved, "Mocha applied")
+    t.until(lambda: row_has_background(1, b"30;30;46"), "header uses Mocha")
+    t.until(lambda: row_has_background(23, b"30;30;46"), "dock uses Mocha")
+    t.until(lambda: row_has_background(24, b"30;30;46"), "status bar uses Mocha")
+    t.wire.clear()
+    t.send(b"\x1b")
+    t.until(lambda: glyph_is_colored(b"FirstProbe", b"205;214;244"), "existing Markdown recolored")
+    t.until(lambda: glyph_is_colored(b"for", b"203;166;247"), "existing Python recolored")
+    assert t.read()["version"] == before, "Theme change wrote document cells"
+
+    paste_at(5, 15, b"SecondProbe")
+    t.until(lambda: glyph_is_colored(b"SecondProbe", b"205;214;244"), "new paste uses Mocha ink")
+    t.until(lambda: glyph_is_colored(b"for", b"203;166;247"), "new paste uses Mocha syntax colors")
+    written = t.call("write", {
+        "at": [65, 2], "format": "markdown", "content": "**AgentProbe**",
+    })
+    read = t.call("read", {"viewport": written["bounds"], "include": ["semantics", "appearance"]})
+    assert read["content"] == "**AgentProbe**", read
+    assert read["spans"][0]["attributes"] == {
+        "semantics": {"bold": True},
+        "appearance": {"foreground": "#cdd6f4", "background": "#1e1e2e"},
+    }, read
+    t.child.send_signal(signal.SIGTERM)
+    t.stopped()
+
+
+def active_cell_focus(t):
+    t.until(lambda: b"F1 for shortcuts" in t.wire, "startup")
+    t.call("write", {
+        "at": [5, 3], "content": "\x1b[48;2;132;137;161mX\x1b[0m",
+        "format": "ansi", "writeMode": "replace",
+    })
+    cell = re.compile(rb"\x1b\[(\d+);(\d+)H(?:\x1b\[[0-9;]*m)*\x1b\[48;2;132;137;161mX")
+    t.until(lambda: cell.search(t.wire), "cell with same background as Mocha cursor")
+    row, column = map(int, cell.search(t.wire).groups())
+    t.click(2, 22)
+    t.wire.clear()
+    t.click(column - 1, row - 1)
+    focus = rb"\x1b\[" + f"{row};{column}".encode() + rb"H(?:\x1b\[[0-9;]*m)*\x1b\[48;2;0;0;0mX"
+    t.until(lambda: re.search(focus, t.wire), "active cell is painted with contrasting full-cell fill")
+    assert b"\x1b[?25h" not in t.wire, "Clicking a cell showed the native caret"
+    t.wire.clear()
+    t.send(b"Z")
+    t.until(lambda: b"\x1b[?25h" in t.wire, "Typing shows the native caret")
+    assert "Z" in t.read()["content"]
+    t.child.send_signal(signal.SIGTERM)
+    t.stopped()
+
+
+def keyboard_normalization(t):
+    t.until(lambda: b"F1 for shortcuts" in t.wire, "startup")
+    t.send(b"\x1b[73;5:3u")
+    t.send(b"\x1b[73;5:2u")
+    t.send(b"X")
+    assert "X" not in t.read()["content"], "Release or repeat activated Edit"
+    t.send(b"\x1b[73;5u")
+    t.send(b"Y")
+    assert "Y" in t.read()["content"], "Uppercase CSI-u did not activate Edit"
+    t.send(b"\x1b[7u")
+    t.send(b"Z")
+    assert "Z" not in t.read()["content"], "Literal control character did not activate Hand"
+    t.child.send_signal(signal.SIGTERM)
+    t.stopped()
+
+
+def canvas_keyboard_workflow(t):
+    t.until(lambda: b"F1 for shortcuts" in t.wire, "startup")
+    t.send(b"i")
+    t.send(b"Iq")
+    assert "Iq" in t.read()["content"], "Edit did not receive literal text"
+    t.send(b"\x1b")
+    t.send(b"\x1b[27;1:2u")
+    t.send(b"q")
+    assert "Iqq" in t.read()["content"], "Repeated Escape escaped to Hand"
+    t.send(b"\x1b")
+    t.send(b"\x1b")
+    t.send(b"q")
+    t.stopped()
+    assert "Iqq" in t.target.read_text(), "Keyboard quit did not save edits"
+
+
+for scenario in (shared_canvas, interrupted_ui, markdown_theme, active_cell_focus, keyboard_normalization, canvas_keyboard_workflow):
     with tempfile.TemporaryDirectory(prefix="chardesk-tui-acceptance-") as directory:
-        terminal = Terminal(directory)
+        theme = "catppuccin-latte" if scenario is markdown_theme else "catppuccin-mocha"
+        settings = {
+            "version": 1,
+            "values": {"autoCheckUpdates": False, "language": "en", "cursorStyle": "line"},
+            "textProfile": {"canvasTheme": {"kind": "builtin", "id": theme}},
+        } if scenario in (markdown_theme, active_cell_focus) else None
+        if scenario is keyboard_normalization:
+            settings = {
+                "version": 1,
+                "values": {"autoCheckUpdates": False, "language": "en"},
+                "shortcuts": {"terminal.edit": [["Ctrl+Shift+I"]], "terminal.hand": [["Ctrl+G"]]},
+            }
+        terminal = Terminal(directory, settings)
         try:
             scenario(terminal)
             print(json.dumps({"scenario": scenario.__name__, "status": "passed", "evidence": "pty"}), flush=True)

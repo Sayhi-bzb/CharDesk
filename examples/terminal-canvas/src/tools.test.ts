@@ -199,18 +199,13 @@ test('modal Quit honors rebinding, disabling and sequence dispatch without leaki
   }
 });
 
-test('unbound Ctrl+C shows the current Quit shortcut in the footer without closing a dialog', async () => {
+test('macOS Ctrl+C closes the focused dialog before showing the current Quit shortcut', async () => {
   const f = await fixture('darwin', false);
   try {
     f.surface.settings.set('language', 'en');
     f.surface.activateDock('settings');
-    const panel = f.surface.panel;
     f.setup.mockInput.pressKey('c', { ctrl: true });
-    await f.setup.renderOnce();
-    expect(f.setup.captureCharFrame().split('\n')[f.surface.footerBounds.y]).toContain(
-      'Ctrl+Q to quit'
-    );
-    expect(f.surface.panel).toBe(panel);
+    expect(f.surface.panel).toBeNull();
     expect(f.quits).toBe(0);
 
     f.model.editor.keymap.setUserBindings('terminal.quit', [['F12']]);
@@ -244,31 +239,48 @@ test('Ctrl+C copies a selection where bound and hints at Quit when Copy is unava
 });
 
 for (const kitty of [false, true]) {
-  test(`default Hand ignores text; Edit accepts lower/upper-case tool letters (Kitty ${kitty})`, async () => {
+  test(`i enters Edit and q quits only from focused Hand (Kitty ${kitty})`, async () => {
     const f = await fixture('darwin', kitty);
     try {
       expect(f.surface.tool).toBe('hand');
-      await f.setup.mockInput.typeText('ihmIHM', 0);
+      await f.setup.mockInput.typeText('hmIHM', 0);
       f.setup.mockInput.pressEnter();
       f.setup.mockInput.pressBackspace();
       expect(f.model.plane.materialize().size).toBe(0);
       expect(f.model.canUndo).toBe(false);
-      f.surface.activateDock('edit');
+      f.surface.activateDock('settings');
+      f.surface.panel!.onTab!(3);
+      await f.setup.mockInput.typeText('iq', 0);
+      expect(f.surface.panel?.input).toBe('iq');
+      expect(f.surface.tool).toBe('hand');
+      expect(f.quits).toBe(0);
+      f.setup.mockInput.pressEscape();
+      f.clock.advance(40);
+      f.setup.mockInput.pressTab();
+      expect(f.surface.focusedDockControl).not.toBeNull();
+      f.setup.mockInput.pressKey('q');
+      f.setup.mockInput.pressKey('i');
+      expect(f.quits).toBe(0);
+      expect(f.surface.tool).toBe('hand');
+      f.setup.mockInput.pressEscape();
+      f.clock.advance(40);
+      f.setup.mockInput.pressKey('i');
+      expect(f.surface.tool).toBe('edit');
       await f.setup.renderOnce();
-      expect(f.setup.renderer.getCursorState().visible).toBe(true);
-      await f.setup.mockInput.typeText('ihmIHM', 0);
-      expect([...f.model.plane.materialize().values()].map((c) => c.char).join('')).toBe('ihmIHM');
+      expect(f.setup.renderer.getCursorState().visible).toBe(false);
+      await f.setup.mockInput.typeText('iqhmIHM', 0);
+      expect([...f.model.plane.materialize().values()].map((c) => c.char).join('')).toBe('iqhmIHM');
       expect(f.surface.tool).toBe('edit');
       expect(f.surface.minimapOpen).toBe(false);
       f.setup.mockInput.pressEscape();
       f.clock.advance(40);
       expect(f.surface.tool).toBe('edit');
-      await f.setup.mockInput.typeText('Z', 0);
-      expect(f.model.plane.get({ x: 6, y: 0 })?.char).toBe('Z');
-      f.surface.activateDock('hand');
-      const content = f.model.plane.materialize();
-      await f.setup.mockInput.typeText('i', 0);
+      f.setup.mockInput.pressEscape();
+      f.clock.advance(40);
       expect(f.surface.tool).toBe('hand');
+      const content = f.model.plane.materialize();
+      f.setup.mockInput.pressKey('q');
+      expect(f.quits).toBe(1);
       expect(f.model.plane.materialize()).toEqual(content);
     } finally {
       await f.dispose();
@@ -511,6 +523,7 @@ test('macOS Ctrl editing shortcuts stay distinct from Command except the explici
   try {
     f.surface.activateDock('edit');
     await f.setup.mockInput.typeText('X', 0);
+    f.model.commands.escape();
     const before = f.model.plane.materialize(),
       interaction = f.model.getSnapshot().interaction;
     for (const key of ['c', 'x', 'v', 'a', 's', 'z'])
@@ -531,6 +544,34 @@ test('macOS Ctrl editing shortcuts stay distinct from Command except the explici
   }
 });
 
+test('macOS Ctrl+C cancels a drag and then a selection without leaking repeats or exiting', async () => {
+  const f = await fixture('darwin', true, 'ABCD');
+  try {
+    f.setup.mockInput.pressKey('i');
+    const x = -f.model.viewport.x,
+      y = CANVAS_TOP - f.model.viewport.y;
+    await f.setup.mockMouse.drag(x, y, x + 1, y);
+    const selection = structuredClone(f.model.selection);
+    const content = f.model.plane.materialize();
+    await f.setup.mockMouse.pressDown(x, y);
+    await f.setup.mockMouse.emitMouseEvent('drag', x + 2, y + 1);
+    expect(f.model.rangePreview).not.toBeNull();
+    f.setup.mockInput.pressKey('\x1b[99;5u');
+    f.setup.mockInput.pressKey('\x1b[99;5:2u');
+    expect(f.model.rangePreview).toBeNull();
+    expect(f.model.selection).toEqual(selection);
+    await f.setup.mockMouse.release(x + 2, y + 1);
+    f.setup.mockInput.pressKey('\x1b[99;5u');
+    expect(f.model.selection).toBeNull();
+    expect(f.model.plane.materialize()).toEqual(content);
+    expect(f.surface.tool).toBe('edit');
+    expect(f.quits).toBe(0);
+    expect(f.writes).toBe(0);
+  } finally {
+    await f.dispose();
+  }
+});
+
 for (const sequence of ['\x1b[99;9u', '\x1b[99;9;99u']) {
   test(`macOS Command+C wire sequence ${JSON.stringify(sequence)} copies the logical range`, async () => {
     const f = await fixture('darwin', true, 'A界B');
@@ -544,6 +585,9 @@ for (const sequence of ['\x1b[99;9u', '\x1b[99;9;99u']) {
       expect(f.text).toBe('A界B');
       expect(f.surface.status).toBe('Copied');
       expect(f.model.plane.materialize()).toEqual(before);
+      f.setup.mockInput.pressKey('\x1b[99;9:2u');
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+      expect(f.writes).toBe(1);
       f.setup.mockInput.pressKey('\x1b[99;9:3u');
       expect(f.writes).toBe(1);
     } finally {
@@ -551,6 +595,64 @@ for (const sequence of ['\x1b[99;9u', '\x1b[99;9;99u']) {
     }
   });
 }
+
+test('shortcut recording and dispatch agree on shifted uppercase CSI-u events', async () => {
+  const f = await fixture();
+  try {
+    f.surface.activateDock('settings');
+    f.surface.panel!.onTab!(3);
+    await f.setup.mockInput.typeText('terminal.edit', 0);
+    f.setup.mockInput.pressEnter();
+    f.setup.mockInput.pressKey('F5');
+    f.setup.mockInput.pressKey('\x1b[73;9u');
+    expect(f.surface.panel!.input).toBe('Meta+Shift+I');
+    f.setup.mockInput.pressEnter();
+    f.surface.panel!.onClose?.();
+    expect(f.model.editor.keymap.getBindings('terminal.edit')).toEqual([['Shift+Meta+I']]);
+    f.setup.mockInput.pressKey('\x1b[73;9:3u');
+    expect(f.surface.tool).toBe('hand');
+    f.setup.mockInput.pressKey('\x1b[73;9u');
+    expect(f.surface.tool).toBe('edit');
+    f.setup.renderer.stdin.emit('data', Buffer.from('I'));
+    expect(f.model.plane.get({ x: 0, y: 0 })?.char).toBe('I');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('literal CSI-u controls match Ctrl+letter; legacy Tab and Backspace retain their identity', async () => {
+  const f = await fixture('darwin', true, 'A');
+  try {
+    f.model.editor.keymap.setUserBindings('terminal.edit', [['Ctrl+I']]);
+    f.setup.renderer.stdin.emit('data', Buffer.from('\t'));
+    f.surface.clearDockFocus();
+    f.setup.renderer.stdin.emit('data', Buffer.from('\x08'));
+    expect(f.surface.tool).toBe('hand');
+    f.setup.mockInput.pressKey('\x1b[105;5u');
+    expect(f.surface.tool).toBe('edit');
+    f.model.editor.keymap.setUserBindings('terminal.hand', [['Ctrl+G']]);
+    f.setup.mockInput.pressKey('\x1b[7u');
+    expect(f.surface.tool).toBe('hand');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('explicit Kitty Ctrl+5 stays distinct from Ctrl+bracket', async () => {
+  const f = await fixture();
+  try {
+    f.model.editor.keymap.setUserBindings('terminal.edit', [['Ctrl+]']]);
+    f.setup.mockInput.pressKey('\x1b[53;5u');
+    expect(f.surface.tool).toBe('hand');
+    f.setup.renderer.stdin.emit('data', Buffer.from('\x1d'));
+    expect(f.surface.tool).toBe('edit');
+    f.surface.setTool('hand');
+    f.setup.mockInput.pressKey('\x1b[29u');
+    expect(f.surface.tool).toBe('edit');
+  } finally {
+    await f.dispose();
+  }
+});
 
 for (const releaseBeforeDelete of [true, false]) {
   for (const sequence of ['\x7f', '\x08', '\x1b[127u', '\x1b[127;1u', '\x1b[3~']) {

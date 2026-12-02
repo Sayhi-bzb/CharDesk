@@ -1,6 +1,6 @@
 ---
 name: chardesk
-description: Use CharDesk when work belongs on a shared spatial Canvas or Slide scene that humans and agents need to inspect, compose, or edit together.
+description: Use CharDesk when work belongs on a shared spatial Canvas or Slide scene that humans and agents need to inspect, compose, or edit together. Also use it to configure the local CharDesk TUI.
 ---
 
 # CharDesk
@@ -18,10 +18,10 @@ rather than as a one-dimensional file. Use ordinary file or shell tools when
 the task is only to generate or transform source material; pass an existing
 artifact into Canvas by reference when it is ready for projection.
 
-Editable Freeform and native Slide pages own rendered Cell content. Canvas
-writes render input into Cells; Markdown and ANSI are input materials, not
-retained source documents. Native Slides are created and edited through MCP;
-do not author a Slide by writing a structured file from the Agent side.
+Editable Freeform and native Slide pages own rendered Cell content. Markdown
+writes can also retain verified blocks for export. Use the
+[read and edit workflow](references/live-canvas.md) to inspect the result. Use MCP to create
+and edit native Slides.
 
 ## Routing
 
@@ -31,6 +31,7 @@ do not author a Slide by writing a structured file from the Agent side.
 - Read context, locate text precisely, or edit the current live surface with
   [Canvas tools](references/live-canvas.md).
 - Create local artifacts or edit existing files with the [CLI](references/cli.md).
+- Configure TUI preferences or shortcuts with the [local settings workflow](references/cli.md#configure-the-tui).
 - Manage native Slide pages through the MCP lifecycle in
   [Slides](references/slides.md).
 - Discover or repair tool access with [connections](references/connections.md).

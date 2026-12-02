@@ -1,11 +1,15 @@
 import type { AgentToolDefinition } from './types.ts';
 
-import { localToolContracts, type LocalMcpToolContract } from './contracts.mjs';
+import { canvasSearchContextPadding, localToolContracts } from './contracts.mjs';
 
 const localContracts = new Map(localToolContracts.map((tool) => [tool.name, tool]));
+const getLocalContract = (name: string) => {
+  const contract = localContracts.get(name);
+  if (!contract) throw new Error(`Missing local MCP contract for ${name}`);
+  return contract;
+};
 const canonicalizeTool = <T extends { name: string }>(tool: T): T => {
-  const contract: LocalMcpToolContract | undefined = localContracts.get(tool.name);
-  if (!contract) throw new Error(`Missing local MCP contract for ${tool.name}`);
+  const contract = getLocalContract(tool.name);
   return {
     ...tool,
     title: contract.title,
@@ -28,7 +32,7 @@ const CANVAS_SEARCH_TOOL_RAW = {
   name: CANVAS_SEARCH_TOOL_NAME,
   title: 'Search Canvas text',
   description:
-    'Search rendered Scene text at original Cell precision. Pass pageId for a specific Slide page; omit it for the active page. Literal and case-sensitive by default; regex enables RE2 syntax. Returns exact match origins, bounds, and matched content without surrounding context. Does not edit or move the camera.',
+    'Search rendered Scene text at original Cell precision, with optional nearby text.',
   readOnly: true,
   inputSchema: {
     type: 'object',
@@ -77,6 +81,15 @@ const CANVAS_SEARCH_TOOL_RAW = {
         description:
           "Previous response's next [x,y]. Reuse all matching options on the same Canvas.",
       },
+      context: {
+        type: 'object',
+        properties: {
+          paddingX: { type: 'integer', minimum: 0, maximum: canvasSearchContextPadding.x },
+          paddingY: { type: 'integer', minimum: 0, maximum: canvasSearchContextPadding.y },
+        },
+        required: ['paddingX', 'paddingY'],
+        additionalProperties: false,
+      },
     },
     required: ['query'],
     additionalProperties: false,
@@ -98,6 +111,15 @@ const CANVAS_SEARCH_TOOL_RAW = {
                 origin: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2 },
                 bounds: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
                 content: { type: 'string' },
+                context: {
+                  type: 'object',
+                  properties: {
+                    viewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
+                    content: { type: 'string' },
+                  },
+                  required: ['viewport', 'content'],
+                  additionalProperties: false,
+                },
               },
               required: ['origin', 'bounds', 'content'],
               additionalProperties: false,
@@ -109,6 +131,7 @@ const CANVAS_SEARCH_TOOL_RAW = {
               { type: 'null' },
             ],
           },
+          contextTruncated: { type: 'boolean' },
         },
         required: ['matches', 'next'],
         additionalProperties: false,
@@ -287,226 +310,8 @@ const CANVAS_MANAGE_TOOL_RAW = {
 } satisfies Omit<AgentToolDefinition, 'execute'>;
 
 const CANVAS_READ_TOOL_RAW = {
+  ...localToolContracts.find(tool => tool.name === CANVAS_READ_TOOL_NAME)!,
   name: CANVAS_READ_TOOL_NAME,
-  title: 'Read Canvas viewport',
-  description:
-    "Read the current Scene as a coordinate-labelled Unicode map or an optional image block. Pass pageId for a specific Slide page; omit it for the active page. viewport is [x,y,width,height] in Cell coordinates. This reads the rendered Cell surface, not source files, and does not move the user's camera or edit the document.",
-  readOnly: true,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      canvasId: {
-        type: 'string',
-        minLength: 1,
-        description:
-          'Optional short persistent Canvas ID from manage(list). Omit to use the active Canvas.',
-      },
-      pageId: {
-        type: 'string',
-        minLength: 1,
-        description: 'Optional stable Slide page ID. Omit for the active page or Freeform.',
-      },
-      viewport: {
-        type: 'array',
-        items: { type: 'integer' },
-        minItems: 4,
-        maxItems: 4,
-        description: '[x,y,width,height]; signed coordinates, positive sizes.',
-      },
-      representation: {
-        enum: ['text', 'cells', 'image', 'both'],
-        default: 'text',
-        description:
-          'Read representation. text is human-readable; cells returns exact structured Projection Cells; image is for visual layout/color; both returns text and image.',
-      },
-      style: {
-        enum: ['none', 'appearance'],
-        default: 'none',
-        description:
-          'Style output. none keeps text lightweight; appearance returns merged spatial style regions and renderer context. cells always includes exact Cell styles.',
-      },
-      detail: {
-        enum: ['low', 'high', 'original', 'auto'],
-        default: 'auto',
-        description: 'Image rendering detail. Only used for image/both; defaults to auto.',
-      },
-    },
-    additionalProperties: false,
-  },
-  outputSchema: {
-    type: 'object',
-    oneOf: [
-      {
-        type: 'object',
-        properties: {
-          canvasId: { type: 'string' },
-          pageId: { type: 'string' },
-          viewport: {
-            anyOf: [
-              { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
-              { type: 'null' },
-            ],
-          },
-          sampleSize: { type: 'integer', minimum: 1 },
-          mode: { enum: ['text', 'projection', 'density'] },
-          overviewOnly: {
-            type: 'boolean',
-            description:
-              'True when content is sampled projection/density navigation data and must not be treated as source text.',
-          },
-          representation: { enum: ['text', 'cells', 'image', 'both'] },
-          style: { enum: ['none', 'appearance'] },
-          detail: { enum: ['low', 'high', 'original', 'auto'] },
-          appearance: {
-            anyOf: [
-              {
-                type: 'object',
-                properties: {
-                  theme: { enum: ['light', 'dark'] },
-                  regions: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        bounds: {
-                          type: 'array',
-                          items: { type: 'integer' },
-                          minItems: 4,
-                          maxItems: 4,
-                        },
-                        style: { type: 'object' },
-                      },
-                      required: ['bounds', 'style'],
-                      additionalProperties: false,
-                    },
-                  },
-                },
-                required: ['theme', 'regions'],
-                additionalProperties: false,
-              },
-              { type: 'null' },
-            ],
-          },
-          image: {
-            anyOf: [
-              {
-                type: 'object',
-                properties: {
-                  mimeType: { const: 'image/png' },
-                  width: { type: 'integer', minimum: 1 },
-                  height: { type: 'integer', minimum: 1 },
-                  scale: { type: 'number', exclusiveMinimum: 0 },
-                },
-                required: ['mimeType', 'width', 'height', 'scale'],
-                additionalProperties: false,
-              },
-              { type: 'null' },
-            ],
-          },
-          content: { type: 'string' },
-          contentBlocks: {
-            type: 'array',
-            items: {
-              oneOf: [
-                {
-                  type: 'object',
-                  properties: { type: { const: 'text' }, text: { type: 'string' } },
-                  required: ['type', 'text'],
-                  additionalProperties: false,
-                },
-                {
-                  type: 'object',
-                  properties: { type: { const: 'note' }, text: { type: 'string' } },
-                  required: ['type', 'text'],
-                  additionalProperties: false,
-                },
-                {
-                  type: 'object',
-                  properties: {
-                    type: { const: 'image' },
-                    mimeType: { const: 'image/png' },
-                    data: { type: 'string' },
-                    width: { type: 'integer', minimum: 1 },
-                    height: { type: 'integer', minimum: 1 },
-                    scale: { type: 'number', exclusiveMinimum: 0 },
-                  },
-                  required: ['type', 'mimeType', 'data', 'width', 'height', 'scale'],
-                  additionalProperties: false,
-                },
-              ],
-            },
-          },
-          structuredContent: {
-            type: 'object',
-            properties: {
-              canvasId: { type: 'string' },
-              viewport: {
-                anyOf: [
-                  { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
-                  { type: 'null' },
-                ],
-              },
-              pageId: { type: 'string' },
-              sampleSize: { type: 'integer', minimum: 1 },
-              mode: { enum: ['text', 'projection', 'density'] },
-              overviewOnly: { type: 'boolean' },
-              representation: { enum: ['text', 'cells', 'image', 'both'] },
-              style: { enum: ['none', 'appearance'] },
-              detail: { enum: ['low', 'high', 'original', 'auto'] },
-              cells: { type: 'array', items: { type: 'object' } },
-              appearance: { anyOf: [{ type: 'object' }, { type: 'null' }] },
-              image: { anyOf: [{ type: 'object' }, { type: 'null' }] },
-            },
-            required: [
-              'viewport',
-              'sampleSize',
-              'mode',
-              'overviewOnly',
-              'representation',
-              'style',
-              'detail',
-              'image',
-              'appearance',
-            ],
-            additionalProperties: false,
-          },
-        },
-        required: [
-          'viewport',
-          'sampleSize',
-          'mode',
-          'overviewOnly',
-          'representation',
-          'style',
-          'detail',
-          'image',
-          'appearance',
-          'content',
-          'contentBlocks',
-          'structuredContent',
-        ],
-        additionalProperties: false,
-      },
-      {
-        type: 'object',
-        properties: {
-          ok: { const: false },
-          code: {
-            enum: [
-              'invalid_input',
-              'canvas_not_active',
-              'canvas_not_found',
-              'canvas_not_ready',
-              'permission_denied',
-            ],
-          },
-          message: { type: 'string' },
-        },
-        required: ['ok', 'code', 'message'],
-        additionalProperties: false,
-      },
-    ],
-  },
 } satisfies Omit<AgentToolDefinition, 'execute'>;
 
 const CANVAS_MUTATION_IMPACT = {
@@ -824,44 +629,8 @@ const CANVAS_UNDO_TOOL_RAW = {
   },
 } satisfies Omit<AgentToolDefinition, 'execute'>;
 
-const CANVAS_CODE_TOOL_RAW = {
-  name: CANVAS_CODE_TOOL_NAME,
-  title: 'Run Canvas code',
-  description:
-    'Run a bounded JavaScript composition against Scene capabilities. The script receives ordinary-object APIs: canvas.read, canvas.search, canvas.write({at, pageId, content, format, writeMode, style}), canvas.erase({at, pageId, size}), canvas.fill({at, pageId, size, style}), canvas.manage, canvas.undo, and canvas.clipboard. Do not JSON.stringify inputs or JSON.parse results. preview is the default and does not mutate; apply commits projection edits as one undoable operation and returns an operationId. Mutation results include persistence=saved|pending|failed|unavailable; pending means the projection is applied while durability is still being retried. A single apply targets one Scene. The sandbox has no DOM, network, filesystem, or arbitrary MCP access. Return a JSON-compatible value.',
-  readOnly: false,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      script: {
-        type: 'string',
-        minLength: 1,
-        maxLength: 32768,
-        description: 'Bounded JavaScript using only the provided canvas capability API.',
-      },
-      canvasId: {
-        type: 'string',
-        minLength: 1,
-        description: 'Optional short persistent Canvas ID from manage(list).',
-      },
-      mode: {
-        enum: ['preview', 'apply'],
-        default: 'preview',
-        description:
-          'preview renders writes without persisting them; apply commits them as one undoable operation.',
-      },
-      timeoutMs: {
-        type: 'integer',
-        minimum: 50,
-        maximum: 10000,
-        default: 2000,
-        description:
-          'Script and Canvas capability budget. QuickJS runtime warmup is handled separately.',
-      },
-    },
-    required: ['script'],
-    additionalProperties: false,
-  },
+export const CANVAS_CODE_TOOL = {
+  ...getLocalContract(CANVAS_CODE_TOOL_NAME),
   outputSchema: {
     type: 'object',
     oneOf: [
@@ -871,8 +640,14 @@ const CANVAS_CODE_TOOL_RAW = {
           mode: { enum: ['preview', 'apply'] },
           scriptHash: { type: 'string' },
           result: {},
+          canvasId: { type: 'string', description: 'ID of the saved Canvas when applying an edit creates a local copy of the target.' },
           operationId: { type: 'string' },
-          changed: { type: 'boolean', description: 'Whether the checkpoint committed a document mutation.' },
+          changed: { type: 'boolean', description: 'Whether the script changed the draft or committed content.' },
+          bounds: { anyOf: [{ type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 }, { type: 'null' }] },
+          version: { type: 'string' },
+          persistedVersion: { type: 'string' },
+          persisted: { type: 'boolean' },
+          persistenceError: { type: 'string' },
           operations: { type: 'integer', minimum: 0 },
           writes: { type: 'integer', minimum: 0 },
           persistence: { enum: ['saved', 'pending', 'failed', 'unavailable'] },
@@ -897,11 +672,15 @@ const CANVAS_CODE_TOOL_RAW = {
           mutationState: { enum: ['none', 'preview', 'inspect'] },
           pendingHostCalls: { type: 'integer' },
           executionUnknown: { type: 'boolean' },
+          baseVersion: { type: 'string' },
+          currentVersion: { type: 'string' },
+          documentId: { type: 'string' },
           error: {
             type: 'object',
             properties: {
               name: { type: 'string' },
               message: { type: 'string' },
+              code: { type: 'string' },
               frames: {
                 type: 'array',
                 items: {
@@ -933,4 +712,3 @@ export const CANVAS_WRITE_TOOL = canonicalizeTool(CANVAS_WRITE_TOOL_RAW);
 export const CANVAS_ERASE_TOOL = canonicalizeTool(CANVAS_ERASE_TOOL_RAW);
 export const CANVAS_FILL_TOOL = canonicalizeTool(CANVAS_FILL_TOOL_RAW);
 export const CANVAS_UNDO_TOOL = canonicalizeTool(CANVAS_UNDO_TOOL_RAW);
-export const CANVAS_CODE_TOOL = canonicalizeTool(CANVAS_CODE_TOOL_RAW);

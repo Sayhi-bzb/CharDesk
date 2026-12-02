@@ -5,6 +5,7 @@ declare module "@chardesk/mcp/contracts" {
     description: string;
     readOnly: boolean;
     inputSchema: Readonly<Record<string, unknown>>;
+    outputSchema?: Readonly<Record<string, unknown>>;
   }>;
 
   export const localToolContracts: readonly LocalMcpToolContract[];

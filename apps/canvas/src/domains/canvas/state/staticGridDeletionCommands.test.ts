@@ -128,6 +128,7 @@ describe("static grid deletion commands", () => {
           {
             char: "X",
             color: "#000000",
+            foregroundMode: "theme",
           },
         ],
       ])

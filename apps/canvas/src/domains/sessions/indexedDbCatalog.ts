@@ -13,6 +13,7 @@ export const CANVAS_CATALOG_MARKER_KEY = "chardesk-canvas-catalog-ready-v1";
 export type CanvasCatalogPreferences = {
   brushChar: string;
   brushColor: string;
+  brushForegroundMode?: "fixed" | "theme";
   brushBackgroundColor: string;
   showGrid: boolean;
   exportShowGrid: boolean;
@@ -149,6 +150,9 @@ const normalizeCatalogSession = (value: CanvasCatalogSession): CanvasCatalogSess
     id: value.id,
     ...(value.order === undefined ? {} : { order: value.order }),
     name: value.name,
+    ...(value.storagePolicy === "local" || value.storagePolicy === "ephemeral"
+      ? { storagePolicy: value.storagePolicy }
+      : {}),
     ...(value.migrationPending === true ? { migrationPending: true as const } : {}),
     ...(value.archived === true ? { archived: true as const } : {}),
     mode,
@@ -280,6 +284,7 @@ export const createIndexedDbCanvasCatalog = async (
       const canvasPreferences: CanvasCatalogPreferences = {
         brushChar: preferences.brushChar,
         brushColor: preferences.brushColor,
+        ...(preferences.brushForegroundMode ? { brushForegroundMode: preferences.brushForegroundMode } : {}),
         brushBackgroundColor: preferences.brushBackgroundColor,
         showGrid: preferences.showGrid,
         exportShowGrid: preferences.exportShowGrid,

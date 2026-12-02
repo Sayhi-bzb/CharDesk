@@ -163,6 +163,20 @@ export const editorHandlers: Record<EditorActionId, ActionHandler<unknown>> = {
     );
   },
 
+  "copy-markdown": (options, context): ActionResult => {
+    const opts = options as ClipboardOptions;
+    if (!canCopyOrCut(context.state)) {
+      return actionFailed("empty-selection");
+    }
+    return resolveClipboardAction(
+      runEditorCommand(context.canvas, "copy-markdown", {
+        source: opts.source ?? "keyboard",
+        clipboardEvent: opts.clipboardEvent,
+        managedTextarea: opts.managedTextarea,
+      })
+    );
+  },
+
   cut: (options, context): ActionResult => {
     const opts = options as ClipboardOptions;
     const unavailable = !canCopyOrCut(context.state);
@@ -239,6 +253,7 @@ export const editorCheckers: Partial<Record<EditorActionId, (state: CanvasState)
   copy: canCopyOrCut,
   "copy-rich": canCopyOrCut,
   "copy-ansi": canCopyOrCut,
+  "copy-markdown": canCopyOrCut,
   cut: canCopyOrCut,
   "snapshot-png": hasStaticGridRangeSelection,
   "delete-selection": hasStaticGridRangeSelection,

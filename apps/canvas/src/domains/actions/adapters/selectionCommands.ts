@@ -3,7 +3,7 @@ import {
   ClipboardRequestScope,
 } from "@chardesk/editor-core/clipboard/commands";
 import type { ClipboardCommandResult, SelectionCommandFactory } from "@/domains/canvas/public";
-import type { TextRendererMode } from "@/domains/document/public";
+import type { TextRenderContext, TextRendererMode } from "@/domains/document/public";
 import { deliverExportClipboard, prepareSelectionPngExport } from "@/domains/export/public";
 import {
   getStaticGridCursor,
@@ -13,7 +13,6 @@ import {
 import { feedback } from "@/shared/services/effects";
 import { parsePlainTextCells } from "@/shared/utils/ansiText";
 import type { CanvasArtifactPalette } from "@/shared/canvas-appearance/artifact-style";
-import type { ResolvedCanvasTheme } from "@/shared/canvas-appearance/runtime";
 import {
   hasClipboardSource,
   readClipboardPayload,
@@ -83,16 +82,16 @@ export const createSelectionCommandFactory =
     renderClipboardText,
     getFontProfile,
     getArtifactPalette,
-    getResolvedTheme,
+    getTextAppearance,
     getMarkdownAutoAnchorsEnabled,
   }: {
     renderClipboardText: RenderClipboardText;
     getFontProfile?: () => import("@chardesk/fonts").CharDeskFontProfile;
     getArtifactPalette?: () => CanvasArtifactPalette;
-    getResolvedTheme?: () => ResolvedCanvasTheme;
+    getTextAppearance?: () => Pick<TextRenderContext, "themeMode" | "hostColors">;
     getMarkdownAutoAnchorsEnabled?: () => boolean;
   }): SelectionCommandFactory =>
-  ({ getState: get, mutations, isActive }) => {
+  ({ getState: get, mutations, isActive, getMarkdownBlocks }) => {
     const requests = new ClipboardRequestScope();
     const createFlow = (request?: {
       event?: ClipboardEvent;
@@ -100,10 +99,12 @@ export const createSelectionCommandFactory =
       rendererMode?: TextRendererMode;
       rich?: boolean;
       ansi?: boolean;
+      markdown?: boolean;
     }) =>
       createClipboardCommands({
         isActive,
         requests,
+        getMarkdownBlocks,
         getState: () => {
           const state = get();
           return {
@@ -120,7 +121,9 @@ export const createSelectionCommandFactory =
           pastePlainText: (text, color, selectResult) => {
             const cells = parsePlainTextCells(text, color);
             if (!cells.length) return false;
-            mutations.pasteRichData(cells, undefined, { selectResult });
+            const foregroundMode = get().brushForegroundMode ?? "theme";
+            mutations.pasteRichData(cells.map((cell) => cell.color === "#000000"
+              ? { ...cell, foregroundMode } : cell), undefined, { selectResult });
             return true;
           },
         },
@@ -133,16 +136,17 @@ export const createSelectionCommandFactory =
               ? "written"
               : "failed",
           }),
-          read: (state) =>
-            readClipboardPayload(
-              request?.eventDataTransfer,
-              state.foreground,
-              renderClipboardText,
-              {
-                themeMode: getResolvedTheme?.() ?? "light",
-                rendererMode: request?.rendererMode,
-              }
-            ),
+          read: (state) => readClipboardPayload(
+            request?.eventDataTransfer,
+            state.foreground,
+            renderClipboardText,
+            {
+              themeMode: "light",
+              ...getTextAppearance?.(),
+              purpose: "paste",
+              rendererMode: request?.rendererMode,
+            }
+          ),
         },
         onFailure: (reason) => {
           failed(reason);

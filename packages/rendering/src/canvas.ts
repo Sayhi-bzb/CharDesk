@@ -808,6 +808,17 @@ export const drawCharDeskCanvasRange = (
   ctx.save();
   clipCanvasRangeRegions(ctx, entry.options?.clipRegions, boundary);
   traceCanvasRangePath(ctx, entry.geometry, boundary);
+  if (entry.style.surfaceEffect === "outline") {
+    const width = Math.max(1, Math.round(zoom));
+    ctx.lineWidth = width + 2;
+    ctx.strokeStyle = "#000000";
+    ctx.stroke();
+    ctx.lineWidth = entry.phase === "moving" ? width + 1 : width;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = entry.style.surface;
   if (entry.style.surfaceEffect === "contrast") {
     ctx.globalCompositeOperation = "difference";

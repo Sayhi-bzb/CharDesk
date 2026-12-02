@@ -1,6 +1,6 @@
-import { getTextCellWidth } from '@chardesk/protocol';
 import { TerminalTextSettings } from './textSettings.ts';
 import { TerminalKeymapSettings } from './keymapSettings.ts';
+import { TerminalMarkdownThemeSettings } from './markdownThemeSettings.ts';
 import type { KeyEvent } from '@opentui/core';
 import type { CanvasSurface, TerminalPanel } from './surface.ts';
 import { TERMINAL_SETTING_DEFINITIONS, type SettingsSection } from './settings.ts';
@@ -27,6 +27,7 @@ export class TerminalSettingsDialog {
   #installer = 0;
   readonly #shortcuts: TerminalKeymapSettings;
   readonly #text: TerminalTextSettings;
+  readonly #markdownTheme: TerminalMarkdownThemeSettings;
   #cancelRecording = () => {
     if (this.isOpen) this.#shortcuts.cancelRecording(this.#panel!);
   };
@@ -37,10 +38,18 @@ export class TerminalSettingsDialog {
   ) {
     this.#shortcuts = new TerminalKeymapSettings(surface);
     this.#text = new TerminalTextSettings(surface);
+    this.#markdownTheme = new TerminalMarkdownThemeSettings(surface, () => {
+      this.#markdownTheme.leave();
+      if (this.#panel) this.#panel.selected = this.#definitions().length;
+      this.#refresh();
+    });
     this.#detachKeymap = surface.model.editor.keymap.subscribe(() => this.#refresh());
     this.#detachUpdates = updates?.subscribe(() => this.#refresh()) ?? (() => {});
     this.#detach = surface.settings.subscribe(() => this.#refresh());
-    this.#detachAppearance = surface.appearance.subscribe(() => this.#refresh());
+    this.#detachAppearance = surface.appearance.subscribe(() => {
+      if (this.isOpen && this.#markdownTheme.active) this.#markdownTheme.refreshAppearance();
+      else this.#refresh();
+    });
     surface.renderer.on('blur', this.#cancelRecording);
     surface.renderer.on('resize', this.#cancelRecording);
   }
@@ -56,6 +65,7 @@ export class TerminalSettingsDialog {
     );
   }
   open() {
+    this.#markdownTheme.leave();
     this.surface.clearDockFocus();
     this.surface.cancelGesture();
     this.surface.model.cancelPendingPaste();
@@ -89,6 +99,7 @@ export class TerminalSettingsDialog {
     this.open();
   }
   close() {
+    this.#markdownTheme.leave();
     this.surface.input.closePanel(this);
     this.#panel = null;
     this.#shortcuts.leave();
@@ -97,7 +108,13 @@ export class TerminalSettingsDialog {
   }
   #refresh() {
     if (!this.isOpen) return;
+    if (this.#markdownTheme.active) {
+      this.#markdownTheme.refresh();
+      return;
+    }
     const panel = this.#panel!;
+    panel.itemValues = undefined;
+    panel.activeItem = undefined;
     panel.title = this.surface.t('Settings');
     panel.hint = this.surface.t('Tab section · Enter change');
     panel.tabs = sections.map((section) => this.surface.t(section.label));
@@ -121,18 +138,18 @@ export class TerminalSettingsDialog {
       this.#change(1);
     };
     const definitions = this.#definitions();
-    const labelWidth = Math.max(
-      ...definitions.map((def) => getTextCellWidth(this.surface.t(def.label)))
-    );
-    panel.items = definitions.map((def) => {
+    panel.items = definitions.map((def) => this.surface.t(def.label));
+    const values = definitions.map((def) => {
       const choice = def.choices.find(
         (option) => option.value === this.surface.settings.values[def.id]
       )!;
-      const label = this.surface.t(def.label);
-      return `${label}${' '.repeat(labelWidth - getTextCellWidth(label))}    ‹ ${this.surface.t(choice.label)} ›`;
+      return `‹ ${this.surface.t(choice.label)} ›`;
     });
-    if (sections[this.#section]!.id === 'appearance')
-      panel.items.push(this.surface.t('Refresh terminal colors'));
+    if (sections[this.#section]!.id === 'appearance') {
+      panel.items.push(this.surface.t('Theme'), this.surface.t('Refresh terminal colors'));
+      values.push(this.#markdownTheme.label());
+    }
+    panel.itemValues = values;
     panel.items.push(this.surface.t('Reset this section'));
     const store = this.surface.settings;
     const appearance = this.surface.appearance.getSnapshot();
@@ -161,15 +178,16 @@ export class TerminalSettingsDialog {
         : t`Current ${state.current}${state.latest ? ` · ${t('Latest')} ${state.latest}` : ''}`;
     const auto = this.surface.settings.values.autoCheckUpdates ? t('On') : t('Off');
     panel.items = [
-      `${t('Automatically check for updates')}    ‹ ${auto} ›`,
+      t('Automatically check for updates'),
       state?.phase === 'checking' ? t('Checking for updates…') : t('Check for updates'),
     ];
     if (state?.phase === 'current') panel.status += ` · ${t('Latest version installed')}`;
     const choice = this.updates?.commands[this.#installer];
+    panel.itemValues = [`‹ ${auto} ›`, undefined, choice && `‹ ${t(choice.label)} ›`, choice?.command];
     if (choice)
       panel.items.push(
-        `${t('Installation method')}    ‹ ${t(choice.label)} ›`,
-        `${t('Copy command')}: ${choice.command}`,
+        t('Installation method'),
+        t('Copy command'),
         t('Release notes')
       );
     panel.onPick = (index) => {
@@ -236,10 +254,14 @@ export class TerminalSettingsDialog {
     }
     const definitions = this.#definitions(),
       definition = definitions[panel.selected];
+    if (sections[this.#section]!.id === 'appearance' && panel.selected === definitions.length) {
+      this.#markdownTheme.open(panel);
+      return;
+    }
     if (
       !definition &&
       sections[this.#section]!.id === 'appearance' &&
-      panel.selected === definitions.length
+      panel.selected === definitions.length + 1
     )
       void this.surface.appearance.refresh();
     else if (!definition) this.surface.settings.reset(sections[this.#section]!.id);
@@ -266,6 +288,13 @@ export class TerminalSettingsDialog {
       (this.surface.panelLayout.height < 8 || this.surface.panelLayout.width < 20)
     )
       return true;
+    if (this.#markdownTheme.active) {
+      this.#markdownTheme.key(key);
+      if (key.name === 'escape') this.#closingKey = key.name;
+      return true;
+    }
+    if (key.eventType === 'repeat' && key.name === this.#closingKey) return true;
+    this.#closingKey = null;
     if (
       sections[this.#section]!.id === 'rendering' &&
       key.name !== 'tab' &&
@@ -308,6 +337,10 @@ export class TerminalSettingsDialog {
     return true;
   }
   paste(text: string) {
+    if (this.isOpen && this.#markdownTheme.active) {
+      this.#markdownTheme.paste(text);
+      return;
+    }
     if (this.isOpen && sections[this.#section]!.id === 'rendering')
       this.#text.paste(this.#panel!, text);
     if (this.isOpen && sections[this.#section]!.id === 'shortcuts')

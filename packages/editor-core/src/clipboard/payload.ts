@@ -13,12 +13,15 @@ import { GridManager } from '@chardesk/cell-plane/grid';
 import { createGridMapSource } from '@chardesk/cell-plane/grid-source';
 import { resolveGridSlot } from '@chardesk/cell-plane/grid-occupancy';
 import { cloneTextAttributes } from '@chardesk/cell-plane/ansi';
+import type { MarkdownBlock } from '../markdownBlocks.js';
+import { exportMarkdownRegion } from '../markdownExport.js';
+import { getGraphemeCellWidth } from '@chardesk/protocol';
 import type { GridCellSource, GridMap, Point, SelectionArea } from '@chardesk/cell-plane/types';
 export interface ClipboardPayload {
   plain: string;
   rich: string | null;
 }
-export type ClipboardPayloadFormat = 'plain' | 'ansi';
+export type ClipboardPayloadFormat = 'plain' | 'ansi' | 'markdown';
 const toAnsiLikeClipboardText = (value: string) => value.replaceAll('\u001b[', '[');
 export const hasClipboardSource = (selections: SelectionArea[], textCursor: Point | null) => {
   return selections.length > 0 || !!textCursor;
@@ -45,7 +48,8 @@ export const buildClipboardPayload = (
   selections: SelectionArea[],
   textCursor: Point | null,
   brushColor: string,
-  format: ClipboardPayloadFormat = 'plain'
+  format: ClipboardPayloadFormat = 'plain',
+  markdownBlocks: readonly MarkdownBlock[] = []
 ): ClipboardPayload | null => {
   if (!hasClipboardSource(selections, textCursor)) return null;
 
@@ -56,6 +60,11 @@ export const buildClipboardPayload = (
     const effectiveSelections = [...coverage.areas];
     const projectedGrid = projectGridSelection(grid, coverage, brushColor);
     const projectedSource = createGridMapSource(projectedGrid);
+    if (format === 'markdown' && coverage.bounds) {
+      const { start, end } = coverage.bounds;
+      const viewport = [start.x, start.y, end.x - start.x + 1, end.y - start.y + 1] as const;
+      return { plain: exportMarkdownRegion(projectedSource, viewport, selections.length === 1 ? markdownBlocks : [], { proofReader: grid }).content, rich: null };
+    }
     return {
       plain:
         format === 'ansi'
@@ -75,12 +84,22 @@ export const buildClipboardPayload = (
       {
         char,
         color: cell?.color || brushColor,
+        ...(cell?.foregroundMode ? { foregroundMode: cell.foregroundMode } : {}),
+        ...(cell?.foregroundRef ? { foregroundRef: cell?.foregroundRef } : {}),
+        ...(cell?.backgroundRef ? { backgroundRef: cell?.backgroundRef } : {}),
         ...(cell?.bgColor ? { bgColor: cell.bgColor } : {}),
         ...(cloneTextAttributes(cell?.attrs) ? { attrs: cloneTextAttributes(cell?.attrs) } : {}),
         ...(cell?.href ? { href: cell.href } : {}),
       },
     ],
   ]);
+  if (format === 'markdown') {
+    const viewport = [0, 0, Math.max(1, getGraphemeCellWidth(char)), 1] as const;
+    return {
+      plain: exportMarkdownRegion(createGridMapSource(singleCellGrid), viewport).content,
+      rich: null,
+    };
+  }
   return {
     plain:
       format === 'ansi'
@@ -98,6 +117,9 @@ export const buildClipboardPayload = (
                 y: 0,
                 char,
                 color: cell?.color || brushColor,
+                ...(cell?.foregroundMode ? { foregroundMode: cell.foregroundMode } : {}),
+                ...(cell?.foregroundRef ? { foregroundRef: cell?.foregroundRef } : {}),
+                ...(cell?.backgroundRef ? { backgroundRef: cell?.backgroundRef } : {}),
                 ...(cell?.bgColor ? { bgColor: cell.bgColor } : {}),
                 ...(cloneTextAttributes(cell?.attrs)
                   ? { attrs: cloneTextAttributes(cell?.attrs) }

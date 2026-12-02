@@ -1,175 +1,199 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createGridSurfaceReader } from '@chardesk/cell-plane';
-import type { GridCell } from '@chardesk/cell-plane';
+import { createGridSurfaceReader, type GridCell } from '@chardesk/cell-plane';
+import { buildClipboardPayload } from '@chardesk/editor-core/clipboard/payload';
+import { makeMarkdownBlock } from '@chardesk/editor-core/markdownBlocks';
 import { parseCanvasReadRequest, readCanvasSurface } from '@chardesk/canvas-capabilities/read';
-import {
-  CANVAS_READ_IMAGE_LIMITS,
-  captureCanvasReadImage,
-} from '@chardesk/canvas-capabilities/readImage';
+import { CANVAS_READ_IMAGE_LIMITS, captureCanvasReadImage } from '@chardesk/canvas-capabilities/readImage';
 
 const palette = { color: '#eeeeee', background: '#111111' };
-const source = () =>
-  createGridSurfaceReader(
-    new Map<string, GridCell>([
-      ['-2,-1', { char: '🦀', color: '#000000', bgColor: '#123456', attrs: { bold: true } }],
-      ['0,-1', { char: '界', color: '#ff0000' }],
-    ])
-  );
+const source = () => createGridSurfaceReader(new Map<string, GridCell>([
+  ['-2,-1', { char: '🦀', color: '#000000', bgColor: '#123456', attrs: { bold: true }, foregroundRef: 'role:strong' }],
+  ['0,-1', { char: '界', color: '#ff0000' }],
+]));
 const request = (input: Record<string, unknown>) => parseCanvasReadRequest(input)!;
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+const host = { theme: 'dark' as const, palette, renderImage: async () => png, version: 'v1' };
+const successfulRead = async (...args: Parameters<typeof readCanvasSurface>) => {
+  const result = await readCanvasSurface(...args);
+  if ('ok' in result) throw new Error(result.message);
+  return result;
+};
+
+const readSuccessful = async (...args: Parameters<typeof readCanvasSurface>) => {
+  const result = await readCanvasSurface(...args);
+  if ('ok' in result) throw new Error(result.message);
+  return result;
+};
 
 describe('shared Canvas read pipeline', () => {
-  it('validates one contract without coercing malformed options', () => {
-    expect(parseCanvasReadRequest({})).toMatchObject({
-      representation: 'text',
-      style: 'none',
-      detail: 'auto',
-    });
+  it('validates the new inputs without coercion', () => {
+    expect(parseCanvasReadRequest({})).toMatchObject({ format: 'markdown', include: [], detail: 'auto' });
     for (const input of [
-      { representation: ['text'] },
-      { detail: ['low'] },
-      { style: null },
-      { viewport: [Number.MAX_SAFE_INTEGER, 0, 1, 1] },
-      { unknown: true },
-    ])
-      expect(parseCanvasReadRequest(input)).toBeNull();
+      { format: ['text'] }, { level: 'overview' }, { detail: ['low'] }, { include: [null] }, { include: 'appearance' },
+      { viewport: [Number.MAX_SAFE_INTEGER, 0, 1, 1] }, { representation: 'rows' }, { unknown: true },
+    ]) expect(parseCanvasReadRequest(input)).toBeNull();
   });
 
-  it('shares content blocks and metadata while skipping raster work for text and cells', async () => {
-    const renderImage = vi.fn(async () => png);
-    const surface = source();
-    const host = {
-      theme: 'dark' as const,
-      palette,
-      renderImage,
-      target: { canvasId: 'a', pageId: 'page' },
-    };
-    const text = await readCanvasSurface(surface, request({ style: 'appearance' }), host);
-    expect(text).toMatchObject({
-      appearance: {
-        theme: 'dark',
-        regions: [
-          { bounds: [-2, -1, 2, 1], style: { color: '#000000', bgColor: '#123456' } },
-          { bounds: [0, -1, 2, 1], style: { color: '#ff0000' } },
-        ],
-      },
-      image: null,
-      contentBlocks: [{ type: 'text' }],
-    });
-    const cells = await readCanvasSurface(surface, request({ representation: 'cells' }), host);
-    expect(cells.cells).toMatchObject([
-      { x: -2, y: -1, char: '🦀', attrs: { bold: true } },
-      { x: 0, y: -1, char: '界' },
+  it('widens once for a verified block and continues down with the same columns', async () => {
+    const grid = new Map<string, GridCell>([
+      ['20,2', { char: 'A', color: '#111111' }],
+      ['138,2', { char: '🦀', color: '#111111' }],
+      ['135,50', { char: '下', color: '#111111' }],
+      ['141,0', { char: 'B', color: '#111111' }],
+      ['130,0', { char: 'C', color: '#111111' }],
+      ['209,0', { char: 'D', color: '#111111' }],
     ]);
-    expect(cells.content).toBe('');
-    expect(renderImage).not.toHaveBeenCalled();
-    const both = await readCanvasSurface(
-      surface,
-      request({ representation: 'both', detail: 'low' }),
-      host
-    );
-    expect(renderImage).toHaveBeenCalledOnce();
-    expect(both.content).toContain('🦀界');
-    expect(both.contentBlocks.map(({ type }) => type)).toEqual(['text', 'image']);
-    expect(both).toMatchObject({
-      canvasId: 'a',
-      pageId: 'page',
-      image: { mimeType: 'image/png', width: 36, height: 20, scale: 1 },
+    const surface = createGridSurfaceReader(grid);
+    const first = makeMarkdownBlock({ bounds: { x: 20, y: 2, width: 120, height: 60 }, source: 'FULL SOURCE' }, 'a', surface)!;
+    const second = makeMarkdownBlock({ bounds: { x: 130, y: 0, width: 80, height: 1 }, source: 'OTHER BLOCK' }, 'b', surface)!;
+    const options = { ...host, origin: { x: 0, y: 0 }, markdownBlocks: [first, second] };
+    const initial = await readSuccessful(surface, request({}), options, true);
+    expect(initial).toMatchObject({
+      level: 'exact', viewport: [0, 0, 140, 40], nextViewport: [0, 40, 140, 22],
+      markdownBlock: { id: 'a', clipped: { left: false, right: false, above: false, below: true } },
+      snapshot: { cells: expect.arrayContaining([{ x: 138, y: 2, width: 2, char: '🦀' }]) },
     });
-    expect(both.structuredContent).not.toHaveProperty('contentBlocks');
-    expect(both.structuredContent).not.toHaveProperty('data');
+    expect(initial).not.toHaveProperty('sampleSize');
+    expect(initial).not.toHaveProperty('mode');
+    expect(initial).not.toMatchObject({ content: expect.stringContaining('FULL SOURCE') });
+    expect(initial).not.toMatchObject({ content: expect.stringContaining('OTHER BLOCK') });
+    const next = await readCanvasSurface(surface, request({ viewport: initial.nextViewport, format: 'text' }), options);
+    expect(next).toMatchObject({ level: 'exact', viewport: [0, 40, 140, 22], content: expect.stringContaining('下') });
+    expect(next).not.toHaveProperty('nextViewport');
+    expect(await readCanvasSurface(surface, request({ viewport: [138, 2, 2, 1], format: 'text' }), options))
+      .toMatchObject({ viewport: [138, 2, 2, 1], content: '🦀', markdownBlock: { clipped: { left: true, below: true } } });
+    grid.set('138,2', { char: 'X', color: '#111111' });
+    expect(await readCanvasSurface(surface, request({}), options)).toMatchObject({ viewport: [0, 0, 100, 40] });
   });
 
-  it('captures wide-cell owners, attributes and palette before asynchronous host work', async () => {
+  it('caps expansion, widens left when needed, and supports the three public levels', async () => {
+    const grid = new Map<string, GridCell>([
+      ['-110,0', { char: 'L', color: '#111111' }],
+      ['20,0', { char: 'A', color: '#111111' }],
+      ['400,0', { char: 'R', color: '#111111' }],
+    ]);
+    const surface = createGridSurfaceReader(grid);
+    const block = makeMarkdownBlock({ bounds: { x: -110, y: 0, width: 511, height: 1 }, source: 'WIDE' }, 'wide', surface)!;
+    const options = { ...host, origin: { x: 0, y: 0 }, markdownBlocks: [block] };
+    expect(await readCanvasSurface(surface, request({}), options))
+      .toMatchObject({ level: 'exact', viewport: [-110, 0, 300, 40], markdownBlock: { clipped: { left: false, right: true } } });
+    expect(await readCanvasSurface(surface, request({ viewport: [0, 0, 301, 40], level: 'exact' }), options))
+      .toMatchObject({ ok: false, code: 'read_limit', nextViewport: [0, 0, 100, 40] });
+    for (const level of ['projection', 'density']) {
+      const view = await readCanvasSurface(surface, request({ level, viewport: [0, 0, 20, 1] }), options);
+      expect(view).toMatchObject({ level, viewport: [0, 0, 20, 1], nextViewport: [0, 0, 20, 1] });
+      expect(view).not.toMatchObject({ content: expect.stringContaining('sampleSize') });
+    }
+  });
+
+  it('returns a smaller retry window when exact style data exceeds the response budget', async () => {
+    const grid = new Map<string, GridCell>();
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 300; x++)
+      grid.set(`${x},${y}`, { char: 'x', color: '#111111', href: `https://example.test/${'a'.repeat(72)}${x % 2}` });
+    expect(await readCanvasSurface(
+      createGridSurfaceReader(grid),
+      request({ viewport: [0, 0, 300, 40], format: 'text', include: ['storedStyle'] }),
+      host,
+    )).toMatchObject({ ok: false, code: 'read_limit', nextViewport: [0, 0, 300, 20] });
+  });
+
+  it('returns exact whitespace and retains the anchors of partial wide cells in the Code snapshot', async () => {
+    const viewport = [-1, -1, 2, 2];
+    const result = await readCanvasSurface(source(), request({ viewport, format: 'text' }), host, true);
+    expect(result).toMatchObject({
+      viewport, version: 'v1', level: 'exact', content: '  \n  ',
+      snapshot: { rows: ['  ', '  '], cells: [
+        { x: -2, y: -1, char: '🦀', width: 2 }, { x: 0, y: -1, char: '界', width: 2 },
+      ] },
+    });
+    expect(await readCanvasSurface(source(), request({ viewport: [0, 0, 1, 41] }), host))
+      .toMatchObject({ level: 'projection', nextViewport: [0, 0, 1, 40] });
+  });
+
+  it('projects semantic Markdown with appearance and stored style available independently', async () => {
     const surface = source();
-    const plan = captureCanvasReadImage(surface, [-1, -1, 3, 1], 'low', palette);
-    expect(plan.entries[0]).toMatchObject({
-      x: -9,
-      y: 0,
-      cell: { text: '🦀', width: 2, color: '#000000', bgColor: '#123456', attrs: { bold: true } },
-    });
-    expect(plan.entries[1]).toMatchObject({ x: 9, cell: { text: '界', color: '#ff0000' } });
-    expect([plan.width, plan.height]).toEqual([27, 20]);
+    const renderImage = vi.fn(host.renderImage);
+    const defaults = await successfulRead(surface, request({}), { ...host, renderImage });
+    expect(defaults.contentBlocks).toEqual([{ type: 'text', text: '**🦀**界' }]);
+    expect(defaults).not.toHaveProperty('spans');
+    const read = async (color: string) => successfulRead(
+      surface, request({ include: ['appearance', 'semantics', 'storedStyle'] }),
+      { ...host, palette: { ...palette, resolveColor: (ref) => ref === 'role:strong' ? color : undefined } }
+    );
+    const light = await read('#551122');
+    const dark = await read('#ffaaaa');
+    expect(light.content).toBe(dark.content);
+    expect(light).toMatchObject({ spans: [
+      { x: -2, width: 2, attributes: {
+        semantics: { bold: true }, storedStyle: { color: '#000000', foregroundRef: 'role:strong' },
+        appearance: { foreground: '#551122', background: '#123456' },
+      } },
+      { x: 0, width: 2 },
+    ] });
+    expect(dark).toMatchObject({ spans: [{ attributes: { appearance: { foreground: '#ffaaaa' } } }, {}] });
+    expect(renderImage).not.toHaveBeenCalled();
+  });
+
+  it('shares clipped inline semantics and exact spatial fallback with the clipboard', async () => {
+    const viewport = [0, 0, 2, 2] as const;
+    const selection = [{ start: { x: 0, y: 0 }, end: { x: 1, y: 1 } }];
+    const grid = new Map<string, GridCell>([
+      ['0,0', { char: 'a', color: '#000000' }],
+      ['1,0', { char: 'b', color: '#000000', attrs: { bold: true } }],
+      ['2,0', { char: 'c', color: '#000000', attrs: { bold: true } }],
+      ['0,1', { char: 'd', color: '#000000' }],
+      ['1,1', { char: 'e', color: '#000000' }],
+    ]);
+    const check = async (expected: string) => {
+      const surface = createGridSurfaceReader(grid);
+      expect(buildClipboardPayload(surface, selection, null, '#000000', 'markdown')).toEqual({ plain: expected, rich: null });
+      expect((await successfulRead(surface, request({ viewport }), host)).content).toBe(expected);
+    };
+    await check('a**b**\nde');
+    grid.set('0,1', { char: '│', color: '#000000' });
+    grid.delete('1,1');
+    await check('```text\nab\n│ \n```');
+  });
+
+  it('captures the resolved palette and visual cells before asynchronous image rendering', async () => {
+    const surface = source();
     let resume!: (bytes: Uint8Array) => void;
-    let captured = plan;
-    const pending = readCanvasSurface(surface, request({ representation: 'both' }), {
-      theme: 'dark',
-      palette,
-      renderImage: (next) => {
-        captured = next;
-        return new Promise((resolve) => {
-          resume = resolve;
-        });
-      },
-    });
+    const renderImage = vi.fn(() => new Promise<Uint8Array>(resolve => { resume = resolve; }));
+    const pending = readCanvasSurface(surface, request({ viewport: [-1, -1, 3, 1], format: 'image', detail: 'low' }), {
+      ...host, renderImage, palette: { ...palette, resolveColor: () => '#ffaaaa' },
+    }, true);
     delete surface.get({ x: -2, y: -1 })!.attrs!.bold;
     resume(png);
-    const result = await pending;
-    expect(captured.entries[0].cell.attrs?.bold).toBe(true);
-    expect(result.content).toContain('🦀界');
+    expect(renderImage).toHaveBeenCalledWith(expect.objectContaining({
+      width: 27, height: 20, entries: expect.arrayContaining([
+        expect.objectContaining({ x: -9, cell: expect.objectContaining({ color: '#ffaaaa', attrs: { bold: true }, width: 2 }) }),
+      ]),
+    }));
+    expect(await pending).toMatchObject({
+      image: { mimeType: 'image/png', width: 27, height: 20, scale: 1 },
+      contentBlocks: [{ type: 'image' }], snapshot: { rows: [' 界'] },
+    });
   });
 
-  it('caps large sparse viewports before allocation and retains text when raster fails or exceeds budget', async () => {
+  it('caps large sparse rasters and falls back with an actionable note', async () => {
     const surface = source();
-    const plan = captureCanvasReadImage(
-      surface,
-      [-100, -100, 1_000_000_000, 1_000_000_000],
-      'original',
-      palette
-    );
+    const plan = captureCanvasReadImage(surface, [-100, -100, 1_000_000_000, 1_000_000_000], 'original', palette);
     expect(plan.width).toBeLessThanOrEqual(CANVAS_READ_IMAGE_LIMITS.edge);
     expect(plan.height).toBeLessThanOrEqual(CANVAS_READ_IMAGE_LIMITS.edge);
     expect(plan.width * plan.height).toBeLessThanOrEqual(CANVAS_READ_IMAGE_LIMITS.pixels);
     expect(plan.entries).toHaveLength(2);
     for (const renderImage of [
       async () => null,
-      async () => {
-        throw new Error('Host unavailable');
-      },
+      async () => { throw new Error('Host unavailable'); },
       async () => new Uint8Array(CANVAS_READ_IMAGE_LIMITS.bytes + 1),
     ]) {
-      const result = await readCanvasSurface(surface, request({ representation: 'both' }), {
-        theme: 'dark',
-        palette,
-        renderImage,
-      });
-      expect(result.image).toBeNull();
-      expect(result.content).toContain('🦀界');
-      expect(result.contentBlocks.map(({ type }) => type)).toEqual(['text', 'note']);
+      const result = await successfulRead(surface, request({ format: 'image' }), { ...host, renderImage });
+      expect(result).not.toHaveProperty('image');
+      expect(result.contentBlocks).toMatchObject([{ type: 'note', text: expect.stringContaining('Image unavailable') }]);
     }
-    const renderImage = vi.fn(async () => png);
-    const empty = await readCanvasSurface(
-      createGridSurfaceReader(new Map()),
-      request({ representation: 'image' }),
-      { theme: 'dark', palette, renderImage }
-    );
+    const renderImage = vi.fn(host.renderImage);
+    const empty = await successfulRead(createGridSurfaceReader(new Map()), request({ format: 'image' }), { ...host, renderImage });
     expect(empty.viewport).toBeNull();
-    expect(empty.contentBlocks).toMatchObject([
-      { type: 'note', text: expect.stringContaining('No Canvas content') },
-    ]);
     expect(renderImage).not.toHaveBeenCalled();
-  });
-
-  it('budgets the complete response including text, appearance and base64 overhead', async () => {
-    const result = await readCanvasSurface(
-      source(),
-      request({ representation: 'both', style: 'appearance' }),
-      {
-        theme: 'dark',
-        palette,
-        renderingNote: 'context '.repeat(20_000),
-        renderImage: async () => new Uint8Array(CANVAS_READ_IMAGE_LIMITS.bytes),
-      }
-    );
-    expect(result.image).toBeNull();
-    expect(result.structuredContent.image).toBeNull();
-    expect(result.content).toContain('🦀界');
-    expect(result.contentBlocks.at(-1)).toMatchObject({
-      type: 'note',
-      text: expect.stringContaining('response budget'),
-    });
-    expect(new TextEncoder().encode(JSON.stringify(result)).length).toBeLessThan(
-      CANVAS_READ_IMAGE_LIMITS.responseBytes
-    );
   });
 });

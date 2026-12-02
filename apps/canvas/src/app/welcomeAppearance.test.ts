@@ -80,13 +80,16 @@ test('browser agent reads use the current host palette and the same Welcome proj
     getContext: () => ({ themeMode: 'dark' }),
     getArtifactPalette: () => palette,
   });
-  const reply = (await read.execute({ viewport: [37, 2, 15, 2], representation: 'cells' })) as {
-    cells: Array<{ x: number; y: number; color: string }>;
-  };
+  const reply = await read.execute({ viewport: [37, 2, 15, 2], include: ['storedStyle', 'appearance'] });
   const shown = projectWelcomeSurface(raw, palette);
-  expect(reply.cells.find((cell) => cell.x === 37 && cell.y === 3)?.color).toBe(
-    shown.get({ x: 37, y: 3 })!.color
-  );
-  expect(reply.cells.find((cell) => cell.x === 37 && cell.y === 2)?.color).toBe('#000000');
+  expect(reply).toMatchObject({ spans: expect.arrayContaining([
+    expect.objectContaining({ x: 37, y: 3, attributes: expect.objectContaining({
+      appearance: expect.objectContaining({ foreground: shown.get({ x: 37, y: 3 })!.color }),
+    }) }),
+    expect.objectContaining({ x: 37, y: 2, attributes: expect.objectContaining({
+      storedStyle: expect.objectContaining({ color: '#0f172a' }),
+      appearance: expect.objectContaining({ foreground: palette.color }),
+    }) }),
+  ]) });
   expect(raw.get({ x: 37, y: 2 })!.color).toBe('#0f172a');
 });

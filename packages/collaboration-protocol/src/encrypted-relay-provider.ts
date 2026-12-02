@@ -3,7 +3,7 @@ import {
   encryptCollaborationRelayPayload,
   importCollaborationRelayKey,
   type CollaborationRelayChannel,
-} from "@chardesk/collaboration-protocol";
+} from "./index.js";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import {
@@ -15,7 +15,7 @@ import {
 import * as syncProtocol from "y-protocols/sync";
 import type * as Y from "yjs";
 
-type ProviderEvent = "status" | "sync" | "connection-error";
+type ProviderEvent = "status" | "sync" | "document-sync" | "connection-error";
 type Listener = (event: unknown) => void;
 
 type WebSocketConstructor = new (url: string | URL) => WebSocket;
@@ -70,7 +70,7 @@ export class EncryptedRelayProvider {
   }
 
   on(event: string, listener: Listener) {
-    if (event !== "status" && event !== "sync" && event !== "connection-error") return;
+    if (event !== "status" && event !== "sync" && event !== "document-sync" && event !== "connection-error") return;
     const listeners = this.listeners.get(event) ?? new Set<Listener>();
     listeners.add(listener);
     this.listeners.set(event, listeners);
@@ -96,12 +96,17 @@ export class EncryptedRelayProvider {
       this.sendAwareness([this.doc.clientID]);
       this.send("awareness-query", new Uint8Array());
     });
+    let receiveChain = Promise.resolve();
     socket.addEventListener("message", (event) => {
-      void this.receive(event.data).catch(() => {
-        this.emit("connection-error", new Error("Encrypted collaboration frame was rejected"));
+      receiveChain = receiveChain.then(() => this.receive(socket, event.data)).catch(() => {
+        if (this.socket === socket) {
+          this.emit("connection-error", new Error("Encrypted collaboration frame was rejected"));
+        }
       });
     });
-    socket.addEventListener("error", (event) => this.emit("connection-error", event));
+    socket.addEventListener("error", (event) => {
+      if (this.socket === socket) this.emit("connection-error", event);
+    });
     socket.addEventListener("close", () => {
       if (this.socket !== socket) return;
       this.socket = null;
@@ -152,23 +157,26 @@ export class EncryptedRelayProvider {
 
   private send(channel: CollaborationRelayChannel, payload: Uint8Array) {
     this.sendChain = this.sendChain.then(async () => {
-      if (this.socket?.readyState !== WebSocket.OPEN) return;
+      const socket = this.socket;
+      if (socket?.readyState !== WebSocket.OPEN) return;
       const frame = await encryptCollaborationRelayPayload(
         await this.key,
         this.roomId,
         channel,
         payload
       );
-      this.socket?.send(frame);
+      if (this.socket === socket && socket.readyState === WebSocket.OPEN) socket.send(frame);
     }).catch((error) => this.emit("connection-error", error));
   }
 
-  private async receive(data: unknown) {
+  private async receive(socket: WebSocket, data: unknown) {
+    if (this.socket !== socket) return;
     const message = await decryptCollaborationRelayPayload(
       await this.key,
       this.roomId,
       await toUint8Array(data)
     );
+    if (this.socket !== socket) return;
     if (message.channel === "awareness-query") {
       this.sendAwareness([this.doc.clientID]);
       return;
@@ -184,7 +192,10 @@ export class EncryptedRelayProvider {
     const decoder = decoding.createDecoder(message.payload);
     const response = encoding.createEncoder();
     const messageType = syncProtocol.readSyncMessage(decoder, response, this.doc, this);
-    if (messageType === syncProtocol.messageYjsSyncStep2) this.emit("sync", true);
+    if (messageType === syncProtocol.messageYjsSyncStep2) {
+      this.emit("sync", true);
+      this.emit("document-sync", true);
+    }
     const responsePayload = encoding.toUint8Array(response);
     if (responsePayload.byteLength > 0) this.send("sync", responsePayload);
   }

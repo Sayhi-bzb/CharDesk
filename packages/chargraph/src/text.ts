@@ -1,3 +1,4 @@
+import { colorReferences } from "@chardesk/protocol";
 import {
   decodeCharDeskTextRuns,
   type CharDeskTextAttributes,
@@ -73,6 +74,7 @@ const mergeStyles = (
   semantic: CharDeskTextStyle & { href?: string },
   explicit: CharDeskTextStyle & { href?: string }
 ) => ({
+  ...colorReferences(semantic, explicit),
   ...((explicit.color ?? semantic.color)
     ? { color: explicit.color ?? semantic.color }
     : {}),
@@ -99,6 +101,8 @@ const pushRun = (
     previous &&
     previous.color === style.color &&
     previous.bgColor === style.bgColor &&
+    previous.foregroundRef === style.foregroundRef &&
+    previous.backgroundRef === style.backgroundRef &&
     previous.href === style.href &&
     sameAttrs(previous.attrs, style.attrs) &&
     previous.origin?.to === origin?.from
@@ -116,11 +120,13 @@ const spansFromRuns = (runs: readonly CharDeskTextRun[]): StyleSpan[] => {
   for (const run of runs) {
     const from = offset;
     offset += run.text.length;
-    if (!run.color && !run.bgColor && !run.attrs && !run.href) continue;
+    if (!run.color && !run.bgColor && !run.foregroundRef && !run.backgroundRef && !run.attrs && !run.href) continue;
     spans.push({
       from,
       to: offset,
       ...(run.color ? { color: run.color } : {}),
+      ...(run.foregroundRef ? { foregroundRef: run.foregroundRef } : {}),
+      ...(run.backgroundRef ? { backgroundRef: run.backgroundRef } : {}),
       ...(run.bgColor ? { bgColor: run.bgColor } : {}),
       ...(run.attrs ? { attrs: { ...run.attrs } } : {}),
       ...(run.href ? { href: run.href } : {}),
@@ -146,6 +152,8 @@ const composeFragments = (
   for (const fragment of fragments) {
     const semantic = {
       ...(fragment.color ? { color: fragment.color } : {}),
+      ...(fragment.foregroundRef ? { foregroundRef: fragment.foregroundRef } : {}),
+      ...(fragment.backgroundRef ? { backgroundRef: fragment.backgroundRef } : {}),
       ...(fragment.bgColor ? { bgColor: fragment.bgColor } : {}),
       ...(fragment.attrs ? { attrs: { ...fragment.attrs } } : {}),
       ...(fragment.href ? { href: fragment.href } : {}),
@@ -214,7 +222,11 @@ export const renderCharGraphText = async (
   if (mode !== "ansi" && !(mode === "auto" && hasAnsi)) {
     const markdown = await textMarkdownRenderer.render(
       decodedText,
-      { ...resolveMarkdownOptions(options.markdown, mode === "markdown"), auto: mode === "auto" }
+      {
+        ...resolveMarkdownOptions(options.markdown, mode === "markdown"),
+        ...(hasAnsi ? { codexLayout: undefined } : {}),
+        auto: mode === "auto",
+      }
     );
     if (markdown.recognized) {
       return {

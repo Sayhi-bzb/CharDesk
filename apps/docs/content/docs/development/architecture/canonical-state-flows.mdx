@@ -16,8 +16,8 @@ description: The canonical execution order for document, session, viewport, and 
   Text runs remain compact through the write boundary; target-background inheritance
   is operation composition, not a per-cell read/modify/write pass.
 - External paste: event or per-item clipboard snapshot -> source selection -> shared
-  text compiler -> compact write boundary. When plain text is offered, HTML can
-  style it only if both representations come from the same item and align.
+  text compiler -> compact write boundary. HTML semantic spans can style offered
+  plain text when both representations come from the same item and align.
   Unmatched plain text uses the active render mode. Implementation:
   [clipboard adapter](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/domains/actions/adapters/clipboardActions.ts).
   Verification: [clipboard tests](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/domains/actions/adapters/clipboardActions.dom.test.ts)

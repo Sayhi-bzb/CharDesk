@@ -75,20 +75,20 @@ test('Rendering settings validate, persist and drive actual paste features, colo
     expect(settings.renderProfile.features['markdown.strong']!.enabled).toBe(false);
     escape();
     pick(4);
-    pick(1);
+    pick(0);
     await setup.mockInput.typeText('#1234567', 0);
     setup.mockInput.pressKey('\x7f');
     expect(surface.panel?.input).toBe('#123456');
     setup.mockInput.pressEnter();
-    expect(settings.renderProfile.renderThemes.light.foreground).toBe('#123456');
+    expect(settings.renderProfile.colorOverrides?.foreground).toBe('#123456');
     escape();
     pick(5);
     const linkIndex = surface.panel!.items.findIndex((item) => item === 'link');
     pick(linkIndex);
-    pick(1);
+    pick(0);
     await setup.mockInput.typeText('#abcdef', 0);
     setup.mockInput.pressEnter();
-    expect(settings.renderProfile.features['markdown.link']!.colors.light.foreground).toBe(
+    expect(settings.renderProfile.features['markdown.link']!.colorOverrides?.foreground).toBe(
       '#abcdef'
     );
     escape();

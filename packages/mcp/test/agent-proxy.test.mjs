@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import test from 'node:test';
-import { fixture, freePort, waitFor } from './fixture.mjs';
+import { fixture, freePort, readResult, waitFor } from './fixture.mjs';
 import { requestJson } from '../src/http.mjs';
 import { inspectBroker } from '../src/bootstrap.mjs';
 
@@ -35,7 +35,7 @@ test('stdin EOF cancels a pending request without disrupting another Agent', asy
   const survivor = await f.client();
   const result = survivor.callTool({ name: 'canvas_read', arguments: {} });
   await waitFor(() => page.calls.length === 2);
-  page.respond(page.calls[1], { ok: true, survived: true });
+  page.respond(page.calls[1], { ...readResult, survived: true });
   assert.equal((await result).structuredContent.survived, true);
 });
 

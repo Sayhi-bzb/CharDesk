@@ -5,13 +5,19 @@ import {
   CHARDESK_RENDER_THEME_TOKENS,
   type CharDeskRenderThemeMode,
 } from '@chardesk/chargraph/theme';
-import { MARKDOWN_WRAP_WIDTH_MIN, MARKDOWN_WRAP_WIDTH_MAX } from '@chardesk/chargraph/profile';
+import {
+  getCanvasColorOverrides, getFeatureColorOverrides,
+  MARKDOWN_WRAP_WIDTH_MIN, MARKDOWN_WRAP_WIDTH_MAX,
+  updateCanvasColorOverride, updateFeatureColorOverride,
+} from '@chardesk/chargraph/profile';
 import type { CanvasSurface, TerminalPanel } from './surface.ts';
 
 type Stage = 'main' | 'width' | 'features' | 'feature-pick' | 'feature-slots' | 'tokens' | 'color';
 export class TerminalTextSettings {
   #stage: Stage = 'main';
-  #mode: CharDeskRenderThemeMode = 'light';
+  get #mode(): CharDeskRenderThemeMode {
+    return this.surface.appearance.getSnapshot().mode === 'dark' ? 'dark' : 'light';
+  }
   #feature = '';
   #colorTarget: { feature?: string; slot: string } | null = null;
   #selectedAll = false;
@@ -31,37 +37,39 @@ export class TerminalTextSettings {
       this.#stage === 'main'
         ? undefined
         : this.#stage === 'feature-slots'
-          ? `${this.#feature.replaceAll('-', ' ')} · ${this.surface.t(this.#mode === 'light' ? 'Light' : 'Dark')}`
-          : `${({ width: this.surface.t('Wrap width'), features: this.surface.t('Rendering features'), 'feature-pick': this.surface.t('Feature colors'), tokens: this.surface.t('Semantic colors'), color: this.#colorTarget?.slot ?? this.surface.t('Color') } as Record<string, string>)[this.#stage]} · ${this.surface.t(this.#mode === 'light' ? 'Light' : 'Dark')}`;
+          ? `${this.#feature.replaceAll('-', ' ')}`
+          : `${({ width: this.surface.t('Wrap width'), features: this.surface.t('Rendering features'), 'feature-pick': this.surface.t('Feature colors'), tokens: this.surface.t('Semantic colors'), color: this.#colorTarget?.slot ?? this.surface.t('Color') } as Record<string, string>)[this.#stage]}`;
     panel.hint = this.surface.t('Enter change · Esc back');
+    panel.itemValues = undefined;
     panel.onInput = undefined;
     panel.onPick = (index) => {
       panel.selected = index;
       this.pick(panel);
     };
-    if (this.#stage === 'main')
+    if (this.#stage === 'main') {
       panel.items = [
-        this.surface
-          .t`Wrap Markdown prose    ${profile.markdownWrapEnabled ? this.surface.t('On') : this.surface.t('Off')}`,
-        this.surface.t`Wrap width    ${profile.markdownWrapWidth} cells`,
-        this.surface
-          .t`Automatic heading anchors    ${profile.markdownAutoAnchorsEnabled ? this.surface.t('On') : this.surface.t('Off')}`,
+        this.surface.t('Wrap Markdown prose'),
+        this.surface.t('Wrap width'),
+        this.surface.t('Automatic heading anchors'),
         this.surface.t('Rendering features'),
         this.surface.t('Semantic colors'),
         this.surface.t('Feature colors'),
         this.surface.t('Reset rendering defaults'),
       ];
-    else if (this.#stage === 'features' || this.#stage === 'feature-pick') {
+      panel.itemValues = [
+        this.surface.t(profile.markdownWrapEnabled ? 'On' : 'Off'),
+        this.surface.t`${profile.markdownWrapWidth} cells`,
+        this.surface.t(profile.markdownAutoAnchorsEnabled ? 'On' : 'Off'),
+      ];
+    } else if (this.#stage === 'features' || this.#stage === 'feature-pick') {
       this.#features = CHARDESK_MARKDOWN_FEATURES.filter((feature) =>
         this.#stage === 'features'
           ? feature.kind !== 'style'
           : Object.keys(feature.colorSlots).length > 0
       );
-      panel.items = this.#features.map((feature) =>
-        this.#stage === 'features'
-          ? `${feature.id}    ${profile.features[`markdown.${feature.id}`]!.enabled ? this.surface.t('On') : this.surface.t('Off')}`
-          : feature.id
-      );
+      panel.items = this.#features.map((feature) => feature.id);
+      if (this.#stage === 'features') panel.itemValues = this.#features.map((feature) =>
+        this.surface.t(profile.features[`markdown.${feature.id}`]!.enabled ? 'On' : 'Off'));
     } else if (this.#stage === 'tokens' || this.#stage === 'feature-slots') {
       const slots =
         this.#stage === 'tokens'
@@ -71,15 +79,10 @@ export class TerminalTextSettings {
             );
       const colors =
         this.#stage === 'tokens'
-          ? profile.renderThemes[this.#mode]
-          : profile.features[`markdown.${this.#feature}`]!.colors[this.#mode];
-      panel.items = [
-        this.surface.t`Color mode    ${this.surface.t(this.#mode === 'light' ? 'Light' : 'Dark')}`,
-        ...slots.map(
-          (slot) =>
-            `${slot}    ${colors[slot as keyof typeof colors] ?? this.surface.t('Follows theme')}`
-        ),
-      ];
+          ? getCanvasColorOverrides(profile, this.#mode)
+          : getFeatureColorOverrides(profile.features[`markdown.${this.#feature}`]!, this.#mode);
+      panel.items = [...slots];
+      panel.itemValues = slots.map((slot) => colors[slot as keyof typeof colors] ?? this.surface.t('Follows theme'));
     } else {
       panel.items = [this.surface.t('Apply')];
       panel.hint = this.surface.t('Enter apply · Esc cancel');
@@ -147,26 +150,23 @@ export class TerminalTextSettings {
         features: { ...profile.features, [id]: { ...config, enabled: !config.enabled } },
       });
     } else if (this.#stage === 'tokens' || this.#stage === 'feature-slots') {
-      if (selected === 0) this.#mode = this.#mode === 'light' ? 'dark' : 'light';
-      else {
-        const slot = (
-          this.#stage === 'tokens'
-            ? CHARDESK_RENDER_THEME_TOKENS
-            : Object.keys(
-                CHARDESK_MARKDOWN_FEATURES.find((feature) => feature.id === this.#feature)!
-                  .colorSlots
-              )
-        )[selected - 1]!;
-        this.#colorTarget = {
-          slot,
-          ...(this.#stage === 'feature-slots' ? { feature: this.#feature } : {}),
-        };
-        const colors = this.#colorTarget.feature
-          ? profile.features[`markdown.${this.#feature}`]!.colors[this.#mode]
-          : profile.renderThemes[this.#mode];
-        this.#show(panel, 'color', colors[slot as keyof typeof colors] ?? '');
-        return;
-      }
+      const slot = (
+        this.#stage === 'tokens'
+          ? CHARDESK_RENDER_THEME_TOKENS
+          : Object.keys(
+              CHARDESK_MARKDOWN_FEATURES.find((feature) => feature.id === this.#feature)!
+                .colorSlots
+            )
+      )[selected]!;
+      this.#colorTarget = {
+        slot,
+        ...(this.#stage === 'feature-slots' ? { feature: this.#feature } : {}),
+      };
+      const colors = this.#colorTarget.feature
+        ? getFeatureColorOverrides(profile.features[`markdown.${this.#feature}`]!, this.#mode)
+        : getCanvasColorOverrides(profile, this.#mode);
+      this.#show(panel, 'color', colors[slot as keyof typeof colors] ?? '');
+      return;
     } else if (this.#stage === 'color') {
       const value = panel.input!.trim().toLowerCase();
       if (value && !/^#[\da-f]{6}$/i.test(value)) {
@@ -177,21 +177,17 @@ export class TerminalTextSettings {
       const target = this.#colorTarget!;
       if (target.feature) {
         const id = `markdown.${target.feature}`,
-          config = profile.features[id]!,
-          colors = { ...config.colors[this.#mode] };
-        if (value) colors[target.slot] = value;
-        else delete colors[target.slot];
+          config = profile.features[id]!;
         store.setRenderProfile({
           features: {
             ...profile.features,
-            [id]: { ...config, colors: { ...config.colors, [this.#mode]: colors } },
+            [id]: updateFeatureColorOverride(config, target.slot, value || undefined),
           },
         });
       } else {
-        const colors: Record<string, string> = { ...profile.renderThemes[this.#mode] };
-        if (value) colors[target.slot] = value;
-        else delete colors[target.slot];
-        store.setRenderProfile({ renderThemes: { ...profile.renderThemes, [this.#mode]: colors } });
+        store.setRenderProfile(updateCanvasColorOverride(
+          profile, target.slot as typeof CHARDESK_RENDER_THEME_TOKENS[number], value || undefined
+        ));
       }
       this.#show(panel, target.feature ? 'feature-slots' : 'tokens');
       return;

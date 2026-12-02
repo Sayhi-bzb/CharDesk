@@ -16,7 +16,9 @@ a local file.
   `canvas_search`: its `origin` gives the match's first Cell. Search for the
   fragment whose start matters; use surrounding context or `viewport` to
   distinguish repeated matches.
-- If the location is known, read the smallest useful viewport.
+- To inspect the current area, omit the viewport for one exact window. The
+  window can widen once to cover a Markdown block. Use projection or density to
+  find a target elsewhere. If its location is known, pass an explicit viewport.
 - If the task changes content, read the affected area before writing.
 
 Keep operations on the user's target Canvas/page. If that Canvas is known,
@@ -25,7 +27,7 @@ region when available.
 
 For Slide Scenes, use `canvas_manage` with `list_pages` to discover
 stable `pageId` values and names. Pass `pageId` to read, search, write, erase,
-fill, or render when operating on a specific page; omitting it uses the active
+or fill when operating on a specific page; omitting it uses the active
 page. Page-targeted content operations do not change the user's active page.
 
 Treat the Canvas as a two-dimensional workspace, not an append-only text file.
@@ -39,12 +41,10 @@ parallel dimension; do not default to appending below the lowest content.
 Use `canvas_code` when one task needs conditional, repeated, or
 clipboard-aware Canvas operations. Its script receives only
 `canvas.read`, `canvas.search`, `canvas.write`, `canvas.erase`, `canvas.fill`,
-`canvas.manage`, `canvas.undo`, and `canvas.clipboard`. `preview` is the default and does not persist writes; use
-`mode: "apply"` when the requested edit is ready to commit. An applied script
-is one undoable checkpoint and returns an `operationId`; a later apply call can
-call `canvas.undo({ operationId })` while that operation is still the latest
-edit. One apply targets one Canvas. Preview writes and renders use the same
-placement rules and return Cell bounds; they do not mutate the Canvas.
+`canvas.manage`, `canvas.undo`, and `canvas.clipboard`. Pass search match `bounds`
+directly to `canvas.fill({ bounds, style })` or `canvas.erase({ bounds })`.
+Preview reads changes from its own draft. Use `mode: "apply"` to commit edits
+to one Canvas page. See the [Code Mode contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/mcp/README.md#code-mode) for version, bounds, and errors.
 Capability arguments and results are ordinary JavaScript objects, so scripts do
 not call `JSON.stringify` or `JSON.parse`. It is a Canvas composition tool, not
 a shell and not a general MCP dispatcher. If Code Mode reports
@@ -76,24 +76,20 @@ Do not reread, copy, or rewrite a complete artifact merely to call a Canvas
 tool. Local MCP accepts `sourceRef` or inline `content` for `canvas_write`.
 Browser-only WebMCP calls use inline input.
 
-After writing, use the returned bounds for verification. If the result is a
-sampled projection, narrow the viewport before judging text. If the write is
-rejected, leave the surface unchanged and report the constraint.
+Use `level: projection` or `level: density` for spatial navigation. Pass the
+returned `nextViewport` as `viewport` in a direct tool call or `bounds` in
+Code Mode. Use `markdownBlock.clipped` to decide whether to continue reading
+a partial block. Exact Code Mode reads support `rows()`, `columns()`, and
+`cells()` on the same snapshot.
 
-Treat `overviewOnly: true` or `mode: projection|density` as spatial navigation
-only. Do not summarize its block or density symbols as Canvas text; search for
-the target or read a smaller viewport until `overviewOnly: false`.
-
-`canvas_read` defaults to `representation: "text"` and `style: "none"` so ordinary
-navigation stays compact. Use `style: "appearance"` when the agent needs merged
-spatial style regions and renderer context. Use `representation: "cells"` for
-exact Cell characters and styles, `"image"` for layout or color inspection, or
-`"both"` only when comparison is necessary. Image `detail` defaults to `auto`;
-text remains the authority for exact Unicode and Cell coordinates.
+Use the [Canvas read contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/docs/content/docs/development/architecture/canvas-reading.mdx)
+for formats and fields. Start with Markdown. Use exact text for Unicode and
+whitespace checks, image for visual comparison, and optional attributes for
+targeted style inspection.
 
 ## Read and write discipline
 
-- Read observes the rendered surface; it is not a source-file reader.
+- Read observes the Canvas. Markdown can use retained source for a fully covered, verified block.
 - Write sends content to the Canvas renderer; do not manually reproduce the
   rendered appearance.
 - Prefer fenced code blocks for content that must be preserved character-for-character.
