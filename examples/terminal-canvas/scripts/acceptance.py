@@ -28,7 +28,8 @@ class Terminal:
         self.target = self.directory / "shared.chardesk"
         self.target.write_text("---\nchardesk: document/v1\nmode: freeform\ntitle: Shared\n---\n")
         self.env = dict(os.environ, CHARDESK_HOME=str(self.directory / "home"),
-                        TERM="xterm-256color", TERM_PROGRAM="WarpTerminal", LC_ALL="C.UTF-8")
+                        TERM="xterm-256color", COLORTERM="truecolor",
+                        TERM_PROGRAM="WarpTerminal", LC_ALL="C.UTF-8")
         for name in ("TMUX", "STY", "ZELLIJ", "CHARDESK_TRACE_INPUT"):
             self.env.pop(name, None)
         self.wire = bytearray()
