@@ -45,6 +45,7 @@ test('rebuilds the raster after a paint failure and continues handling canvas in
       throw new Error(message);
     };
     window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    document.fonts.dispatchEvent(new Event('loadingdone'));
     window.dispatchEvent(new PageTransitionEvent('pageshow'));
   }, failureMessage);
   await expect(page.locator('html')).toHaveAttribute('data-paint-failure-reported', 'true');
@@ -72,7 +73,32 @@ test('rebuilds the raster after a paint failure and continues handling canvas in
   await expect.poll(() => cellCount(page)).toBeGreaterThan(beforeEdit);
 });
 
-test('repaints after foreground and context restoration without reloading', async ({ page }) => {
+test('keeps the content layer when an unchanged canvas comes back into view', async ({ page }) => {
+  await openCanvas(page);
+  await expect.poll(async () => {
+    const before = await directFrames(page);
+    await page.waitForTimeout(250);
+    return (await directFrames(page)) - before;
+  }).toBe(0);
+  const { before, after } = await page.evaluate(async () => {
+    const frames = () => window.__chardeskCanvasExperienceStats!().directFrames;
+    const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await document.fonts.ready;
+    await nextFrame();
+    await nextFrame();
+    const before = frames();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await nextFrame();
+    await nextFrame();
+    return { before, after: frames() };
+  });
+  expect(after).toBe(before);
+});
+
+test('paints queued changes on resume and rebuilds after context restoration', async ({ page }) => {
   await openCanvas(page);
   const initialDocument = await page.evaluate(() => performance.timeOrigin);
   const beforeHidden = await page.evaluate(async () => {

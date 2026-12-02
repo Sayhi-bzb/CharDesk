@@ -36,9 +36,10 @@ gesture is routed through the same pane that received it.
 The workspace [frame lifecycle adapter](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/widgets/canvas-editor/engine/canvasFrameLifecycle.ts)
 pauses browser frame requests while the document is hidden or frozen. The scheduler
 keeps keyed work coalesced and reports task failures after servicing the queue.
-When the document resumes or a 2D context is restored, the affected view rebuilds
-all layers from current editor state. A paint exception gets one automatic full
-redraw before waiting for a new invalidation. The
+On resume, the view paints queued invalidations and restarts cursor blinking.
+A restored 2D context rebuilds all layers from current editor state. A paint
+exception gets one automatic full redraw before waiting for a new invalidation
+or resume. The
 [browser recovery tests](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/e2e/canvas-recovery.spec.ts)
 exercise these paths.
 

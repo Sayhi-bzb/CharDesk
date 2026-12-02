@@ -598,10 +598,15 @@ export const useCanvasRenderer = (
     const handleVisibilityChange = () => {
       if (document.hidden) clearCursorTimer();
     };
-    const restorePresentation = () => {
-      retryUsedRef.current = false;
+    const resumePresentation = (contextRestored = false) => {
+      const cursorWasHidden = !cursorVisibleRef.current;
       cursorVisibleRef.current = true;
-      scheduleRender(renderManager.reset(), 'interaction');
+      if (contextRestored || resetBackingStoresRef.current) {
+        retryUsedRef.current = false;
+        scheduleRender(renderManager.reset(), 'interaction');
+      } else if (cursorWasHidden && cellPresentation.visual?.kind === 'terminal-cursor') {
+        scheduleRender(CANVAS_FRAME_INVALIDATION.overlay, 'interaction');
+      }
       scheduleCursorBlink();
     };
     const sharedViewportInputs = [
@@ -694,13 +699,13 @@ export const useCanvasRenderer = (
     };
     const onContextRestored = (event: Event) => {
       lostSurfaces.delete(event.currentTarget as HTMLCanvasElement);
-      restorePresentation();
+      resumePresentation(true);
     };
     for (const surface of surfaces) {
       surface?.addEventListener('contextlost', onContextLost);
       surface?.addEventListener('contextrestored', onContextRestored);
     }
-    const unsubscribeResume = runtime.frameScheduler.subscribeResume(restorePresentation);
+    const unsubscribeResume = runtime.frameScheduler.subscribeResume(resumePresentation);
     const unsubscribeActivity = runtime.renderActivity.subscribe((mode, previous) => {
       if (mode === "settled" && !disposed) {
         runtime.renderExperience.markSettling(previous);
