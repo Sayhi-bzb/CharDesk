@@ -6,7 +6,8 @@ export function parseOptions(args: readonly string[]) {
     workspacePath: string | undefined,
     collaborationInvite: string | undefined;
   let blank = false,
-    snapshot = false;
+    snapshot = false,
+    stop = false;
   const files: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -30,6 +31,7 @@ export function parseOptions(args: readonly string[]) {
         throw new Error('--join needs a collaboration invite.');
     } else if (arg === '--blank') blank = true;
     else if (arg === '--snapshot') snapshot = true;
+    else if (arg === '--stop') stop = true;
     else if (arg === '--') {
       files.push(...args.slice(i + 1));
       break;
@@ -37,6 +39,8 @@ export function parseOptions(args: readonly string[]) {
     else files.push(arg);
   }
   if (snapshot && files.length > 1) throw new Error('Snapshot accepts one document.');
+  if (stop && (files.length || collaborationInvite || blank || snapshot || settingsPath || pasteMode))
+    throw new Error('--stop accepts only an optional --workspace path.');
   if (collaborationInvite && (files.length || workspacePath || blank || snapshot))
     throw new Error('--join opens a collaboration room in its own workspace.');
   return {
@@ -45,6 +49,7 @@ export function parseOptions(args: readonly string[]) {
     files,
     blank,
     snapshot,
+    ...(stop ? { stop } : {}),
     ...(collaborationInvite ? { collaborationInvite } : {}),
     ...(settingsPath ? { settingsPath } : {}),
   };

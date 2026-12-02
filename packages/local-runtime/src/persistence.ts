@@ -165,7 +165,7 @@ export class WorkspacePersistence {
         }
         if (alive)
           throw new Error(
-            'Workspace is already open. Use a different --workspace path for another instance.'
+            'Workspace is already open. Save and quit there with Ctrl+Q (default), then try again. From this terminal, run chardesk tui --stop (with the same --workspace path if set). To open a separate workspace, use a different --workspace path.'
           );
         if ((await readOptional(lock)) === previous)
           await unlink(lock).catch((unlinkError: NodeJS.ErrnoException) => {

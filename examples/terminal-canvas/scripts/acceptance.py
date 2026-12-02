@@ -23,7 +23,7 @@ CLI = [BUN, str(ROOT / "packages/cli/dist/cli.js")]
 
 
 class Terminal:
-    def __init__(self, directory, settings=None):
+    def __init__(self, directory, settings=None, workspace=None):
         self.directory = Path(directory)
         self.target = self.directory / "shared.chardesk"
         self.target.write_text("---\nchardesk: document/v1\nmode: freeform\ntitle: Shared\n---\n")
@@ -37,6 +37,8 @@ class Terminal:
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
         self.modes = termios.tcgetattr(self.slave)
         args = ["tui", str(self.target)]
+        if workspace is not None:
+            args += ["--workspace", str(workspace)]
         if settings is not None:
             config = self.directory / "terminal.json"
             config.write_text(json.dumps(settings))
@@ -132,6 +134,21 @@ def shared_canvas(t):
     assert reopened["version"] == after["version"] and "HUMAN界!" in reopened["content"], reopened
     t.call("write", request)
     assert t.read()["version"] == after["version"]
+
+
+def stop_workspace(t):
+    t.until(lambda: b"F1 for shortcuts" in t.wire, "startup")
+    stop = CLI + ["tui", "--stop"]
+    wrong = subprocess.run(stop, env=t.env, cwd=t.directory, capture_output=True, timeout=10)
+    assert wrong.returncode == 1 and b"No running TUI" in wrong.stderr, wrong
+    assert t.child.poll() is None
+    t.send(b"i")
+    t.send(b"STOP_SAVED")
+    stopped = subprocess.run(stop + ["--workspace", "explicit.json"], env=t.env,
+                             cwd=t.directory, capture_output=True, timeout=10)
+    assert stopped.returncode == 0 and b"Workspace saved and TUI stopped." in stopped.stdout, stopped
+    t.stopped()
+    assert "STOP_SAVED" in t.target.read_text()
 
 
 def interrupted_ui(t):
@@ -283,7 +300,7 @@ def canvas_keyboard_workflow(t):
     assert "Iqq" in t.target.read_text(), "Keyboard quit did not save edits"
 
 
-for scenario in (shared_canvas, interrupted_ui, markdown_theme, active_cell_focus, keyboard_normalization, canvas_keyboard_workflow):
+for scenario in (shared_canvas, stop_workspace, interrupted_ui, markdown_theme, active_cell_focus, keyboard_normalization, canvas_keyboard_workflow):
     with tempfile.TemporaryDirectory(prefix="chardesk-tui-acceptance-") as directory:
         theme = "catppuccin-latte" if scenario is markdown_theme else "catppuccin-mocha"
         settings = {
@@ -297,7 +314,7 @@ for scenario in (shared_canvas, interrupted_ui, markdown_theme, active_cell_focu
                 "values": {"autoCheckUpdates": False, "language": "en"},
                 "shortcuts": {"terminal.edit": [["Ctrl+Shift+I"]], "terminal.hand": [["Ctrl+G"]]},
             }
-        terminal = Terminal(directory, settings)
+        terminal = Terminal(directory, settings, "explicit.json" if scenario is stop_workspace else None)
         try:
             scenario(terminal)
             print(json.dumps({"scenario": scenario.__name__, "status": "passed", "evidence": "pty"}), flush=True)

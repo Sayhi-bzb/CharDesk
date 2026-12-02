@@ -6,13 +6,15 @@ const args = process.argv.slice(2);
 if (args[0] === '--version') {
   console.log(version);
 } else if (!args.length || args[0] === 'tui') {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  const terminalArgs = args.slice(args[0] === 'tui' ? 1 : 0);
+  const optionEnd = terminalArgs.indexOf('--');
+  const stop = terminalArgs.slice(0, optionEnd < 0 ? terminalArgs.length : optionEnd).includes('--stop');
+  if (!stop && (!process.stdin.isTTY || !process.stdout.isTTY)) {
     console.error('Use an interactive terminal, or chardesk --help.');
     process.exitCode = 2;
   } else {
     const { runTerminal } = await import('@chardesk/terminal/main');
-    const terminalArgs = args.slice(args[0] === 'tui' ? 1 : 0);
-    if (terminalArgs.includes('--help') || terminalArgs.includes('--snapshot')) {
+    if (stop || terminalArgs.includes('--help') || terminalArgs.includes('--snapshot')) {
       await runTerminal(terminalArgs);
     } else {
       const { CliUpdates } = await import('./updates.js');

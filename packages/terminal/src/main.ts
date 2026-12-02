@@ -7,7 +7,7 @@ import { formatCellFrame } from '@chardesk/cell-core';
 import { getGraphemeCellWidth } from '@chardesk/protocol';
 import { createWelcomeDocument } from '@chardesk/local-runtime/welcome';
 import { WelcomeAppearance } from '@chardesk/canvas-templates/welcome-appearance';
-import { CanvasFile } from '@chardesk/local-runtime/document';
+import { CanvasFile, resolveCanvasFilePath } from '@chardesk/local-runtime/document';
 import { TerminalAppearanceRuntime } from './appearance.ts';
 import type { ClipboardTextPreparation } from '@chardesk/editor-core/clipboard/commands';
 import { TerminalSettingsStore, terminalSettingsPath } from './settings.ts';
@@ -31,7 +31,7 @@ export async function runTerminal(
 ) {
   if (args.slice(0, args.indexOf('--') < 0 ? args.length : args.indexOf('--')).includes('--help')) {
     console.log(
-      'Terminal Unicode Canvas\n\nUsage: bun run start [files.chardesk…] [--blank] [--paste-mode auto|plain|ansi|markdown] [--workspace checkpoint.json] [--settings preferences.json] [--snapshot]\n       bun run start --join <collaboration-invite>\n\nHeader: Settings, Minimap, Sessions. Tab/Shift+Tab select footer Edit/Hand/Style; Enter activates; Shift+F2 tools; Shift+F3 characters; Shift+F4 templates; F6 switch; F8 find; F9 anchors; F10 open; F1 help.\nChanges save automatically. Workspace recovery is enabled. Requires Bun >=1.3.14.'
+      'Terminal Unicode Canvas\n\nUsage: chardesk tui [files.chardesk…] [--blank] [--paste-mode auto|plain|ansi|markdown] [--workspace checkpoint.json] [--settings preferences.json] [--snapshot]\n       chardesk tui --join <collaboration-invite>\n       chardesk tui --stop [--workspace checkpoint.json]\n\nHeader: Settings, Minimap, Sessions. Tab/Shift+Tab select footer Edit/Hand/Style; Enter activates; Shift+F2 tools; Shift+F3 characters; Shift+F4 templates; F6 switch; F8 find; F9 anchors; F10 open; F1 help.\nChanges save automatically. Workspace recovery is enabled. Requires Bun >=1.3.14.'
     );
   } else {
     let stopEndpoint: LocalEndpoint | undefined;
@@ -44,6 +44,14 @@ export async function runTerminal(
     try {
       const options = parseOptions(args);
       const paths = resolveAppPaths();
+      if (options.stop) {
+        const { stopRunningWorkspace } = await import('@chardesk/local-runtime/ipc');
+        const checkpoint = await resolveCanvasFilePath(options.workspacePath ?? paths.workspace);
+        if (!await stopRunningWorkspace(paths, checkpoint))
+          throw new Error('No running TUI with remote stop support was found for this workspace.');
+        console.log('Workspace saved and TUI stopped.');
+        return;
+      }
       if (!options.snapshot)
         settings = await TerminalSettingsStore.load(
           options.settingsPath ?? paths.settings,
@@ -94,7 +102,8 @@ export async function runTerminal(
           leaveRoom = await joinTerminalCollaboration(workspace.model, options.collaborationInvite);
         }
         const welcomeAppearance = new WelcomeAppearance(appearance!.getWelcomeAppearance);
-        if (sessions) {
+        let requestQuit: (() => Promise<void>) | undefined;
+        if (sessions && persistence) {
           const { startLocalEndpoint } = await import('@chardesk/local-runtime/ipc');
           stopEndpoint = await startLocalEndpoint(
             paths,
@@ -116,6 +125,13 @@ export async function runTerminal(
               const result = await prepare(content, { foreground: foreground ?? '#000000' });
               if (!result.richRows) throw new Error('Expected text material for canvas_write.');
               return result.richRows;
+            },
+            {
+              workspace: persistence.path,
+              async stop() {
+                if (!requestQuit) throw new Error('The TUI is still starting. Try again.');
+                await requestQuit();
+              },
             }
           );
         }
@@ -168,32 +184,35 @@ export async function runTerminal(
             (bytes) => nativeSession.write(bytes),
             (policy) => surface.setInputPolicy(policy)
           );
-          const quit = () => {
-            if (closing) return;
+          requestQuit = async () => {
+            if (closing) throw new Error('The TUI is already closing.');
             closing = true;
             surface.cancelGesture();
             model.cancelPendingPaste();
             surface.closing = true;
             surface.feedback.issue('close');
             surface.requestRender();
-            void (stopEndpoint?.pause() ?? Promise.resolve())
-              .then(() => persistence?.close())
-              .then(() => renderer.destroy())
-              .catch((error) => {
-                stopEndpoint?.resume();
-                closing = false;
-                surface.closing = false;
-                if (!workspace!.files.some((file) => workspace!.errorFor(file)))
-                  surface.feedback.issue('close', {
-                    text: () => surface.t('Close blocked'),
-                    kind: 'error',
-                    detail: String(error.message ?? error),
-                  });
-                surface.requestRender();
-              });
+            try {
+              await stopEndpoint?.pause();
+              await persistence?.close();
+              renderer.destroy();
+            } catch (error) {
+              stopEndpoint?.resume();
+              closing = false;
+              surface.closing = false;
+              if (!workspace!.files.some((file) => workspace!.errorFor(file)))
+                surface.feedback.issue('close', {
+                  text: () => surface.t('Close blocked'),
+                  kind: 'error',
+                  detail: String((error as Error).message ?? error),
+                });
+              surface.requestRender();
+              throw error;
+            }
           };
           detach = attachControls(
-            surface, quit, clipboard, opened?.workspace, opened?.sessions, host.updates
+            surface, () => { void requestQuit?.().catch(() => {}); }, clipboard,
+            opened?.workspace, opened?.sessions, host.updates
           );
           if (opened && !workspace.files.length)
             model.editor.commands.execute('terminal.documents', undefined, 'session-startup');
@@ -232,6 +251,7 @@ export async function runTerminal(
           process.once('SIGINT', onSignal);
           await renderer.closed;
         } finally {
+          requestQuit = undefined;
           process.off('SIGTERM', onSignal);
           process.off('SIGINT', onSignal);
           detachTrace();

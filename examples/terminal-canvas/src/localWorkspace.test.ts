@@ -274,7 +274,7 @@ test('legacy migration preserves invalid data, honors a living lock and releases
   await legacy.flush();
   try {
     await expect(openLocalWorkspace(parseOptions([]), f.paths, {}, [], f.firstCwd)).rejects.toThrow(
-      'already open'
+      'Save and quit there with Ctrl+Q (default), then try again.'
     );
     expect(await readOptional(`${f.paths.workspace}.lock`)).toBeNull();
     expect(await readOptional(f.paths.workspace)).toBeNull();

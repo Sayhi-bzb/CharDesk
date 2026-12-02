@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, unlink } from 'node:fs/promises';
+import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { atomicWrite } from './storage.ts';
 import type { AppPaths } from './appPaths.ts';
@@ -23,6 +24,7 @@ type Endpoint = {
   token: string;
   paths: string[];
   sessions: string[];
+  workspace?: string;
 };
 export async function startLocalEndpoint(
   paths: AppPaths,
@@ -30,7 +32,8 @@ export async function startLocalEndpoint(
   sessions: LocalSessions,
   readAppearance?: () => CanvasReadAppearance | undefined,
   presentSurface?: (source: CanvasSurfaceReader) => CanvasSurfaceReader,
-  compile?: LocalMaterialCompiler
+  compile?: LocalMaterialCompiler,
+  control?: { workspace: string; stop: () => Promise<void> }
 ) {
   const directory = join(paths.state, 'runtimes');
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -45,15 +48,25 @@ export async function startLocalEndpoint(
     port: 0,
     maxRequestBodySize: 1024 * 1024,
     async fetch(request) {
-      if (closing) return new Response('Closing', { status: 503 });
       if (
         request.headers.has('origin') ||
         request.headers.get('authorization') !== `Bearer ${token}` ||
         request.headers.get('x-chardesk-instance') !== instance
       )
         return new Response('Unauthorized', { status: 403 });
-      if (request.method !== 'POST' || new URL(request.url).pathname !== '/call')
+      if (request.method !== 'POST')
         return new Response('Not found', { status: 404 });
+      const pathname = new URL(request.url).pathname;
+      if (pathname === '/stop' && control) {
+        try {
+          await control.stop();
+          return Response.json({ ok: true });
+        } catch (error) {
+          return Response.json({ ok: false, message: String((error as Error).message ?? error) }, { status: 409 });
+        }
+      }
+      if (closing) return new Response('Closing', { status: 503 });
+      if (pathname !== '/call') return new Response('Not found', { status: 404 });
       if (pending.size >= 128)
         return Response.json(
           { ok: false, code: 'runtime_busy', message: 'Local runtime capacity reached.' },
@@ -106,6 +119,7 @@ export async function startLocalEndpoint(
     pid: process.pid,
     url: `http://127.0.0.1:${server.port}`,
     token,
+    ...(control ? { workspace: control.workspace } : {}),
     paths: workspace.files.map((file) => file.path),
     sessions: workspace.files.flatMap((file) => {
       const record = sessions.forFile(file);
@@ -131,7 +145,7 @@ export async function startLocalEndpoint(
     closing = true;
     detach();
     await Promise.allSettled([...pending]);
-    server.stop(true);
+    await server.stop();
     await writes.catch(() => {});
     await unlink(path).catch(() => {});
   };
@@ -146,14 +160,7 @@ export async function startLocalEndpoint(
   });
 }
 export type LocalEndpoint = Awaited<ReturnType<typeof startLocalEndpoint>>;
-export async function callRunningSession(
-  paths: AppPaths,
-  target: { file?: string; session?: string },
-  name: string,
-  input: Record<string, unknown>,
-  agent?: AgentIdentity,
-  invocation?: AgentInvocation
-) {
+async function findRunningEndpoint(paths: AppPaths, matches: (entry: Endpoint) => boolean) {
   const directory = join(paths.state, 'runtimes');
   const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [];
@@ -166,15 +173,7 @@ export async function callRunningSession(
     } catch {
       continue;
     }
-    if (
-      entry.version !== 1 ||
-      !(target.file
-        ? entry.paths.includes(target.file)
-        : target.session
-          ? entry.sessions.includes(target.session)
-          : false)
-    )
-      continue;
+    if (entry?.version !== 1 || !matches(entry)) continue;
     try {
       process.kill(entry.pid, 0);
     } catch (error) {
@@ -184,25 +183,59 @@ export async function callRunningSession(
     const url = new URL(entry.url);
     if (url.hostname !== '127.0.0.1' || url.protocol !== 'http:')
       throw new Error('Invalid local endpoint.');
-    try {
-      const response = await fetch(new URL('/call', url), {
-        method: 'POST',
-        redirect: 'error',
-        headers: { authorization: `Bearer ${entry.token}`, 'x-chardesk-instance': entry.instance },
-        body: JSON.stringify({ name, input, ...target, agent, invocation }),
-        signal: AbortSignal.timeout(30000),
-      });
-      return { found: true as const, result: await response.json() };
-    } catch {
-      return {
-        found: true as const,
-        result: {
-          ok: false,
-          code: 'execution_unknown',
-          message: 'Owner connection lost. Inspect before retrying; no write was replayed.',
-        },
-      };
-    }
+    return { url, headers: { authorization: `Bearer ${entry.token}`, 'x-chardesk-instance': entry.instance } };
   }
-  return { found: false as const };
+}
+
+export async function stopRunningWorkspace(paths: AppPaths, workspace: string) {
+  const owner = await findRunningEndpoint(paths, (entry) => entry.workspace === workspace);
+  if (!owner) return false;
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    request(new URL('/stop', owner.url), {
+      method: 'POST',
+      headers: owner.headers,
+      agent: false,
+      signal: AbortSignal.timeout(30_000),
+    }, resolve).once('error', reject).end();
+  });
+  let body = '';
+  for await (const chunk of response) body += chunk;
+  const result = response.headers['content-type']?.includes('application/json') ? JSON.parse(body) : null;
+  if (response.statusCode !== 200 || result?.ok !== true) {
+    throw new Error(result?.message ?? 'Could not stop the running TUI.');
+  }
+  return true;
+}
+
+export async function callRunningSession(
+  paths: AppPaths,
+  target: { file?: string; session?: string },
+  name: string,
+  input: Record<string, unknown>,
+  agent?: AgentIdentity,
+  invocation?: AgentInvocation
+) {
+  const owner = await findRunningEndpoint(paths, (entry) => target.file
+    ? entry.paths.includes(target.file)
+    : Boolean(target.session && entry.sessions.includes(target.session)));
+  if (!owner) return { found: false as const };
+  try {
+    const response = await fetch(new URL('/call', owner.url), {
+      method: 'POST',
+      redirect: 'error',
+      headers: owner.headers,
+      body: JSON.stringify({ name, input, ...target, agent, invocation }),
+      signal: AbortSignal.timeout(30000),
+    });
+    return { found: true as const, result: await response.json() };
+  } catch {
+    return {
+      found: true as const,
+      result: {
+        ok: false,
+        code: 'execution_unknown',
+        message: 'Owner connection lost. Inspect before retrying; no write was replayed.',
+      },
+    };
+  }
 }
