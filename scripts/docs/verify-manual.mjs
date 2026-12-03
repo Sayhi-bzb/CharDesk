@@ -2,10 +2,12 @@ import { access, glob, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+import { readSite } from '../../apps/docs/reader/site.mjs';
 import { legacyDocRoutes } from './legacy-routes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const output = path.join(root, 'apps/docs/dist');
+const site = await readSite(path.join(root, 'apps/docs/docs.config.json'));
 const content = path.join(root, 'apps/docs/content/manual');
 const navigation = JSON.parse(await readFile(path.join(content, 'navigation.json'), 'utf8'));
 const pages = JSON.parse(await readFile(path.join(output, 'api/search'), 'utf8'));
@@ -24,6 +26,9 @@ for (const page of pages) {
   const dom = new JSDOM(html);
   const document = dom.window.document;
   if (document.querySelector('link[rel="canonical"]')?.getAttribute('href') !== `https://docs.chardesk.com${page.url}`) throw new Error(`Invalid manual canonical: ${page.slug}`);
+  if (!site.icon || document.querySelector('link[rel="icon"]')?.getAttribute('href') !== site.icon) {
+    throw new Error(`Missing configured manual icon: ${page.slug}`);
+  }
   if (document.documentElement.lang !== 'en' || !document.querySelector('#manual-content canvas')) {
     throw new Error(`Missing Cell reader shell: ${page.slug}`);
   }
