@@ -1,0 +1,19 @@
+{
+  "title": "CharDesk Manual",
+  "language": "en",
+  "siteUrl": "https://docs.chardesk.com/",
+  "content": "content/manual",
+  "home": "getting-started",
+  "navigation": "content/manual/navigation.json",
+  "publicDirectory": "public",
+  "icon": "icon.svg",
+  "appearanceKey": "chardesk-docs",
+  "brand": { "label": "CharDesk", "url": "https://chardesk.com/" },
+  "headerLabel": "Manual",
+  "repository": "https://github.com/Sayhi-bzb/CharDesk",
+  "footer": [
+    { "label": "Open Canvas ↗", "url": "https://canvas.chardesk.com/" },
+    { "label": "Cell UI ↗", "url": "https://ui.chardesk.com/" },
+    { "label": "Feedback ↗", "url": "https://github.com/Sayhi-bzb/CharDesk/issues" }
+  ]
+}

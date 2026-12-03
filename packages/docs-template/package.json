@@ -1,0 +1,13 @@
+{
+  "name": "@chardesk/docs-template",
+  "version": "0.1.4",
+  "description": "Static documentation sites with CharDesk Cell UI",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "bin": { "chardesk-docs": "cli.mjs" },
+  "dependencies": {
+    "@react-router/dev": "^8.3.0",
+    "vite": "^8.2.0"
+  }
+}

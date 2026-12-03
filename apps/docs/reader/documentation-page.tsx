@@ -17,16 +17,15 @@ import type { loader } from './routes/article';
 type Data = Awaited<ReturnType<typeof loader>>;
 const sectionHref = (id: string) => `#${id}`;
 
-export default function DocumentationPage({ data: { page, navigation }, onReady }: { data: Data; onReady: () => void }) {
+export default function DocumentationPage({ data: { page, navigation, site } }: { data: Data }) {
   const openLink = useDocumentationLink();
   const { hash } = useLocation();
-  const { mode, ready: appearanceReady } = useDocumentationAppearance();
+  const { mode, font } = useDocumentationAppearance();
   const scroll = useCellScrollState();
   const [copies, setCopies] = useState<Record<string, 'Copy' | 'Copied' | 'Copy failed'>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => () => { for (const timer of timers.current.values()) clearTimeout(timer); }, []);
-  const [interactive, setInteractive] = useState(false);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const { api: searchApi, instance: search } = usePrimitive(dialog, {
@@ -44,14 +43,13 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
     items: group.pages.map(item => ({ id: item.slug, label: item.title, href: item.url })),
     current: group.pages.some(item => item.slug === page.slug) ? page.slug : '',
   })), [navigation, page.slug]);
-  const parts = useMemo(() => page.markdown.split(/^##\s+/m).slice(1), [page.markdown]);
   const anchorIds = useMemo(() => sections.map(section => section.id), [sections]);
-  const anchorTargets = useMemo(() => Object.fromEntries(sections.map((section, index) => [section.id, `manual-section-${index}`])), [sections]);
+  const anchorTargets = useMemo(() => Object.fromEntries(sections.map(section => [section.id, `manual-section-${section.id}`])), [sections]);
   useEffect(() => {
     if (!requestedSection) return;
     const frame = requestAnimationFrame(() => document.getElementById(requestedSection)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
-  }, [interactive, requestedSection, page.slug]);
+  }, [font, requestedSection, page.slug]);
   const closeSearch: SearchDismiss = (reason, event) => searchApi.close({ reason, event });
   useLayoutEffect(() => {
     if (searchOpen || !restoreFocus.current) return;
@@ -72,11 +70,6 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, [searchApi]);
-  useEffect(() => {
-    if (!appearanceReady) return;
-    const frame = requestAnimationFrame(() => { setInteractive(true); onReady(); });
-    return () => cancelAnimationFrame(frame);
-  }, [appearanceReady, onReady]);
   const codeTargets = useRef(new Map<string, string>());
   const onCommand = (command: WidgetCommand) => {
     scroll.dispatch(command);
@@ -96,8 +89,9 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
     if (command.type === 'focus') setFocusedId(command.targetId);
     if (command.type === 'open-link') openLink(command.href, command.target);
   };
-  return <div data-manual-cell-ui={interactive ? 'ready' : 'loading'}>
-    <DocumentationHeader brandLabel="Manual" brandHref="/"
+  return <>
+    <DocumentationHeader brandLabel={site.headerLabel} brandHref={`${site.base}/`} brand={site.brand ?? null}
+      repository={site.repository ? { url: site.repository, label: `${site.title} on GitHub`, count: "" } : null}
       extraControls={<Button id="manual-header-search" label="Search the manual" variant="ghost"><Text>Search</Text></Button>}
       onExtraCommand={command => { if (command.type === 'activate' && command.targetId === 'manual-header-search') searchApi.setOpen(true, { reason: 'trigger-press' }); }} />
     <DocumentationLayout>
@@ -108,16 +102,16 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
           anchorIds={anchorIds} anchorTargets={anchorTargets}
           content={<Root><Box id="manual-article-content" style={{ width: '100%', gap: 1 }}>
             <Markdown source={`# ${page.title}\n\n${page.description}`} />
-            {parts.map((part, index) => <Box id={`manual-section-${index}`} key={index} style={{ width: '100%' }}><Markdown source={`## ${part}`} renderCodeBlock={block => {
-              const id = `manual-${page.slug}-section-${index}-code-${block.index}`;
+            {page.parts.filter(part => part.markdown.trim()).map(part => <Box id={part.id ? `manual-section-${part.id}` : "manual-intro"} key={part.id ?? ""} style={{ width: '100%' }}><Markdown source={part.markdown} renderCodeBlock={block => {
+              const id = `manual-${page.slug}-section-${part.id ?? "intro"}-code-${block.index}`;
               codeTargets.current.set(id, block.code);
               return renderDocumentationCodeBlock(id, block.code, block.language ?? 'text', scroll.offset(`${id}-scroll`), copies[id] ?? 'Copy', expanded[id] ?? false, mode);
             }} /></Box>)}
-            <Markdown source="[Open Canvas ↗](https://canvas.chardesk.com/) · [Cell UI ↗](https://ui.chardesk.com/) · [Feedback ↗](https://github.com/Sayhi-bzb/CharDesk/issues)" />
+            {site.footer.length > 0 && <Markdown source={site.footer.map(link => `[${link.label}](${link.url})`).join(" · ")} />}
           </Box></Root>} />
       </main>
       <DocumentationContents route={page.url} sections={sections} activeSection={activeSection} sectionHref={sectionHref} label="On this page" />
     </DocumentationLayout>
-    {searchOpen ? <SearchDialog onClose={closeSearch} /> : null}
-  </div>;
+    {searchOpen ? <SearchDialog onClose={closeSearch} indexUrl={`${site.base}/api/search`} /> : null}
+  </>;
 }

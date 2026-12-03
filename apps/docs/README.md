@@ -3,7 +3,7 @@
 `docs.chardesk.com` is the human product manual. `content/manual` owns its prose;
 `navigation.json` owns grouping and search aliases. English is the default language;
 Chinese search aliases remain available. Page titles, sections, search,
-HTML, Cell view, and text exports derive from that same source. Cell UI consumption
+Cell view and text exports derive from that same source. Cell UI consumption
 belongs to `ui.chardesk.com`.
 
 The manual starts with product entry points (Canvas, Agents, and command line),
@@ -28,20 +28,22 @@ maps old human pages to the product manual or their repository authority. Existi
 Agent Markdown, route JSON and search endpoints remain served at their old paths.
 The public manual has its own search and text exports, without engineering pages.
 
-[The manual verifier](../../scripts/docs/verify-manual.mjs) checks source/output
-parity, navigation, headings, anchors, prerendered prose, assets, metadata and
-content separation. [Browser tests](e2e/manual.spec.ts) cover reading, search,
-mobile navigation, appearance, the shared Cell template, and readable fallbacks. The default interface uses the same Cell-rendered header, font/theme controls,
-navigation, mobile Accordion, contents, article and code blocks as the Cell UI
-portal. HTML is a same-source fallback for no-script, printing, browser Find
-and loading failures; it is not a separate default interface.
-The [boot policy](reader/boot.ts) holds a minimal loading state until the Cell
-interface and preferred font are ready. A six-second timeout reveals prerendered
-text until the Cell interface is ready. On a bootstrap failure, the reader keeps
-the HTML view. Disabled JavaScript shows that view immediately.
+[The manual verifier](../../scripts/docs/verify-manual.mjs) checks source coverage,
+static routes, metadata, assets, and content separation. The reader uses the Cell
+UI portal's shared components and appearance provider. It renders with Maple
+while the preferred font loads. [Browser tests](e2e/manual.spec.ts) cover the
+reader, search, navigation, and appearance.
+
 Shared links use a [host navigation adapter](../../packages/docs-ui/src/links.tsx).
 The manual routes internal links through React Router, keeping Cell UI active
 between pages; prerendered data follows the same trailing-slash URLs as navigation.
+
+## Reuse in another repository
+
+The [docs template](../../packages/docs-template/README.md) ships the public
+reader with Cell UI, search, static routing, and text exports. The CharDesk-specific
+inputs are in [docs.config.json](docs.config.json). Build the manual alone with
+`npm run build:manual -w @chardesk/docs`.
 
 ## Deployment
 

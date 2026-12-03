@@ -1,6 +1,6 @@
 export type SearchPage = {
-  title: string; description: string; url: string; markdown: string;
-  aliases: readonly string[]; sections: readonly { title: string; url: string }[];
+  title: string; description: string; url: string; text: string;
+  aliases: readonly string[]; sections: readonly { title: string; url: string; text: string }[];
 };
 export type SearchResult = { title: string; heading: string; url: string; excerpt: string; score: number };
 const normalize = (text: string) => text.normalize('NFKC').toLocaleLowerCase();
@@ -8,9 +8,10 @@ export function searchManual(pages: readonly SearchPage[], query: string): Searc
   const terms = normalize(query).trim().split(/\s+/u).filter(Boolean);
   if (!terms.length) return [];
   return pages.flatMap(page => {
-    const blocks = page.markdown.split(/^##\s+/m).slice(1);
-    return page.sections.flatMap((section, index) => {
-      const body = blocks[index]?.replace(/^[^\n]*\n/, '').trim() ?? page.description;
+    const sections = [...page.sections, ...(page.text || page.sections.length === 0
+      ? [{ title: '', url: '', text: page.text || page.description }] : [])];
+    return sections.flatMap(section => {
+      const body = section.text;
       const title = normalize(`${page.title} ${section.title}`);
       const aliases = normalize(page.aliases.join(' '));
       const text = normalize(body);
@@ -19,7 +20,7 @@ export function searchManual(pages: readonly SearchPage[], query: string): Searc
       const plain = body.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[`#*>|]/g, '').replace(/\s+/g, ' ');
       const hit = normalize(plain).indexOf(terms[0]!);
       const start = Math.max(0, hit - 24);
-      return [{ title: page.title, heading: section.title, url: page.url + section.url,
+      return [{ title: page.title, heading: section.title || page.title, url: page.url + section.url,
         excerpt: `${start ? '…' : ''}${plain.slice(start, start + 100)}`, score }];
     });
   }).sort((a, b) => b.score - a.score || a.url.localeCompare(b.url)).slice(0, 10);

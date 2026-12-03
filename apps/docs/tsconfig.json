@@ -1,6 +1,7 @@
 {
   "include": ["app/**/*", "reader/**/*", "*.ts"],
   "compilerOptions": {
+    "allowJs": true,
     "lib": ["DOM", "DOM.Iterable", "ES2022"],
     "types": ["node", "vite/client"],
     "target": "ESNext",
