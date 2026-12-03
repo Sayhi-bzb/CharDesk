@@ -1,5 +1,6 @@
 import { Links, Meta, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useNavigate, useRouteError } from 'react-router';
 import { useCallback, type ReactNode } from 'react';
+import fusionFontUrl from '@chardesk/font-fusion/latin.woff2?url';
 import { DocumentationAppearance } from '@chardesk/docs-ui/appearance';
 import { DocumentationLinks, openBrowserLink } from '@chardesk/docs-ui/links';
 import { manualBootScript, manualBootStyles } from './boot';
@@ -14,7 +15,7 @@ export function Layout({ children }: { children: ReactNode }) {
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <style dangerouslySetInnerHTML={{ __html: manualBootStyles }} />
     <script dangerouslySetInnerHTML={{ __html: appearanceScript }} />
-    <script dangerouslySetInnerHTML={{ __html: manualBootScript }} />
+    <script dangerouslySetInnerHTML={{ __html: manualBootScript('chardesk-docs-font', fusionFontUrl) }} />
     <Meta /><Links /><noscript><style>{`.manual-navigation{display:grid!important}.manual-menu{display:none!important}`}</style></noscript>
   </head><body><a className="skip-link" href="#manual-content">Skip to content</a>
     <DocumentationAppearance storagePrefix="chardesk-docs">{children}</DocumentationAppearance><ScrollRestoration /><Scripts />

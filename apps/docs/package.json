@@ -27,6 +27,7 @@
     "@chardesk/docs-ui": "*",
     "@chardesk/cell-ui": "*",
     "@chardesk/fonts": "*",
+    "@chardesk/font-fusion": "*",
     "@chardesk/font-maple": "*"
   },
   "devDependencies": {

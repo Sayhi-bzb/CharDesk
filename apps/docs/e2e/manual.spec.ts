@@ -89,9 +89,11 @@ test('initial load and refresh do not paint the HTML fallback while scripts are 
 test('the first Cell view waits for the preferred display font', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/*.woff2', async route => { await gate; await route.continue(); });
+  const fusion = page.waitForRequest('**/fusion-pixel-*.woff2');
+  await page.route('**/fusion-pixel-*.woff2', async route => { await gate; await route.continue(); });
   try {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await fusion;
     await expect(page.locator('html')).toHaveAttribute('data-gallery-font-status', 'loading');
     await expect(page.locator('[data-manual-cell-ui]')).toBeHidden();
     await expect(page.locator('.manual-fallback')).toBeHidden();
@@ -101,7 +103,7 @@ test('the first Cell view waits for the preferred display font', async ({ page }
   await expect(page.locator('html')).toHaveAttribute('data-gallery-font', 'fusion-mono');
 });
 
-test('a stalled bootstrap reveals readable text and keeps it stable if scripts arrive late', async ({ page }) => {
+test('a stalled bootstrap shows readable text and recovers when scripts arrive', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/assets/entry.client-*.js', async route => { await gate; await route.continue(); });
@@ -111,9 +113,27 @@ test('a stalled bootstrap reveals readable text and keeps it stable if scripts a
     await expect(page.locator('.manual-fallback')).toBeVisible({ timeout: 12_000 });
     await expect(page.locator('article')).toContainText('CLI installation');
   } finally { release(); }
-  await expect(page.locator('[data-manual-cell-ui]')).toBeAttached();
-  await expect(page.locator('.manual-fallback')).toBeVisible();
-  await expect(page.locator('[data-manual-cell-ui]')).toBeHidden();
+  await ready(page);
+  await expect(page.locator('.manual-fallback')).toBeHidden();
+});
+
+test('a slow preferred font is preloaded and the reader recovers after timeout', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const fontRequest = page.waitForRequest('**/fusion-pixel-*.woff2');
+  await page.route('**/fusion-pixel-*.woff2', async route => { await gate; await route.continue(); });
+  try {
+    await page.goto('/terminal/#terminal-compatibility', { waitUntil: 'domcontentloaded' });
+    const request = await fontRequest;
+    await expect(page.locator('link[rel="preload"][as="font"]')).toHaveAttribute('href', new URL(request.url()).pathname);
+    await expect(page.locator('html')).toHaveAttribute('data-manual-boot', 'fallback', { timeout: 12_000 });
+    await expect(page.locator('.manual-fallback')).toBeVisible();
+  } finally { release(); }
+  await ready(page);
+  await expect(page.locator('html')).toHaveAttribute('data-manual-boot', 'ready');
+  await expect(page.locator('.manual-fallback')).toBeHidden();
+  await expect(page.locator('.gallery-page')).toHaveAttribute('data-gallery-font', 'fusion-mono');
+  await expect(page).toHaveURL(/#terminal-compatibility$/);
 });
 
 test('navigation preserves the Cell interface without reloading or exposing the HTML fallback', async ({ page }) => {
@@ -333,6 +353,7 @@ test('deep links remain readable without JavaScript', async ({ browser }) => {
 test('a failed bootstrap preserves readable content and normal navigation', async ({ page }) => {
   await page.route('**/assets/entry.client-*.js', route => route.fulfill({ status: 503, contentType: 'application/javascript', headers: { 'Cache-Control': 'no-store' }, body: '' }));
   await page.goto('/editing/selection/');
+  await expect(page.locator('html')).toHaveAttribute('data-manual-boot', 'failed');
   await expect(page.locator('.manual-fallback')).toBeVisible();
   await expect(page.locator('article')).toContainText('Select content');
   await page.getByRole('link', { name: 'Typing and pasting', exact: true }).click();

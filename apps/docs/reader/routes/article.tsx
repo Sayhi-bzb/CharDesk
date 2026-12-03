@@ -3,7 +3,7 @@ import { useLoaderData, type LoaderFunctionArgs } from 'react-router';
 import { CharDeskMark } from '../../../../assets/logo/mark';
 import { manual, manualEntries, manualNavigation } from '../content';
 import { CellReaderBoundary } from '../cell-reader-boundary';
-import { completeManualBoot, revealManualFallback } from '../boot';
+import { completeManualBoot, failManualBoot } from '../boot';
 
 import DocumentationPage from '../documentation-page';
 export async function loader({ params }: LoaderFunctionArgs) {
@@ -34,7 +34,7 @@ export default function Article() {
   useLayoutEffect(() => {
     if (ready && !completeManualBoot()) setReady(false);
   }, [ready]);
-  const onExit = useCallback(() => { revealManualFallback(); setReady(false); }, []);
+  const onExit = useCallback(() => { failManualBoot(); setReady(false); }, []);
   useEffect(() => {
     const find = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') setFindMode(true);

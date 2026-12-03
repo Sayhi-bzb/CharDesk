@@ -51,7 +51,7 @@ export default function DocumentationPage({ data: { page, navigation }, onReady 
     if (!requestedSection) return;
     const frame = requestAnimationFrame(() => document.getElementById(requestedSection)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
-  }, [requestedSection, page.slug]);
+  }, [interactive, requestedSection, page.slug]);
   const closeSearch: SearchDismiss = (reason, event) => searchApi.close({ reason, event });
   useLayoutEffect(() => {
     if (searchOpen || !restoreFocus.current) return;
