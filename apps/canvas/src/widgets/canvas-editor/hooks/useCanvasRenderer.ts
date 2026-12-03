@@ -484,7 +484,7 @@ export const useCanvasRenderer = (
             style: {
               surface: palette.rangeSurface,
               border: palette.rangeBorder,
-              surfaceEffect: "outline",
+              surfaceEffect: palette.rangeSurfaceEffect,
             },
             options: {
               metrics: DEFAULT_CANVAS_CELL_METRICS,
