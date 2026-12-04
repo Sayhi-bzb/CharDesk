@@ -36,12 +36,6 @@ function DocsHeaderFrame({ controls }: { controls?: ReactNode }) {
         </a>
         <a
           className="transition-colors hover:text-foreground"
-          href="/chargraph/"
-        >
-          CharGraph
-        </a>
-        <a
-          className="transition-colors hover:text-foreground"
           href={GITHUB_URL}
         >
           GitHub

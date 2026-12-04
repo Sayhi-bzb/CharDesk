@@ -19,7 +19,6 @@ CharDesk 用可编辑的 Unicode 文本制作图解、幻灯片和界面。
 | [Web Canvas](https://canvas.chardesk.com/) | 在浏览器的无限画布上绘制、编辑和分享。 |
 | [Terminal Canvas（TUI）](https://docs.chardesk.com/terminal/) | 运行 `chardesk`，在终端打开和编辑本地画布。 |
 | [Cell UI](https://ui.chardesk.com/) | 在字符网格上构建交互式 React 界面。 |
-| [CharGraph](https://chardesk.com/chargraph/) | 将 Markdown、Mermaid 等结构化源码转换成字符图。 |
 | [使用文档](https://docs.chardesk.com/) | 查看安装、产品用法和故障排查。 |
 
 ## 与 Agent 一起工作
