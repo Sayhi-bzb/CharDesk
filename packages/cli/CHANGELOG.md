@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.8.0](https://github.com/Sayhi-bzb/CharDesk/compare/v0.7.0...v0.8.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* upgrade Canvas tools and terminal workspace
+* retire Canvas render tool
+
+### Features
+
+* add context-aware paste and shared brand mark ([409abe5](https://github.com/Sayhi-bzb/CharDesk/commit/409abe507d45fc401d6c8da9e9bf6ec835cce428))
+* **cell-ui:** share Scene drag edge requests with TestPilot ([d71bd81](https://github.com/Sayhi-bzb/CharDesk/commit/d71bd8135b8c25eaffb1b2b0dbfddeeb96ca8a0f))
+* opt TestPilot into shared Tooltip timing ([5ad316c](https://github.com/Sayhi-bzb/CharDesk/commit/5ad316c463ef815dfaa85a8c8b42f22a6da80226))
+* retire Canvas render tool ([8101de8](https://github.com/Sayhi-bzb/CharDesk/commit/8101de8740e324fc5be3bcfd2e1820ee9de09c7e))
+* share Cell Slider transactions across Canvas and Agent ([824c125](https://github.com/Sayhi-bzb/CharDesk/commit/824c1257b0b980adcdeb994d8ce66e8b850c0633))
+* share Cell virtual List multi-selection transactions ([19cc722](https://github.com/Sayhi-bzb/CharDesk/commit/19cc722a3955fa649296cf48145a2b931aa1a75d))
+* stop a terminal workspace from another shell ([7921ebb](https://github.com/Sayhi-bzb/CharDesk/commit/7921ebb34065cd0dd45d124822afb5dd071a1226))
+* unify Canvas content writing ([1e8b01b](https://github.com/Sayhi-bzb/CharDesk/commit/1e8b01bc3318051c4faf39bb6b6687e0bb9f273a))
+* upgrade Canvas tools and terminal workspace ([ef12411](https://github.com/Sayhi-bzb/CharDesk/commit/ef124115dfaccb907eccece2b5b9476ce89862e4))
+
+
+### Bug Fixes
+
+* associate Combobox page exit during native focusout capture ([213dfcc](https://github.com/Sayhi-bzb/CharDesk/commit/213dfccee04d50ab63f38d3c5e9379c67dee6d3f))
+* avoid redrawing unchanged canvas on tab resume ([4820cd7](https://github.com/Sayhi-bzb/CharDesk/commit/4820cd7a9ab3235c35a817f78cdfcb504b78a0af))
+* confirm Combobox exit after a page blank press ([d9d14d4](https://github.com/Sayhi-bzb/CharDesk/commit/d9d14d4524555ce20118d9e8c701160ca1480543))
+* keep Space from activating Cell links ([7e64f6d](https://github.com/Sayhi-bzb/CharDesk/commit/7e64f6ddc82ae3e2f178c0451def2e5f405789f2))
+* preserve Cell focus for Agent text writes ([f631ee8](https://github.com/Sayhi-bzb/CharDesk/commit/f631ee86e2bfe0aeea6b072ad1f18f4ef617dcd5))
+* preserve Combobox dismissal source through command forwarding ([ef88a6f](https://github.com/Sayhi-bzb/CharDesk/commit/ef88a6f1dc6450b4b82fd91fb7fa404bc210fdb1))
+* restore themed fill for web canvas selections ([6a96e32](https://github.com/Sayhi-bzb/CharDesk/commit/6a96e32e390142f4ab4b99cc268cd8f68edc57b6))
+* retain pointer modality for virtual List focus ([42259e2](https://github.com/Sayhi-bzb/CharDesk/commit/42259e26a7110349fa2df9fe18f2b5fc5a5f2574))
+* route native editor focus through Cell semantics ([049b1a8](https://github.com/Sayhi-bzb/CharDesk/commit/049b1a87d3fb91dc2917ec51dd28588d1930571c))
+* scope atomic Combobox dismissal to trusted page blank presses ([19b8902](https://github.com/Sayhi-bzb/CharDesk/commit/19b8902adf75e50adf550531c8da8ae893f96371))
+* synchronize cancelled Cell presses across hosts ([2c2d485](https://github.com/Sayhi-bzb/CharDesk/commit/2c2d485a490b88f51bb8c268b65d4211c6f740cf))
+
+
+### Performance Improvements
+
+* project virtual selection from stable positions ([db16af1](https://github.com/Sayhi-bzb/CharDesk/commit/db16af158e3f2bda1994fa9874eac680efec1430))
+
 ## [0.7.0](https://github.com/Sayhi-bzb/CharDesk/compare/v0.6.11...v0.7.0) (2026-11-26)
 
 
