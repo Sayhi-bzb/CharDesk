@@ -5,6 +5,7 @@ import type { LocalRequestContext } from './request.ts';
 import type { LocalSessions } from './sessions.ts';
 import { contentFailure } from './request.ts';
 import { randomUUID } from 'node:crypto';
+import { observeCanvasMutation } from './agents.ts';
 
 export async function runCodeTransaction(
   host: LocalCanvasHost,
@@ -28,7 +29,11 @@ export async function runCodeTransaction(
       return { ok: false, code: 'canvas_not_found', message: 'Canvas is no longer open.' };
     const address = { ...file.address };
     if (input.pageId !== undefined && input.pageId !== address.pageId)
-      return { ok: false, code: 'unsupported_capability', message: 'Local Slide operations are unavailable.' };
+      return {
+        ok: false,
+        code: 'unsupported_capability',
+        message: 'Local Slide operations are unavailable.',
+      };
     const baseVersion = context?.baseVersion ?? live.getContentVersion(address.documentId);
     context?.signal?.throwIfAborted();
     fork = openCanvasCodeDraft(live, address, baseVersion);
@@ -48,24 +53,40 @@ export async function runCodeTransaction(
     const { patch, bounds, changed } = fork.summarize();
     if (input.mode !== 'apply') return { ...result, version: baseVersion, bounds, changed };
     context?.signal?.throwIfAborted();
-    if (!host.files.includes(file) || file.address?.documentId !== address.documentId || file.address.pageId !== address.pageId)
+    if (
+      !host.files.includes(file) ||
+      file.address?.documentId !== address.documentId ||
+      file.address.pageId !== address.pageId
+    )
       throw new Error('Canvas is no longer open at the original address.');
     file.writeGuard?.();
     live.assertContentVersion(address.documentId, baseVersion);
-    let receipt;
-    if (draft.undo.length) {
-      for (const operationId of draft.undo)
-        if (!live.undoOperation(operationId, address.documentId, address.pageId))
-          throw new Error('The operation is no longer undoable.');
-      receipt = { changed: true, version: live.getContentVersion(address.documentId) };
-    } else {
-      const operationId = persistentHistory ? `op-${randomUUID()}` : undefined;
-      receipt = live.commitContentPatchAt(
-        address,
-        patch,
-        { baseVersion, operationId }
-      );
-    }
+    const canvasId = sessions.forFile(file)?.id;
+    const { receipt, transition } = observeCanvasMutation(
+      live,
+      address,
+      !!context?.agent && !!canvasId && sessions.agents.hasActivityListeners,
+      () => {
+        if (draft.undo.length) {
+          for (const operationId of draft.undo)
+            if (!live.undoOperation(operationId, address.documentId, address.pageId))
+              throw new Error('The operation is no longer undoable.');
+          return { changed: true, version: live.getContentVersion(address.documentId) };
+        }
+        const operationId = persistentHistory ? `op-${randomUUID()}` : undefined;
+        return live.commitContentPatchAt(address, patch, { baseVersion, operationId });
+      }
+    );
+    if (receipt.changed && transition && context?.agent && canvasId)
+      sessions.agents.publishActivity({
+        kind: 'code',
+        canvasId,
+        ...address,
+        version: receipt.version,
+        agent: { ...context.agent },
+        bounds: transition.before.bounds,
+        ...transition,
+      });
     const mutation = { ...result, bounds, operationId: undefined, ...receipt };
     try {
       await host.saveFile(file);

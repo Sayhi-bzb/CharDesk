@@ -1,0 +1,30 @@
+{
+  "id": "pi-agent-painting-concurrent-001",
+  "case": "../../cases/agent-painting-concurrent.yaml",
+  "case_sha256": "99c01554df7d48da188e92bd5c04e76084ba88fe498c4d5e06395ab9a5405047",
+  "mode": "headless-tui",
+  "agent": {
+    "harness": "Pi",
+    "harness_version": "1.6.0",
+    "model": "deepseek/deepseek-v4-pro"
+  },
+  "metrics": {
+    "tool_calls": 0,
+    "overlapping_paint_request_pairs": 0
+  },
+  "results": {
+    "concurrent_claim": "not-evaluated",
+    "convergence": "not-evaluated",
+    "preserves_layers": "not-evaluated",
+    "natural_overlap": "not-evaluated"
+  },
+  "evidence": {
+    "execution": "evidence/execution.json",
+    "tool_calls": "evidence/tool-calls.jsonl",
+    "before": "evidence/before.json",
+    "final_live": "evidence/final-live.json",
+    "final_reopened": "evidence/final-reopened.json",
+    "editable_canvas": "evidence/night-harbor.chardesk"
+  },
+  "status": "invalid-provider-connection"
+}

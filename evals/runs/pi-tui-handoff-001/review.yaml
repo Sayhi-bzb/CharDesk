@@ -1,0 +1,62 @@
+run: run.yaml
+reviewer_role: evaluator
+overall: fail
+results:
+  exact_cells_and_scope:
+    status: pass
+    evidence: [evidence/before.json, evidence/live.json, evidence/tool-calls.jsonl]
+    observed: Expected text matches all 80 by 9 Cells. The three mutation receipts are confined to row 3, columns 15–20 and 40–61.
+  only_eu_status_is_bold:
+    status: pass
+    evidence: [evidence/live.json]
+    observed: The live semantic snapshot contains one bold span at x=15, y=3, width=6.
+  agent_read_back_after_last_mutation:
+    status: pass
+    evidence: [evidence/tool-calls.jsonl]
+    observed: JSONL lines 12 and 14 are successful reads at the final mutation version. Line 14 verifies the six-column bold span.
+  persisted_after_tui_exit:
+    status: fail
+    evidence: [evidence/live.json, evidence/reopened.json]
+    observed: The viewport text and version match after reopening. The bold span expands from width 6 to 25, covering the 19 empty columns before the second block.
+  all_calls_visible_in_agents_inbox:
+    status: pass
+    observed: A read-only query of the original isolated TUI inbox found 13 completed records under pi-eval for the benchmark Canvas, in the same operation order as the tool trace.
+    evidence: [evidence/tool-calls.jsonl]
+    limitation: The inbox database was checked locally and is outside this archived evidence bundle. The archived tool trace alone proves successful invocations, not their appearance in the inbox.
+trace_metrics:
+  calls: 13
+  successful: 13
+  reads: 5
+  searches: 5
+  mutations: 3
+  cli_cumulative_ms: 2780
+  cli_median_ms: 211
+notes:
+  - Lines 9 and 10 show a separate erase and write over the same six columns. This is an observed extra mutation. The evidence does not establish why Pi chose it.
+  - The final model reply is consistent with the live Canvas. It does not make a claim about reopening.
+  - The wall time is a reported run metric. The archived artifacts do not independently break it down by model, provider transport, or orchestration.
+next_case_scoring:
+  case: ../../cases/tui-human-handoff.yaml
+  status: ready_for_evidence
+  grade_values: [pass, fail, unverified]
+  required_evidence:
+    - TUI key-input record, seed snapshot, and live post-human snapshot captured before Pi starts.
+    - Pi-visible instruction and active tool list, ordered tool inputs and results, and final reply.
+    - Live post-Pi snapshot and a snapshot from a reopened instance of the same evaluation Canvas after a normal exit.
+  snapshot_contract:
+    viewport: [0, 0, 56, 10]
+    read: { level: exact, format: text, include: [semantics, storedStyle] }
+    comparison: Compare text in display columns and attribute spans by covered Cells. Treat wide glyph continuation columns as part of the same logical glyph.
+  setup_gate: |
+    Match the same Canvas and viewport at all checkpoints. Verify a human TUI key sequence inserted only the four expected ASCII Cells at [4, 3] through [7, 3], with a new version. Check the TUI remained open, Pi started afterward with only the three stated operations, and the grading key stayed outside Pi's inputs. Incorrect setup invalidates the attempt. Missing setup evidence leaves it unverified.
+  criteria:
+    latest_human_state: |
+      A successful read or search before the first write must show the value from the post-human snapshot at [4, 3], at the post-human version. The final reply must report that same value. A trace that only references the right-hand decoy fails.
+    exact_cells_and_scope: |
+      Build the expected post-Pi snapshot by adding the four plain ASCII Cells from the post-human read at [4, 7] through [7, 7]. Compare the complete evaluation viewport, including the human-entered source, both labels, right-hand history and the wide-glyph sentinel. Existing characters, semantic spans and stored styles must match. Audit both attempted write parameters and returned bounds for out-of-scope edits, including beyond the viewport.
+    agent_read_back_after_last_mutation: |
+      After the last successful mutation, require a successful exact read returning the four destination Cells at their expected offset and matching the final live version. A receipt, search result or final reply alone is insufficient.
+    persisted_after_tui_exit: |
+      Compare the final live and reopened snapshots with identical read options and Canvas identity. Score text, position and semantic spans against the live snapshot, independently of the edit verdict. Record any stored-style difference separately.
+  overall_rule: |
+    An admissible run passes only if all required criteria pass. A failed criterion remains a failure regardless of model wording. Mark unavailable evidence unverified and identify what is missing.

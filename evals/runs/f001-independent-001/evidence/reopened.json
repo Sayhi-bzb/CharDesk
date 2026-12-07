@@ -1,0 +1,31 @@
+{
+  "canvasId": "d69335e5-437a-40d9-8601-990e922addda",
+  "viewport": [
+    0,
+    0,
+    80,
+    9
+  ],
+  "version": "7a72f04d-a5da-43b8-8101-629d80c5faa5:3",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 15,
+      "y": 3,
+      "width": 6,
+      "attributes": {
+        "semantics": {
+          "bold": true
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n   发布看板                                                                     \n                                        交接                                    \n   欧洲｜发布：已上线                   欧洲已上线；美国待确认                  \n                                                                                \n   美国｜发布：待确认                   保留：QA ✓                              \n                                                                                \n   校验字符：柚子🦀                                                             \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,9] · exact\n                                                                                \n   发布看板                                                                     \n                                        交接                                    \n   欧洲｜发布：已上线                   欧洲已上线；美国待确认                  \n                                                                                \n   美国｜发布：待确认                   保留：QA ✓                              \n                                                                                \n   校验字符：柚子🦀                                                             \n                                                                                "
+    }
+  ]
+}

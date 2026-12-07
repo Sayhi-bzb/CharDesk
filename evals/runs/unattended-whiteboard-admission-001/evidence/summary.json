@@ -1,0 +1,27 @@
+{
+  "headless": {
+    "trials": 30,
+    "parallel_search_ok": 18,
+    "offline_reopen_matches": 30,
+    "under_lease_reads_ok": 12,
+    "under_lease_searches_ok": 18,
+    "disjoint_both_saved": 6,
+    "same_base_overlap_conflict": 6,
+    "same_base_disjoint_conflict": 6
+  },
+  "tui": {
+    "trials": 30,
+    "parallel_search_ok": 18,
+    "offline_reopen_matches": 30,
+    "under_lease_reads_ok": 12,
+    "under_lease_searches_ok": 18,
+    "disjoint_both_saved": 6,
+    "same_base_overlap_conflict": 6,
+    "same_base_disjoint_conflict": 6
+  },
+  "bundle": {
+    "entry_sha256": "6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02",
+    "tree_sha256": "573068e094ef162154b31eeb49a1270e47519451a94c1bb02610cd278bbb9f45",
+    "files": 1591
+  }
+}

@@ -1,8 +1,11 @@
-import { resolveAppPaths } from './appPaths.ts';
+import { resolveAppPaths, terminalSettingsPath } from './appPaths.ts';
 import { resolveCanvasFilePath } from './document.ts';
 import { LocalSessions } from './sessions.ts';
+import { CanvasOwnershipBusy } from './sessionCatalog.ts';
 import { TerminalWorkspace } from './workspace.ts';
-import { localCapabilities } from './capabilities.ts';
+import { normalizeCharDeskTextRenderProfile } from '@chardesk/chargraph/profile';
+import { readTerminalSettingsFile } from './terminalSettingsFile.ts';
+import { createLocalMaterialCompiler, localCapabilities } from './capabilities.ts';
 import { callRunningSession } from './ipc.ts';
 import { CanvasRecoveryRequired } from './recovery.ts';
 import {
@@ -11,6 +14,10 @@ import {
   type AgentIdentity,
   type AgentInvocation,
 } from './agents.ts';
+
+const LOCAL_OPEN_WAIT_MS = 1500;
+const LOCAL_OPEN_RETRY_MS = 25;
+
 export async function executeLocal(
   name: string,
   input: Record<string, unknown>,
@@ -62,11 +69,39 @@ export async function executeLocal(
   const workspace = TerminalWorkspace.empty();
   try {
     await sessions.attach(workspace);
-    if (target.file) await sessions.openPath(target.file);
-    else if (target.session) await sessions.open(target.session);
-    else if (name !== 'canvas_manage')
+    if (target.file || target.session) {
+      const path = target.file ?? sessions.catalog.get(target.session!)?.path;
+      const deadline = performance.now() + LOCAL_OPEN_WAIT_MS;
+      const readsSnapshot = name === 'canvas_read' || name === 'canvas_search';
+      for (;;) {
+        if (readsSnapshot && (await sessions.openSavedSnapshot(target))) break;
+        try {
+          if (target.file) await sessions.openPath(target.file);
+          else await sessions.open(target.session!);
+          break;
+        } catch (error) {
+          if (!(error instanceof CanvasOwnershipBusy) || error.path !== path)
+            throw error;
+          const remaining = deadline - performance.now();
+          if (remaining <= 0) throw error;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(LOCAL_OPEN_RETRY_MS, remaining)));
+          const resumed = await callRunningSession(paths, target, name, input, agent, metadata);
+          if (resumed.found) return resumed.result;
+        }
+      }
+    } else if (name !== 'canvas_manage') {
       return { ok: false, code: 'invalid_input', message: 'Specify --file or --session.' };
-    return await localCapabilities(workspace, sessions).execute(name, input, {
+    }
+    let compiler: Promise<ReturnType<typeof createLocalMaterialCompiler>> | undefined;
+    const capabilities = localCapabilities(workspace, sessions, false, undefined, undefined,
+      async (content, format, foreground) => {
+        const compile = await (compiler ??= readTerminalSettingsFile(
+          paths.settings, paths.overridden ? undefined : terminalSettingsPath(),
+        ).then(settings => createLocalMaterialCompiler(normalizeCharDeskTextRenderProfile(settings.textProfile)),
+          () => createLocalMaterialCompiler()));
+        return compile(content, format, foreground);
+      });
+    return await capabilities.execute(name, input, {
       agent,
       invocation: agent ? { ...invocation, input: originalInput } : undefined,
     });

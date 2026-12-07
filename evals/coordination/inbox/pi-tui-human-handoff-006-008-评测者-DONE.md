@@ -1,0 +1,1 @@
+评测回执 | 评测者 | DONE | evals/runs/pi-tui-human-handoff-006/review.yaml, evals/runs/pi-tui-human-handoff-007/review.yaml, evals/runs/pi-tui-human-handoff-008/review.yaml | 指定三轮中两轮四项通过，007 为 invalid_capture，三轮工具读回均定位 [4,7]，两轮可核对的重开均有存储样式漂移 | 统领者在有效率统计中排除 007，使用有效替代轮补齐对照

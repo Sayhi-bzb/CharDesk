@@ -125,6 +125,8 @@ type LayoutThemeOptions = {
   foreground?: string;
   styleOverrides?: Record<string, CharDeskTextStyle>;
   syntaxOverrides?: CodexSyntaxTheme["scopes"];
+  namedRoleFallbacks?: Readonly<Record<string, CharDeskTextStyle>>;
+  inheritTerminalColors?: boolean;
 };
 function themeParams(options: LayoutThemeOptions) {
   return {
@@ -146,6 +148,8 @@ export async function createCodexStyleResolver(
   const runtime = await loadLayout();
   const id = ++nextThemeId;
   const theme = themeParams(options);
+  const named = options.selection && options.selection.kind !== "auto";
+  const baseForeground = options.inheritTerminalColors ? options.foreground ?? null : foreground;
   const install = () => {
     const roles = runLayoutRequest<Record<string, [TerminalColor, TerminalColor]>>(runtime, {
       operation: "prepare-style-theme", id, ...theme,
@@ -154,25 +158,33 @@ export async function createCodexStyleResolver(
     return roles;
   };
   const roles = install();
-  const tokens = new Map<string, string | undefined>();
+  const tokens = new Map<string, string | null>();
   return (reference, channel) => {
     if (reference.startsWith("role:")) {
       const role = reference.slice(5);
-      if (role === "foreground") return channel === "foreground" ? foreground : null;
+      if (role === "foreground")
+        return channel === "foreground" ? baseForeground : null;
       const colors = Object.hasOwn(roles, role) ? roles[role] : undefined;
       if (!colors) return undefined;
+      if (options.inheritTerminalColors) {
+        const key = role === "ordered-list-marker" ? "list-marker" : role;
+        const style = options.styleOverrides?.[key];
+        return (channel === "foreground" ? style?.color : style?.bgColor) ?? null;
+      }
       if (channel === "background") return terminalColor(colors[1]) ?? null;
-      return (role === "link" ? linkColor : undefined) ?? terminalColor(colors[0]) ?? foreground;
+      const fallback = named && options.namedRoleFallbacks && Object.hasOwn(options.namedRoleFallbacks, role)
+        ? options.namedRoleFallbacks[role]?.color : undefined;
+      return (role === "link" ? linkColor : undefined) ?? terminalColor(colors[0]) ?? fallback ?? foreground;
     }
     if (channel !== "foreground" || !isColorReference(reference) || !reference.startsWith("scope:"))
       return undefined;
     if (!tokens.has(reference)) {
       if (activeThemeId !== id) install();
       const color = runLayoutRequest<TerminalColor>(runtime, {
-        operation: "resolve-scope", id, scope: reference.slice(6),
+        operation: "resolve-scope", id, scope: reference.slice(6), overridesOnly: options.inheritTerminalColors,
       });
       if (tokens.size >= 8192) tokens.clear();
-      tokens.set(reference, terminalColor(color) ?? foreground);
+      tokens.set(reference, terminalColor(color) ?? (options.inheritTerminalColors ? null : foreground));
     }
     return tokens.get(reference);
   };

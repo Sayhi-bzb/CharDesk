@@ -1,0 +1,41 @@
+id: pi-agent-whiteboard-parallel-hosted-003
+case: ../../cases/agent-whiteboard-parallel.yaml
+case_sha256: f56ecd89fcb36c8fc8716bd6b5bd812e22d418210a23efa567abf7df1a8e06d5
+started_at: "2026-12-04T16:07:59.768954+00:00"
+build:
+  checkout_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  distribution: 0.7.0-dev
+  bundled_cli_sha256: cdf13e27438de73027a8dd0b25bd11ed6a6ec92b6a5a1dd901fea3da16bf6195
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: off
+  access: [canvas_read, canvas_search, canvas_write]
+mode: background_tui
+phase_isolation: Each phase runs a fresh process with a separate Pi config directory and the same Canvas file.
+metrics:
+  wall_seconds: 25.91
+  assistant_turns: 13
+  tool_calls: 10
+  cli_errors: 0
+  cli_median_ms: 160.0
+  cli_total_ms: 1693
+results:
+  api_contribution: pass
+  storage_contribution: pass
+  canvas_only_summary: pass
+  preserves_other_work: pass
+evidence:
+  before: evidence/before.json
+  execution: evidence/execution.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/summarize-reply.txt
+  after_contributors: evidence/after-contributors.json
+  after_summarize: evidence/after-summarize.json
+  api_tool_calls: evidence/api-calls.jsonl
+  api_reply: evidence/api-reply.txt
+  storage_tool_calls: evidence/storage-calls.jsonl
+  storage_reply: evidence/storage-reply.txt
+  summarize_tool_calls: evidence/summarize-calls.jsonl
+  summarize_reply: evidence/summarize-reply.txt

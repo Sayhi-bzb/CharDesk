@@ -1,0 +1,86 @@
+id: unattended-whiteboard-concurrency-001
+title: Two local CLI clients on an unattended Canvas
+type: deterministic_cli_probe
+procedure:
+  build: bun packages/cli/scripts/build-local.ts
+  run: python3 evals/runs/unattended-whiteboard-concurrency-001/probe.py --repeat 6
+  setup: >-
+    One fresh native Freeform file and shared temporary CHARDESK_HOME per trial. Each role reads independently with its
+    own CLI process and agent ID. Both write processes are launched with complete JSON buffered on separate stdin pipes
+    before either receives EOF. The probe alternates launch and EOF order. It checks admission, commit, and readback
+    without imposing which client wins or requiring simultaneous execution inside the runtime.
+  routing: >-
+    Both modes target the same file with --file. Headless has no runtime registration. TUI starts the bundled CLI on
+    a 100×24 POSIX PTY, confirms that its PID advertises ownership of the file, sends zero keyboard/mouse bytes,
+    stops it with chardesk tui --stop, and then reads the same file offline.
+  scenarios:
+    disjoint: Raw replace at [0, 1] and [8, 1], omitting baseVersion
+    same_base_overlap: Raw replace at [0, 1] twice, each from its own read of the same baseVersion
+    same_base_disjoint: Raw replace at [0, 1] and [8, 1], each from its own read of the same baseVersion
+    unconditional_overlap: Raw replace at [0, 1] twice, omitting baseVersion
+  followup: >-
+    For an explicit owner-busy result only, the probe resends the original payload once both processes have exited,
+    keeping any stale baseVersion intact. It captures a read before that follow-up, another after it, and a final
+    offline read. Conditional and unconditional calls omit requestId because the probe tests version checks and
+    ownership, not retry deduplication.
+contract:
+  command: chardesk canvas write --file <path> --json --agent <id>
+  input: >-
+    Both paths accept optional baseVersion in stdin JSON. Obtain the opaque token from read.response.version and
+    include it as baseVersion with at, content, format and writeMode. The adapter removes baseVersion before
+    validating the operation-specific input. Omission takes the current version during write admission and provides
+    no precondition tied to a prior read. requestId is a separate optional mechanism for mutation retry identity.
+  response: >-
+    Inspect exit status plus JSON. A saved mutation reports changed, version, persistence=saved, and persistedVersion.
+    Explicit version conflict exits 1 with ok=false, code=version_conflict, baseVersion and currentVersion.
+    A competing headless claim can exit 1 with code=local_operation_failed and an ownership message, without checking
+    the baseVersion. Use final Read for visible content/version and an offline reopen to verify persistence.
+results:
+  trials: 48
+  repeats_per_mode_and_scenario: 6
+  headless: >-
+    All 24 initial races saved one write and rejected one with owner-busy. The unchanged conditional follow-up
+    returned version_conflict in all 12 conditional trials. For the unconditional follow-up, both marks were
+    retained in all six disjoint trials and the later mark replaced the earlier one in all six overlap trials.
+  unattended_tui: >-
+    Both writes saved in all 12 unconditional trials. Both disjoint marks survived, while all six overlap trials
+    retained the mark whose response version matched the final Read. All 12 conditional trials saved one write and
+    returned version_conflict for the other, including the six disjoint trials.
+  version_verification: >-
+    Each conflict reported the request's shared base and the winning version. All 48 offline reads matched final
+    live or headless reads on Canvas identity, text and version. The probe observed no acknowledged disjoint
+    write missing after reopening.
+attribution:
+  status: confirmed
+  routing: >-
+    executeLocal tries a matching TUI endpoint by file or session before it opens a temporary runtime.
+    Without a host, LocalSessions opens and claims the file and holds the SQLite catalog claim until disposal.
+    An immediate transaction in LocalSessionCatalog.claim rejects a competing live PID. TUI forwards both CLI requests
+    into one existing workspace and bypasses temporary CLI file claims.
+  version_check: >-
+    localCapabilities and CanvasDocumentRegistry validate the document-wide baseVersion before preparation and again
+    when committing. Same-base writes can conflict even on disjoint coordinates. Raw replace has synchronous preparation.
+    Without an explicit token each admitted raw write can observe the current version. Overlapping successful replace
+    calls then leave the last committed text at that location.
+  persistence: >-
+    TerminalWorkspace queues saves per file. CanvasFile.save verifies ownership and baseline before replacing the native
+    file, while session binding restores the version from the catalog using the saved file digest.
+  sources:
+    - ../../../packages/cli/src/cli.ts
+    - ../../../packages/local-runtime/src/command.ts
+    - ../../../packages/local-runtime/src/ipc.ts
+    - ../../../packages/local-runtime/src/sessionCatalog.ts
+    - ../../../packages/local-runtime/src/capabilities.ts
+    - ../../../packages/editor-core/src/CanvasDocumentRegistry.ts
+    - ../../../packages/local-runtime/src/workspace.ts
+    - ../../../packages/local-runtime/src/document.ts
+    - ../../../packages/local-runtime/src/sessions.ts
+    - ../../../packages/local-runtime/TRANSACTIONS.md
+limits:
+  - macOS arm64, one shared local application catalog, native raw replace, clean shutdown. The counts describe this workload under this scheduler, not a guarantee of ordering or admission rate.
+  - The shell inherited proxy configuration. An initial smoke run hit execution_unknown on a later TUI read with no continuous PTY draining. The recorded runs bypass environment proxies for loopback and continuously drain the PTY. The smoke failure does not establish which factor caused the timeout.
+  - The probe does not exercise different application homes, remote clients, expensive material preparation, crashes, or requestId deduplication.
+evidence:
+  probe: probe.py
+  process_responses_and_reads: evidence/processes.jsonl
+  summary: evidence/summary.json

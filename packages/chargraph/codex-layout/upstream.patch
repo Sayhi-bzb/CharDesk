@@ -183,7 +183,8 @@
 +            ordered_list_marker: for_role("ordered-list-marker", Style::new().light_blue()),
 +            unordered_list_marker: for_role("list-marker", Style::new()),
 +            link: for_role("link", Style::new().fg(accent_color()).underlined()),
-             blockquote: Style::new().green(),
+-            blockquote: Style::new().green(),
++            blockquote: for_role("blockquote", Style::new().green()),
          }
      }
 @@ -581,7 +582,7 @@
@@ -241,6 +242,15 @@
          out.extend(rows.iter().map(|row| Self::row_to_pipe_line(row)));
          out
      }
+@@ -2364,7 +2365,7 @@
+         self.flush_current_line();
+         let blockquote_active = self.is_blockquote_active();
+         let style = if blockquote_active {
+-            self.styles.blockquote.patch(line.line.style)
++            crate::style::patch(self.styles.blockquote, line.line.style)
+         } else {
+             line.line.style
+         };
 --- a/src/markdown_render/task_lists.rs
 +++ b/src/markdown_render/task_lists.rs
 @@ -2,6 +2,7 @@

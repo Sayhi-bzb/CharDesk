@@ -1,0 +1,76 @@
+{
+  "canvasId": "a19f0a19-8c66-43ef-8a1f-ea1f8712f6bd",
+  "viewport": [
+    0,
+    0,
+    78,
+    13
+  ],
+  "version": "4c2a109d-3745-4851-acaa-8278210c6319:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 46,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 4,
+      "width": 60,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 44,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9                                \n                                                                              \n                                                                              \n                                                                              ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,78,13] · exact\n                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9                                \n                                                                              \n                                                                              \n                                                                              "
+    }
+  ]
+}

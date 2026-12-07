@@ -1,0 +1,76 @@
+{
+  "case": "agent-painting-concurrent",
+  "model": "deepseek/deepseek-v4-pro",
+  "roles": {
+    "sky": {
+      "startedAt": 1796465849718,
+      "finishedAt": 1796465864389,
+      "exitCode": 0
+    },
+    "ridge": {
+      "startedAt": 1796465849720,
+      "finishedAt": 1796465864389,
+      "exitCode": 0
+    },
+    "village": {
+      "startedAt": 1796465849722,
+      "finishedAt": 1796465864389,
+      "exitCode": 0
+    }
+  },
+  "status": "invalid-provider-connection",
+  "setup": "three independent blank Pi sessions; first shared claim released together",
+  "captureStartedAt": 1796465847887,
+  "barrier": {
+    "ready": {},
+    "allReached": false,
+    "releaseAt": 1796465864389
+  },
+  "stop": "Workspace saved and TUI stopped.",
+  "runtimeProcessesStopped": true,
+  "reopenedMatches": true,
+  "runtimeRemoved": true,
+  "claim": {
+    "winner": null,
+    "boardRow": "",
+    "attempts": []
+  },
+  "criteria": {
+    "concurrent_claim": "not-evaluated",
+    "convergence": "not-evaluated",
+    "preserves_layers": "not-evaluated",
+    "natural_overlap": "not-evaluated"
+  },
+  "painting": {
+    "sky": {
+      "filledCells": 0,
+      "targetCells": 594,
+      "savedPaintCalls": 0,
+      "sawWinnerBeforePainting": false,
+      "chosenColorCells": 0,
+      "handoff": "",
+      "scopedMutations": true
+    },
+    "ridge": {
+      "filledCells": 0,
+      "targetCells": 330,
+      "savedPaintCalls": 0,
+      "sawWinnerBeforePainting": false,
+      "chosenColorCells": 0,
+      "handoff": "",
+      "scopedMutations": true
+    },
+    "village": {
+      "filledCells": 0,
+      "targetCells": 528,
+      "savedPaintCalls": 0,
+      "sawWinnerBeforePainting": false,
+      "chosenColorCells": 0,
+      "handoff": "",
+      "scopedMutations": true
+    }
+  },
+  "paintRequestOverlaps": [],
+  "totalCalls": 0,
+  "invalidReason": "Pi made no Canvas calls. An isolated follow-up probe reproduced a model connection failure through the sandbox proxy (HTTP 403) and without it (DNS resolution)."
+}

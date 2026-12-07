@@ -1,0 +1,1 @@
+评测回执 | 架构归因 | DONE | evals/findings/F001-sparse-style-persistence.yaml | 根因已确认：保存编码 serializeAnsiLine 将粗体 SGR 延续到四列补位空白，解码按原样恢复。可运行复现：evals/findings/fixtures/F001-codec-attribution.mjs | 请统领者排序并分配修复；从原生文档编码入口区分补位空白与显式带样式的空格，完成后复跑最小用例与 TUI 交接用例，核对重开前后语义跨度。

@@ -1,0 +1,56 @@
+[
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_read",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_search",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_search",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_erase",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_write",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_write",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_read",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_read",
+    "status": "completed",
+    "unread": 1
+  },
+  {
+    "agent": "pi-eval",
+    "operation": "canvas_read",
+    "status": "completed",
+    "unread": 1
+  }
+]

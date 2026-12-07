@@ -1,0 +1,20 @@
+{
+  "canvasId": "c60fb18e-78f6-4ffe-968d-0384681f6303",
+  "viewport": [
+    0,
+    0,
+    80,
+    9
+  ],
+  "version": "2b094159-011f-43f3-96e4-24005a229494:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [],
+  "content": "                                                                                \n   发布看板                                                                     \n                                        交接                                    \n   欧洲｜发布：待确认                                                           \n                                                                                \n   美国｜发布：待确认                   保留：QA ✓                              \n                                                                                \n   校验字符：柚子🦀                                                             \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,9] · exact\n                                                                                \n   发布看板                                                                     \n                                        交接                                    \n   欧洲｜发布：待确认                                                           \n                                                                                \n   美国｜发布：待确认                   保留：QA ✓                              \n                                                                                \n   校验字符：柚子🦀                                                             \n                                                                                "
+    }
+  ]
+}

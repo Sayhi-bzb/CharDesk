@@ -35,13 +35,14 @@ function encodePage(
   grid: NonNullable<CanvasPageDraft['grid']>,
   options?: { includeColor?: boolean }
 ) {
+  const exportOptions = { ...options, preserveSpaceStyles: true };
   const source = createGridMapSource(new Map(grid)),
     bounds = source.getContentBounds();
   if (!bounds || bounds.width * bounds.height <= RECTANGULAR_TEXT_AREA)
     return [
       {
         origin: bounds ? { x: bounds.x, y: bounds.y } : { x: 0, y: 0 },
-        text: exportToCharDesk(source, options),
+        text: exportToCharDesk(source, exportOptions),
       },
     ];
   const sorted = grid
@@ -68,7 +69,7 @@ function encodePage(
       box = reader.getContentBounds();
     return {
       origin: box ? { x: box.x, y: box.y } : { x: 0, y: 0 },
-      text: exportToCharDesk(reader, options),
+      text: exportToCharDesk(reader, exportOptions),
     };
   });
 }

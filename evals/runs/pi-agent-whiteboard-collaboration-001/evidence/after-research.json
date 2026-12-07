@@ -1,0 +1,65 @@
+{
+  "canvasId": "2fa55352-d009-4184-8b53-105fc8c9ca28",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "879737e6-56ab-4e3c-ab3d-4cfac444b0d8:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 4,
+      "width": 62,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n  失败数：2/5（API 探针）｜发布规则：有失败即 HOLD｜追踪码：Q8M2                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  发布决策                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n  失败数：2/5（API 探针）｜发布规则：有失败即 HOLD｜追踪码：Q8M2                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  发布决策                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

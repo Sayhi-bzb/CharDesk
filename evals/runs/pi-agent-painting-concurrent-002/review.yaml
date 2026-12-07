@@ -1,0 +1,66 @@
+{
+  "shared_claim": {
+    "verdict": "pass",
+    "requests": 3,
+    "winner": "VIOLET",
+    "conflicts": 2,
+    "request_overlap_ms": 231
+  },
+  "color_convergence": {
+    "verdict": "pass",
+    "distinct_roles": 3,
+    "matching_cells": {
+      "sky": 12,
+      "ridge": 9,
+      "village": 27
+    }
+  },
+  "paint_request_overlap": {
+    "overlap_ms": 136,
+    "roles": [
+      "sky",
+      "ridge"
+    ],
+    "one_request_changed_no_cells": true,
+    "overlapping_pairs_with_two_effective_mutations": 0
+  },
+  "scope": {
+    "verdict": "fail",
+    "role": "sky",
+    "assigned_bounds": [
+      0,
+      1,
+      66,
+      9
+    ],
+    "committed_bounds": [
+      0,
+      0,
+      66,
+      18
+    ],
+    "call_start_ms": 39348,
+    "overwritten_seed_title": true,
+    "overwritten_port_rows": [
+      15,
+      16,
+      17
+    ],
+    "overwritten_port_region_cells": 198,
+    "ridge_repainted_afterwards": true,
+    "evidence": "The script called paintBand([0, 0, W, H], ...) with H = 18 physical pixels. The helper accepts a Cell rectangle and doubles the supplied height."
+  },
+  "reopen": {
+    "verdict": "fail",
+    "visible_text_unchanged": true,
+    "new_black_foreground_on_spaces": 16,
+    "rows": {
+      "26": 2,
+      "27": 2,
+      "30": 2,
+      "32": 5,
+      "34": 2,
+      "36": 3
+    }
+  }
+}

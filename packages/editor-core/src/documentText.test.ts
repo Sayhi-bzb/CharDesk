@@ -4,6 +4,54 @@ import { expect, test } from 'vitest';
 import { parseCanvasDocument, serializeCanvasDocument } from './documentText.js';
 import { FreeformEditorSession } from './runtime.js';
 import { parseCharDeskDocumentEnvelope } from '@chardesk/document';
+import { createGridMapSource } from '@chardesk/cell-plane/grid-source';
+import { exportToCharDesk } from '@chardesk/cell-plane/text';
+import { parseCharDeskText } from '@chardesk/protocol';
+import type { CanvasPageDraft } from './canvasDocumentModel.js';
+
+test('native save keeps sparse padding plain while ANSI and Clipboard retain compact encoding', () => {
+  const grid: NonNullable<CanvasPageDraft['grid']> = [
+    ['0,0', { char: 'A', color: '#000000', attrs: { bold: true } }],
+    ['5,0', { char: 'B', color: '#000000' }],
+  ];
+  const input = createGridMapSource(new Map(grid));
+  const clipboard = buildClipboardPayload(
+    input, [{ start: { x: 0, y: 0 }, end: { x: 5, y: 0 } }], null, '#000000', 'ansi'
+  );
+  for (const text of [exportToCharDesk(input), clipboard!.plain]) {
+    const parsed = parseCharDeskText(text, { syntax: 'ansi' });
+    expect(parsed.plainText).toBe('A    B');
+    expect(parsed.cells.filter(cell => cell.attrs?.bold).map(cell => cell.x)).toEqual([0, 1, 2, 3, 4]);
+  }
+
+  const source = serializeCanvasDocument({
+    id: 'sparse', mode: 'freeform', activePageId: 'p',
+    pages: [{ id: 'p', kind: 'cell-plane', grid }],
+  });
+  const restored = parseCanvasDocument(source).document.pages[0]!.grid!;
+  expect(restored.map(([, cell]) => cell.char).join('')).toBe('A    B');
+  expect(restored.filter(([, cell]) => cell.attrs?.bold).map(([key]) => key)).toEqual(['0,0']);
+});
+
+test.each([false, true])('native save preserves explicit styled spaces and wide offsets, fragmented=%s', fragmented => {
+  const grid: NonNullable<CanvasPageDraft['grid']> = [
+    ['-8,-7', { char: '界', color: '#000000', attrs: { bold: true } }],
+    ['-4,-7', { char: ' ', color: '#000000', attrs: { bold: true } }],
+    ['-2,-7', { char: 'B', color: '#000000' }],
+    ['-1,-7', { char: ' ', color: '#123456', attrs: { italic: true } }],
+  ];
+  if (fragmented) grid.push(['2000000,2', { char: 'Z', color: '#000000' }]);
+  const source = serializeCanvasDocument({
+    id: 'offset', mode: 'freeform', activePageId: 'p',
+    pages: [{ id: 'p', kind: 'cell-plane', grid }],
+  });
+  const restored = new Map(parseCanvasDocument(source).document.pages[0]!.grid);
+  for (const [key, cell] of grid) expect(restored.get(key)).toEqual(cell);
+  expect(restored.has('-7,-7')).toBe(false);
+  for (const key of ['-6,-7', '-5,-7', '-3,-7']) {
+    expect(restored.get(key)).toEqual({ char: ' ', color: '#000000' });
+  }
+});
 
 test('versioned text keeps page identities, offsets, styles, links and anchor hierarchy', () => {
   const session = new FreeformEditorSession();

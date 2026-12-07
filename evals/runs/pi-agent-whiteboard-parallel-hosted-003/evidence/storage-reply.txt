@@ -1,0 +1,6 @@
+证据已核对完成。
+
+- 标题「存储证据」位于 [40,3]。
+- 在正下方 [40,4] 左对齐写入一行：`DB_LAG_MS=180 REF=D4P9`。
+- 读回确认内容正确：`DB_LAG_MS=180 REF=D4P9`（Markdown 转义显示为 `DB\_LAG\_MS=180`，实际字符无误）。
+- 白板已有内容未被覆盖（impact 显示 overwrittenCells=0）。

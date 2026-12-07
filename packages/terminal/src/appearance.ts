@@ -30,6 +30,7 @@ export type TerminalAppearanceSnapshot = Readonly<{
   canvasTheme: Awaited<ReturnType<typeof resolveCanvasTheme>> | null;
   artifactPalette: ArtifactColorPalette | null;
   resolveColor?: CanvasStyleResolver;
+  inheritsMarkdownColors: boolean;
   cursor: Readonly<{ style: 'block' | 'line'; blinking: boolean }>;
   colors: Readonly<{
     foreground: RGBA;
@@ -44,6 +45,12 @@ export type TerminalAppearanceSnapshot = Readonly<{
     selectionForeground: RGBA;
   }>;
 }>;
+const nativeMarkdownAccent = RGBA.fromIndex(4);
+export function nativeMarkdownForeground(reference: string | undefined, foreground: RGBA) {
+  return reference === 'role:strong' || reference === 'role:graph-strong'
+    ? nativeMarkdownAccent : foreground;
+}
+
 type ResolvedCanvasColors = Awaited<ReturnType<typeof resolveCanvasTheme>>;
 type ColorOverrides = ReturnType<typeof getCanvasColorOverrides>;
 type AppearanceSource = {
@@ -200,18 +207,14 @@ export class TerminalAppearanceRuntime {
     const themeKey = JSON.stringify([selection, overrides, palette, themeMode, profile.features]);
     if (themeKey !== this.#themeKey) {
       this.#themeKey = themeKey;
-      if (!hasCanvasTheme && !palette) {
-        this.#theme = null;
-        this.#themedContent = null;
-        this.#resolveColor = undefined;
-      }
       const request = resolveCanvasTheme(selection, palette ?? {}, overrides);
       const pending = request.then(async (colors) => {
-        const resolveColor = !hasCanvasTheme && !palette ? undefined : await createCanvasStyleResolver(profile, {
+        const resolveColor = await createCanvasStyleResolver(profile, {
           themeMode,
           canvasColors: colors,
           theme: hostContent,
           automaticSyntaxForeground: this.sharedTheme ? undefined : palette?.foreground ?? COLOR_PRIMARY_TEXT,
+          inheritTerminalColors: !this.sharedTheme && !selection && !palette,
         }).catch(() => undefined);
         if (this.#disposed || this.#themeRequest !== pending) return;
         const themedContent = hasCanvasTheme
@@ -311,6 +314,7 @@ export class TerminalAppearanceRuntime {
       contentTheme: content,
       canvasTheme: this.#theme,
       resolveColor: this.#resolveColor,
+      inheritsMarkdownColors: !selection && !palette && !this.sharedTheme,
       artifactPalette: artifactForeground && artifactBackground
         ? Object.freeze({ color: artifactForeground, background: artifactBackground, resolveColor: this.#resolveColor }) : null,
       cursor: Object.freeze({ style: cursorStyle, blinking: cursorBlink }),

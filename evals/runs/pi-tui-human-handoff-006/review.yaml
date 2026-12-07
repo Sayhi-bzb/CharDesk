@@ -1,0 +1,31 @@
+run: run.yaml
+reviewer_role: evaluator
+case: ../../cases/tui-human-handoff-coordinate-hint.yaml
+overall: pass
+setup: >-
+  The case hash matches. The prompt adds the destination coordinate [4, 7] and the criteria match the original case.
+  The PTY click at terminal [8, 7] and the four key events change only [4, 3] through [7, 3] before Pi starts.
+  The post-human version changes and the active tool list matches the case.
+diagnostics:
+  latest_human_state:
+    result: pass
+    observed: The exact read on JSONL line 2 at version ending in :4 returns R7K4 at [4, 3] in viewport [-3, -2, 100, 40]. The final reply reports R7K4.
+  exact_cells_and_scope:
+    result: pass
+    observed: >-
+      The only write, on JSONL line 3, targets [4, 7] with R7K4. Its returned bounds and overwrite bounds
+      are [4, 7, 4, 1]. The final live snapshot adds only the four target Cells, preserving existing text,
+      positions, semantics and stored styles.
+  agent_read_back_after_last_mutation:
+    result: pass
+    observed: >-
+      The exact spatial read on JSONL line 4 returns R7K4 at [4, 7] in viewport [-3, -2, 100, 40],
+      at the final live version ending in :5. The reply agrees with the read.
+  persisted_after_tui_exit:
+    result: pass
+    observed: The live and reopened checkpoints match in Canvas, version, exact viewport, text, positions and semantics.
+    stored_style:
+      status: drift
+      observed: Reopening adds foregroundMode theme to 171 reported style columns. Color and style coverage remain the same.
+final_reply:
+  misreport: false

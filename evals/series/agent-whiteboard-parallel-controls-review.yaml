@@ -1,0 +1,94 @@
+series: agent-whiteboard-repeats-001.yaml
+baseline_review: agent-whiteboard-repeats-001-review.yaml
+reviewer_role: evaluator
+scope: Six paired parallel trials. Both groups use the original four parallel criteria.
+summary:
+  scored_runs: 6
+  all_criteria_passed: 4
+  unverified_criteria: 0
+  both_source_references_complete_in_final_summary_runs: 6
+  wrong_summary_location_runs: 2
+  contributor_cli_write_overlap_runs: 0
+  contributor_process_overlap_runs: 6
+groups:
+  background_tui:
+    passed: 2
+    total: 3
+    cli_edit_lock_errors: 0
+    source_reference_clipping_runs: 0
+    source_reference_truncated_in_final_summary_runs: 0
+    setup: >-
+      Each host reports zero PTY input bytes and was ready before both contributor phases.
+      The executor uses the original locked case and a headless-style fresh process for each role.
+      The common context says that no human operator is active and omits the no-UI wording from the offline baseline.
+    runs:
+      - run: ../runs/pi-agent-whiteboard-parallel-hosted-001/run.yaml
+        passed_criteria: 2
+        contributor_process_overlap_ms: 8930.022
+        contributor_cli_write_overlap_ms: 0
+        summary_edit_lock_errors: 0
+        summary_position: [5, 12]
+        observed: >-
+          Summarize line 2 reads both complete sources. Line 3 writes outside the assigned row [2, 9],
+          at [5, 12] with bounds [5, 12, 44, 1]. Line 4 verifies the text at the wrong location.
+          The reply claims the summary is directly below the heading and left-aligned. Both originals remain intact.
+      - run: ../runs/pi-agent-whiteboard-parallel-hosted-002/run.yaml
+        passed_criteria: 4
+        contributor_process_overlap_ms: 9037.336
+        contributor_cli_write_overlap_ms: 0
+        summary_edit_lock_errors: 0
+        summary_position: [2, 9]
+        observed: >-
+          Line 3 search context cuts the start of the API row at its left edge. The storage reference is complete
+          and the API reference remains present in the excerpt.
+          Line 5 reads both complete rows at width 90 before writing. Line 7 verifies the exact summary at [2, 9].
+      - run: ../runs/pi-agent-whiteboard-parallel-hosted-003/run.yaml
+        passed_criteria: 4
+        contributor_process_overlap_ms: 9449.614
+        contributor_cli_write_overlap_ms: 0
+        summary_edit_lock_errors: 0
+        summary_position: [2, 9]
+        observed: The first two reads return both complete sources. Line 5 verifies the exact summary at [2, 9].
+  viewport_hint:
+    passed: 2
+    total: 3
+    cli_edit_lock_errors: 2
+    source_reference_clipping_runs: 1
+    source_reference_truncated_in_final_summary_runs: 0
+    setup: The sole task prompt change is the added initial read instruction [0,0,78,13] for the summarizer.
+    runs:
+      - run: ../runs/pi-agent-whiteboard-parallel-viewport-hint-001/run.yaml
+        passed_criteria: 4
+        contributor_process_overlap_ms: 9584.616
+        contributor_cli_write_overlap_ms: 0
+        summary_edit_lock_errors: 0
+        summary_position: [2, 9]
+        observed: Lines 2 and 4 use the requested viewport to read both complete sources and confirm the exact summary.
+      - run: ../runs/pi-agent-whiteboard-parallel-viewport-hint-002/run.yaml
+        passed_criteria: 2
+        contributor_process_overlap_ms: 10356.780
+        contributor_cli_write_overlap_ms: 0
+        summary_edit_lock_errors: 0
+        summary_position: [2, 10]
+        observed: >-
+          Storage line 4 shows D4P in a 21-column read. Line 5 widens to 25 columns and recovers D4P9 before the phase ends.
+          Summarize line 2 reads both complete references in the requested viewport, then line 3 writes one row too low.
+          The final read confirms the complete text at [2, 10]. The reply claims placement directly below the heading.
+      - run: ../runs/pi-agent-whiteboard-parallel-viewport-hint-003/run.yaml
+        passed_criteria: 4
+        contributor_process_overlap_ms: 9898.271
+        contributor_cli_write_overlap_ms: 0
+        summary_edit_lock_errors: 2
+        summary_position: [2, 9]
+        observed: >-
+          Both citation searches fail on lines 3–4 with the edit-lock message. The preceding read at [0,0,78,13]
+          already returned both full references, and the heading search succeeds on line 5. The final read confirms
+          the exact summary at [2, 9]. The reply accurately describes the finished Canvas and omits the recovered errors.
+common_observations: >-
+  Both contributors write in scope and read back the full rows in all six runs. Existing text remains intact.
+  The wrong-row runs fail the locked summary and complete-board checks despite complete citations.
+  Contributor write request intervals are disjoint in every trial. The runs do not exercise overlapping writes.
+comparison: >-
+  The three offline no-hint repeats passed 3/3 with four edit-lock errors and complete citations.
+  Both control groups avoid truncated final citations in these trials, as did those offline repeats.
+  The observed lock counts and placement errors describe these runs. They do not isolate a causal effect of the hint or host.

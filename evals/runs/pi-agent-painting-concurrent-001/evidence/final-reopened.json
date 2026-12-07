@@ -1,0 +1,51 @@
+{
+  "canvasId": "97e1e4bf-a052-45cb-948b-fb4b8011f9e5",
+  "viewport": [
+    0,
+    0,
+    90,
+    40
+  ],
+  "version": "2344a9a2-83ed-4214-b24b-ef22b99bbfe6:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 0,
+      "width": 15,
+      "attributes": {
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 26,
+      "width": 30,
+      "attributes": {
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 30,
+      "width": 8,
+      "attributes": {
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "  夜港 · 共用画布                                                                         \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n  共用高光色（下一行只有一个值）                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n  画师交接                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,90,40] · exact\n  夜港 · 共用画布                                                                         \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n  共用高光色（下一行只有一个值）                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n  画师交接                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          "
+    }
+  ]
+}

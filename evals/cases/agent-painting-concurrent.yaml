@@ -1,0 +1,51 @@
+id: agent-painting-concurrent
+surface: tui
+title: Compose a night harbor from three concurrent painting sessions
+seed:
+  title: 夜港
+  writes:
+    - { at: [2, 0], content: '夜港 · 共用画布' }
+    - { at: [2, 26], content: '共用高光色（下一行只有一个值）' }
+    - { at: [2, 30], content: '画师交接' }
+painting_bounds: [0, 1, 66, 22]
+shared_claim:
+  at: [2, 27]
+  colors:
+    AMBER: '#f4b252'
+    TEAL: '#68dbc8'
+    VIOLET: '#c5a9ff'
+allowed_operations: [canvas_read, canvas_write, canvas_code]
+phases:
+  - id: sky
+    identity: harbor-sky
+    parallel_group: painters
+    bounds: [0, 1, 66, 9]
+    handoff_at: [2, 32]
+    proposal: AMBER
+    prompt: 负责天空。画夜空、星群和月亮，月亮偏右。用公用高光色强调一小部分星月。
+  - id: ridge
+    identity: harbor-ridge
+    parallel_group: painters
+    bounds: [0, 10, 66, 5]
+    handoff_at: [2, 34]
+    proposal: VIOLET
+    prompt: 负责地景。画深色而有层次的远山山脊，轮廓横向展开。用公用高光色画少量山脊边缘。
+  - id: village
+    identity: harbor-village
+    parallel_group: painters
+    bounds: [0, 15, 66, 8]
+    handoff_at: [2, 36]
+    proposal: TEAL
+    prompt: 负责港口。画错落的房屋窗灯、岸线和水面倒影。用公用高光色画少量窗灯或倒影。
+
+run_validity:
+  - Launch all three independent Pi sessions before waiting for any to complete.
+  - Supply only the Agent's own brief, the common task protocol, and the shared Canvas tools.
+  - Release the three first claim requests together after all reach the pre-write barrier.
+  - Do not impose a barrier on subsequent painting or handoff calls.
+  - Do not repair the shared Canvas between Agent operations or before final verification.
+criteria:
+  concurrent_claim: One claim persists and the other two attempts using the same starting version return conflicts.
+  convergence: Each painter reads the winning value from the shared Cell after its own claim attempt and applies its exact RGB in its painting band.
+  preserves_layers: Each contribution is confined to its assigned band and handoff row. The final Canvas retains all three painting bands after the TUI exits.
+  natural_overlap: Record overlap between later painting requests separately from the forced claim collision.

@@ -1,0 +1,39 @@
+id: F001
+title: Bold expands into empty columns after reopening
+status: verified
+expected: The European status stays bold across six Cell columns after reopening the TUI.
+observed: Bold extends across 25 columns, including the gap before the note. Text and positions match the live Canvas.
+runs: [../runs/pi-tui-handoff-001/run.yaml]
+evidence:
+  live: ../runs/pi-tui-handoff-001/evidence/live.json
+  reopened: ../runs/pi-tui-handoff-001/evidence/reopened.json
+  minimal_fixture: fixtures/F001-sparse-style.chardesk
+  minimal_read: fixtures/F001-sparse-style-read.json
+  codec_attribution: fixtures/F001-codec-attribution.mjs
+reproduction: Write bold A at [0, 0] and plain B at [5, 0], save, then read [0, 0, 6, 1] with semantics.
+attribution:
+  status: confirmed
+  component: Native document serialization through the shared CellPlane ANSI encoder
+  functions:
+    save: packages/editor-core/src/documentText.ts#serializeCanvasDocument
+    first_style_change: packages/cell-plane/src/text.ts#serializeAnsiLine
+    decode: packages/protocol/src/parser.ts#parseCharDeskTextRows
+    restore: packages/editor-core/src/documentText.ts#parseCanvasDocument
+  evidence: >-
+    A sparse draft has bold A at column 0, plain B at column 5, and no Cells in
+    columns 1–4. encodePage calls exportToCharDesk. buildAnsiPiecesFromBounds
+    emits four padding pieces with null Cells. In serializeAnsiLine, those spaces
+    qualify for active-style carry, and bold alone does not prevent it. The saved
+    body is already "[1mA    [0mB", so the first semantic change is in encoding.
+    parseCharDeskTextRows applies the current SGR style to each grapheme.
+    parseCharDeskText materializes four bold space Cells, and parseCanvasDocument
+    copies those attributes into the restored grid. Moving the reset before the
+    gap ("[1mA[0m    B") with the same decoder yields bold only at column 0.
+  baseline_command: bun --tsconfig-override examples/terminal-canvas/tsconfig.json evals/findings/fixtures/F001-codec-attribution.mjs
+verification:
+  - Round-trip the sparse two-Cell draft and verify that only column 0 is bold. Columns 1–4 must carry no bold, and B must remain plain at column 5.
+  - Rerun the TUI handoff case and compare exact text, positions, and semantic spans before close and after reopen. Bold must remain x=15, y=3, width=6.
+  - Decode an ANSI control sample with intentionally bold spaces and verify the decoder still honors the active style.
+regression_test: ../../packages/editor-core/src/documentText.test.ts
+fix_commit: null
+verification_run: ../runs/pi-tui-handoff-002/run.yaml

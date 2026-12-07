@@ -85,6 +85,32 @@ for (const kitty of [false, true]) {
   }
 }
 
+test('Hand hides the current range without clearing it or hiding search matches', async () => {
+  const f = await fixture();
+  try {
+    await f.setup.mockMouse.drag(0, CANVAS_TOP, 2, CANVAS_TOP + 2);
+    f.surface.searchHighlights = [{ x: 4, y: 1, width: 1, height: 1 }];
+    await f.setup.renderOnce();
+    const selection = structuredClone(f.model.selection);
+    expect(selection).toEqual({ anchor: { x: 0, y: 0 }, focus: { x: 2, y: 2 } });
+    const selectionHighlight = () => [f.highlighted(1, 0), f.highlighted(2, 0), f.highlighted(1, 2)];
+    expect(selectionHighlight()).toEqual([true, true, true]);
+
+    f.surface.setTool('hand');
+    await f.setup.renderOnce();
+    expect(selectionHighlight()).toEqual([false, false, false]);
+    expect(f.highlighted(4, 1)).toBe(true);
+    expect(f.model.selection).toEqual(selection);
+
+    f.surface.setTool('edit');
+    await f.setup.renderOnce();
+    expect(selectionHighlight()).toEqual([true, true, true]);
+    expect(f.model.selection).toEqual(selection);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('modified range clicks preserve Hand', async () => {
   const f = await fixture();
   try {

@@ -82,7 +82,7 @@ for (const kitty of [false, true]) {
           view = { ...f.model.viewport },
           version = f.model.version;
         const controls = f.surface.focusableDockControls;
-        expect(controls.map((control) => control.id)).toEqual(['edit', 'hand', 'inspector']);
+        expect(controls.map((control) => control.id)).toEqual(['edit', 'hand', 'inspector', 'shape']);
         const anchor = controls.findIndex((control) => control.id === 'edit');
         for (const control of [...controls.slice(anchor), ...controls.slice(0, anchor)]) {
           f.setup.mockInput.pressTab();
@@ -151,6 +151,8 @@ test('Enter and Space activate the same dock commands without leaking repeat key
     expect(f.model.plane.materialize()).toEqual(content);
     f.setup.mockInput.pressTab();
     f.setup.mockInput.pressTab({ shift: true });
+    expect(f.surface.focusedDockControl?.id).toBe('shape');
+    f.setup.mockInput.pressTab({ shift: true });
     expect(f.surface.focusedDockControl?.id).toBe('inspector');
     f.setup.mockInput.pressEnter();
     expect(f.surface.inspector?.isOpen).toBe(false);
@@ -217,6 +219,7 @@ test('focus skips unavailable commands and hidden buttons, and clears on resize,
     f.setup.mockInput.pressTab({ shift: true });
     f.setup.mockInput.pressTab({ shift: true });
     f.setup.mockInput.pressTab({ shift: true });
+    f.setup.mockInput.pressTab({ shift: true });
     expect(f.surface.focusedDockControl?.id).toBe('hand');
     await f.setup.resize(10, 20);
     await f.setup.renderOnce();
@@ -248,6 +251,8 @@ test('dock shortcuts, sequences and hints follow the shared keymap; pasted tabs 
     f.setup.mockInput.pressKey('F12');
     expect(f.surface.focusedDockControl?.id).toBe('edit');
     expect(f.surface.statusBar.hint).toContain('F12');
+    f.setup.mockInput.pressTab({ shift: true });
+    expect(f.surface.focusedDockControl?.id).toBe('shape');
     f.setup.mockInput.pressTab({ shift: true });
     expect(f.surface.focusedDockControl?.id).toBe('inspector');
     f.model.editor.keymap.setUserBindings('terminal.dock-activate', [['F9', 'F9']]);
@@ -428,3 +433,47 @@ for (const mode of ['unknown', 'light', 'dark'] as const) {
     }
   });
 }
+
+test('Shape joins the Dock and stacks with Style in opening order', async () => {
+  const f = await fixture();
+  try {
+    const { surface, model, setup } = f;
+    expect(surface.focusableDockControls.map(({ id }) => id)).toEqual([
+      'edit', 'hand', 'inspector', 'shape',
+    ]);
+    for (let i = 0; i < 3; i++) setup.mockInput.pressTab();
+    expect(surface.focusedDockControl?.id).toBe('shape');
+    setup.mockInput.pressEnter();
+    await setup.renderOnce();
+    const style = surface.inspector!.layout;
+    expect(surface.shape.layout).toMatchObject({ x: style.x, y: style.y + style.height, width: style.width });
+    expect(setup.captureCharFrame().split('\n')[surface.shape.layout.y]).toContain('┌ Shape ');
+    setup.mockInput.pressArrow('right');
+    setup.mockInput.pressEnter();
+    expect(model.currentTool).toBe('circle');
+    await setup.mockMouse.drag(20, 6, 29, 13);
+    expect(model.canUndo).toBe(true);
+
+    const styleButton = surface.dockControls.find(({ id }) => id === 'inspector')!;
+    await setup.mockMouse.click(styleButton.x + 1, styleButton.y);
+    expect(surface.shape.layout.y).toBe(style.y);
+    await setup.mockMouse.click(styleButton.x + 1, styleButton.y);
+    expect(surface.inspector!.layout.y).toBe(surface.shape.layout.y + surface.shape.layout.height);
+    const box = surface.shape.controls.find(({ id }) => id === 'box')!;
+    await setup.mockMouse.click(box.x + 1, box.y);
+    expect(model.currentTool).toBe('box');
+    await setup.mockMouse.click(box.x + 1, box.y);
+    expect(model.currentTool).toBe('select');
+    expect(surface.shape.isOpen).toBe(true);
+    expect(surface.input.focusOwner).toBeNull();
+    await setup.mockMouse.click(box.x + 1, box.y);
+    expect(model.currentTool).toBe('box');
+
+    setup.resize(36, 12);
+    await setup.renderOnce();
+    expect(surface.shape.layout.compact).toBe(true);
+    expect(surface.inspector!.layout.y).toBe(surface.shape.layout.y + 1);
+  } finally {
+    await f.dispose();
+  }
+});

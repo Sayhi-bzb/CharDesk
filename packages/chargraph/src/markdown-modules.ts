@@ -64,7 +64,7 @@ const inlineCode = feature("inline-code", "core", {
   background: token("surface"),
 });
 const heading = feature("heading", "core", { marker: token("muted-foreground") });
-const blockquote = feature("blockquote", "core", { marker: token("muted-foreground") });
+const blockquote = feature("blockquote", "core", { marker: token("muted-foreground"), foreground: inherit });
 const list = feature("list", "core", { marker: token("muted-foreground") });
 const taskList = feature("task-list", "core", {
   unchecked: token("muted-foreground"),
@@ -184,6 +184,7 @@ const coreModule = defineCharDeskMarkdownModule({
         "heading-3": { attrs: { bold: true, italic: true } },
         "heading-4": { attrs: { bold: true, italic: true } },
         "blockquote-marker": { color: context.color(blockquote, "marker") },
+        blockquote: { color: context.color(blockquote, "foreground") },
         ...(listMarker ? { "list-marker": { color: listMarker } } : {}),
         "ordered-list-marker": { color: listMarker ?? context.theme["muted-foreground"] },
         "task-unchecked": { color: context.color(taskList, "unchecked") },

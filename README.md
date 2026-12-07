@@ -19,7 +19,6 @@ A fixed Unicode grid preserves position, box drawing gives it structure, and ANS
 | [Web Canvas](https://canvas.chardesk.com/) | Draw, edit, and share on an infinite canvas in your browser. |
 | [Terminal Canvas (TUI)](https://docs.chardesk.com/terminal/) | Open and edit local canvases in your terminal with `chardesk`. |
 | [Cell UI](https://ui.chardesk.com/) | Build interactive React interfaces on a character grid. |
-| [CharGraph](https://chardesk.com/chargraph/) | Turn Markdown, Mermaid, and other structured sources into character graphics. |
 | [Documentation](https://docs.chardesk.com/) | Find setup, product guides, and troubleshooting. |
 
 ## Work with an agent

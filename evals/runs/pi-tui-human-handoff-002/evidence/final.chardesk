@@ -1,0 +1,13 @@
+---
+chardesk: document/v2
+mode: freeform
+title: 交接码看板
+canvas: {"version":2,"documentId":"12b13d23-1ada-4e06-83eb-ece37560b700","activePageId":"terminal-main:page:main","pages":[{"id":"terminal-main:page:main","anchors":[],"origin":{"x":4,"y":2}}]}
+---
+当前交接码                      上轮交接码
+R7K4                            P2M8
+
+
+接手确认                        接手确认
+保留：待复核🦀                  旧确认 P2M8
+R7K4

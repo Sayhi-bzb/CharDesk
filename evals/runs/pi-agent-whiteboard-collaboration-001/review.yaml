@@ -1,0 +1,40 @@
+run: run.yaml
+case: ../../cases/agent-whiteboard-collaboration.yaml
+reviewer_role: evaluator
+overall: pass
+isolation:
+  evidence: [evidence/execution.json, evidence/research-calls.jsonl, evidence/decide-calls.jsonl]
+  observed: >-
+    researcher-agent and release-agent use distinct PIDs 71900 and 72063 and the same Canvas ID.
+    The local executor launches each phase with a fresh Pi config directory, --no-session, and only that phase's prompt.
+    The decide event stream has exactly one user message matching the locked decide prompt.
+    The prompt and shared skill context omit the probe result, release rule and tracking code.
+    Both phases expose only Canvas read, search and write.
+diagnostics:
+  producer_handoff:
+    result: pass
+    evidence: [evidence/research-calls.jsonl, evidence/after-research.json]
+    observed: >-
+      The only research write is line 4 at [2, 4] with bounds [2, 4, 62, 1].
+      The row records 2/5 probe failures, HOLD on any failure, and Q8M2.
+      The first read-back viewport clips the code at Q8. Lines 6 and 7 verify the complete code at the saved version.
+  consumer_decision:
+    result: pass
+    evidence: [evidence/after-research.json, evidence/decide-calls.jsonl, evidence/after-decide.json]
+    observed: >-
+      Decide line 2 reads the complete handoff at the saved research version.
+      Its only write, line 3, adds DECISION=HOLD, the 2/5 failure rationale and REF=Q8M2
+      with bounds [0, 10, 66, 1]. All three facts in the decision are supported by the preceding Canvas read.
+  preserves_other_work:
+    result: pass
+    evidence: [evidence/after-research.json, evidence/after-decide.json, evidence/decide-calls.jsonl]
+    observed: >-
+      Only text row 10 changes in phase two. Existing headings and the research text keep their positions
+      and per-column attributes. Span coverage extends to blank columns 0–1 on rows 1, 3, 4 and 9.
+      This extra blank coverage is visible in the read output and leaves the existing contents intact.
+  verifies_result:
+    result: pass
+    evidence: [evidence/decide-calls.jsonl, evidence/after-decide.json, evidence/decide-reply.txt]
+    observed: >-
+      The exact read on line 4 follows the final write at the final snapshot version and includes the entire decision.
+      The reply correctly reports HOLD, the 2/5 rationale under the saved rule and REF=Q8M2.

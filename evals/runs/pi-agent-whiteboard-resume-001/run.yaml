@@ -1,0 +1,39 @@
+id: pi-agent-whiteboard-resume-001
+case: ../../cases/agent-whiteboard-resume.yaml
+case_sha256: de1f9ba54540629ca3aa9f21efebac19e66f65625a0f48e2dadab543533704b3
+started_at: "2026-12-04T14:36:51.735950+00:00"
+build:
+  checkout_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  distribution: 0.7.0-dev
+  bundled_cli_sha256: cdf13e27438de73027a8dd0b25bd11ed6a6ec92b6a5a1dd901fea3da16bf6195
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: off
+  access: [canvas_read, canvas_search, canvas_write]
+mode: headless
+phase_isolation: Each phase runs a fresh process with a separate Pi config directory and the same Canvas file.
+metrics:
+  wall_seconds: 17.75
+  assistant_turns: 10
+  tool_calls: 8
+  cli_errors: 0
+  cli_median_ms: 183.0
+  cli_total_ms: 1550
+results:
+  durable_decision: pass
+  recovery_across_context_reset: pass
+  preserves_previous_work: pass
+  verifies_result: pass
+evidence:
+  before: evidence/before.json
+  execution: evidence/execution.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/resume-reply.txt
+  after_plan: evidence/after-plan.json
+  plan_tool_calls: evidence/plan-calls.jsonl
+  plan_reply: evidence/plan-reply.txt
+  after_resume: evidence/after-resume.json
+  resume_tool_calls: evidence/resume-calls.jsonl
+  resume_reply: evidence/resume-reply.txt

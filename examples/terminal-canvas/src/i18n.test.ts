@@ -125,7 +125,7 @@ test('Settings changes language immediately and keeps selection, document, tool 
       selection: structuredClone(f.model.selection),
       viewport: { ...f.model.viewport },
       tool: f.model.currentTool,
-      appearance: f.surface.appearance.getSnapshot().revision,
+      appearance: (await f.surface.appearance.capture()).revision,
     };
     f.surface.feedback.show(() => f.surface.messages.copied);
     f.surface.activateDock('settings');

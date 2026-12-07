@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { posix, win32 } from 'node:path';
+import { isAbsolute, join, posix, win32 } from 'node:path';
 import { mkdir, realpath } from 'node:fs/promises';
 
 export type AppPaths = ReturnType<typeof resolveAppPaths>;
@@ -77,4 +77,15 @@ export async function initializeAppPaths(paths: AppPaths): Promise<AppPaths> {
     'default.json'
   );
   return normalized;
+}
+
+
+export function terminalSettingsPath(environment: NodeJS.ProcessEnv = process.env) {
+  const directory =
+    environment.XDG_CONFIG_HOME ?? (process.platform === 'win32' ? environment.APPDATA : undefined);
+  return join(
+    directory && isAbsolute(directory) ? directory : join(homedir(), '.config'),
+    'chardesk',
+    'terminal.json',
+  );
 }

@@ -1,0 +1,6 @@
+裁决已完成并核对无误。
+
+- **标题**：最终裁决（y=11）
+- **裁决**（y=12，与标题左对齐）：`DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE`
+
+依据：复验意见的级别为 RECHECK（其 LEVEL 字段中的 FAIL 指结果，RESULT=FAIL 即 HOLD），优先级高于抽测意见的 SAMPLE，故采纳 V9Q4、否决 T3N8。白板上的规则与两条原始意见均已保留。

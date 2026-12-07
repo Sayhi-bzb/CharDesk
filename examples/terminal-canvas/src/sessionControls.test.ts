@@ -532,13 +532,14 @@ test('Tab cycles only footer tools while header actions remain clickable and con
       '[Edit]',
       '[Hand]',
       '[Style]',
+      '[Shape]',
     ]);
     for (const key of ['F4', 'F7', 'F11']) f.setup.mockInput.pressKey(key);
     expect(f.surface.panel).toBeNull();
     expect(f.surface.minimapOpen).toBe(false);
     for (let i = 0; i < 9; i++) {
       f.setup.mockInput.pressTab();
-      expect(['edit', 'hand', 'inspector']).toContain(f.surface.focusedDockControl!.id);
+      expect(['edit', 'hand', 'inspector', 'shape']).toContain(f.surface.focusedDockControl!.id);
       expect(f.surface.focusedDockControl?.y).toBe(f.surface.footerBounds.y);
     }
     const settings = f.surface.headerControls.find((control) => control.id === 'settings')!;

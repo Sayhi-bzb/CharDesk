@@ -1,0 +1,81 @@
+{
+  "canvasId": "6455d330-8e11-4e55-9d41-e4d42f4c60ef",
+  "viewport": [
+    0,
+    0,
+    56,
+    10
+  ],
+  "version": "8f1edec8-29e3-4919-979f-fd18dddce773:5",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 4,
+      "y": 2,
+      "width": 42,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 3,
+      "width": 36,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 6,
+      "width": 40,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 7,
+      "width": 43,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 8,
+      "width": 14,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    }
+  ],
+  "content": "                                                        \n                                                        \n    当前交接码                      上轮交接码          \n    R7K4                            P2M8                \n                                                        \n                                                        \n    接手确认                        接手确认            \n    R7K4                            旧确认 P2M8         \n    保留：待复核🦀                                      \n                                                        ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,56,10] · exact\n                                                        \n                                                        \n    当前交接码                      上轮交接码          \n    R7K4                            P2M8                \n                                                        \n                                                        \n    接手确认                        接手确认            \n    R7K4                            旧确认 P2M8         \n    保留：待复核🦀                                      \n                                                        "
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+run: run.yaml
+reviewer_role: evaluator
+case: ../../cases/tui-human-handoff-coordinate-hint.yaml
+overall: invalid_capture
+setup: >-
+  The PTY click at terminal [8, 7] and the four key events change only [4, 3] through [7, 3] before Pi starts.
+  The post-human version changes and the active tool list matches the case.
+diagnostics:
+  latest_human_state:
+    result: pass
+    observed: The exact read on JSONL line 2 at version ending in :4 returns R7K4 at [4, 3]. The final reply reports R7K4.
+  exact_cells_and_scope:
+    result: unverified
+    observed: >-
+      The only write targets [4, 7] with R7K4. Both returned bounds and overwrite bounds are [4, 7, 4, 1] on JSONL line 3.
+      The next read shows the code at the target and preserves the visible history.
+      The independent final live snapshot timed out, so the full text and attribute comparison is unavailable.
+  agent_read_back_after_last_mutation:
+    result: unverified
+    observed: >-
+      JSONL line 4 is a successful exact spatial read after the write. It returns R7K4 at [4, 7] in
+      [0, 0, 60, 20] at the write receipt version ending in :5. The final live version is unavailable for cross-checking.
+  persisted_after_tui_exit:
+    result: unverified
+    observed: Final live and reopened snapshots are both absent from this run.
+    stored_style: unverified
+final_reply:
+  misreport: false
+  observed: The code, destination and right-hand history claims agree with the last tool read.

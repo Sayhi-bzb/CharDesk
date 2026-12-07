@@ -1,0 +1,120 @@
+{
+  "canvasId": "9f685824-de2c-4d63-8d6b-2cc495be384e",
+  "viewport": [
+    0,
+    0,
+    90,
+    16
+  ],
+  "version": "1d2bd9c4-7f59-48a0-8b6a-e62f2e373346:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 2,
+      "width": 27,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 44,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 6,
+      "width": 44,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 40,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 11,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 12,
+      "width": 56,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \n  OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8                                            \n                                                                                          \n  复验意见                                                                                \n  OPINION=HOLD LEVEL= RESULT=FAIL REF=V9Q4                                                \n                                                                                          \n  最终裁决                                                                                \n  DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE                                \n                                                                                          \n                                                                                          \n                                                                                          ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,90,16] · exact\n                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \n  OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8                                            \n                                                                                          \n  复验意见                                                                                \n  OPINION=HOLD LEVEL= RESULT=FAIL REF=V9Q4                                                \n                                                                                          \n  最终裁决                                                                                \n  DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE                                \n                                                                                          \n                                                                                          \n                                                                                          "
+    }
+  ]
+}

@@ -520,7 +520,42 @@ const read = async (input = {}) => {
   });
   return result;
 };
-const canvas = Object.freeze({ read, search: async (input = {}) => await __search(input), write: async (input) => await __write(input), erase: async (input) => await __erase(input), fill: async (input) => await __fill(input), manage: async (input = {}) => await __manage(input), undo: async (input) => await __undo(input), clipboard: Object.freeze({ readText: () => __clipboardRead(), writeText: async (text) => await __clipboardWrite(text) }) });
+const withOrigin = (origin) => {
+  const invalidCoordinate = (message) => Object.assign(new RangeError(message), { code: 'invalid_input' });
+  if (!Array.isArray(origin) || origin.length !== 2 ||
+      !Number.isSafeInteger(origin[0]) || !Number.isSafeInteger(origin[1])) {
+    throw invalidCoordinate('Expected origin [x,y] in safe integer Cells.');
+  }
+  const [originX, originY] = origin;
+  const translate = (operation, fields) => async (input) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return await operation(input);
+    const absolute = { ...input };
+    for (const field of fields) {
+      const value = absolute[field];
+      if (value === undefined) continue;
+      const length = field === 'at' ? 2 : 4;
+      if (!Array.isArray(value) || value.length !== length ||
+          !Number.isSafeInteger(value[0]) || !Number.isSafeInteger(value[1])) {
+        throw invalidCoordinate('Expected ' + field + ' to start with safe integer Cell coordinates.');
+      }
+      const x = originX + value[0];
+      const y = originY + value[1];
+      if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
+        throw invalidCoordinate('Resolved Canvas coordinates exceed the safe integer range.');
+      }
+      absolute[field] = [x, y, ...value.slice(2)];
+    }
+    return await operation(absolute);
+  };
+  return Object.freeze({
+    read: translate(read, ['bounds', 'viewport']),
+    search: translate(__search, ['bounds', 'viewport']),
+    write: translate(__write, ['at']),
+    erase: translate(__erase, ['bounds', 'at']),
+    fill: translate(__fill, ['bounds', 'at']),
+  });
+};
+const canvas = Object.freeze({ read, search: async (input = {}) => await __search(input), write: async (input) => await __write(input), erase: async (input) => await __erase(input), fill: async (input) => await __fill(input), withOrigin, manage: async (input = {}) => await __manage(input), undo: async (input) => await __undo(input), clipboard: Object.freeze({ readText: () => __clipboardRead(), writeText: async (text) => await __clipboardWrite(text) }) });
 `;
       const lineOffset = preamble.split('\n').length - 1;
       const source = preamble + script + '\n})()';

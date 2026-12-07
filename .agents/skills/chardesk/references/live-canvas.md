@@ -17,8 +17,8 @@ a local file.
   fragment whose start matters; use surrounding context or `viewport` to
   distinguish repeated matches.
 - To inspect the current area, omit the viewport for one exact window. The
-  window can widen once to cover a Markdown block. Use projection or density to
-  find a target elsewhere. If its location is known, pass an explicit viewport.
+  window can widen once to cover a Markdown block. Use `scope: "canvas"` for a
+  whole-page overview and pass one of its `regions` to read that area exactly.
 - If the task changes content, read the affected area before writing.
 
 Keep operations on the user's target Canvas/page. If that Canvas is known,
@@ -39,9 +39,8 @@ parallel dimension; do not default to appending below the lowest content.
 ## Compose operations
 
 Use `canvas_code` when one task needs conditional, repeated, or
-clipboard-aware Canvas operations. Its script receives only
-`canvas.read`, `canvas.search`, `canvas.write`, `canvas.erase`, `canvas.fill`,
-`canvas.manage`, `canvas.undo`, and `canvas.clipboard`. Pass search match `bounds`
+clipboard-aware Canvas operations. Use `canvas.withOrigin([x, y])` when drawing
+or inspecting several regions from one local origin. Pass search match `bounds`
 directly to `canvas.fill({ bounds, style })` or `canvas.erase({ bounds })`.
 Preview reads changes from its own draft. Use `mode: "apply"` to commit edits
 to one Canvas page. See the [Code Mode contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/mcp/README.md#code-mode) for version, bounds, and errors.
@@ -76,7 +75,7 @@ Do not reread, copy, or rewrite a complete artifact merely to call a Canvas
 tool. Local MCP accepts `sourceRef` or inline `content` for `canvas_write`.
 Browser-only WebMCP calls use inline input.
 
-Use `level: projection` or `level: density` for spatial navigation. Pass the
+Use `level: "overview"` with a viewport to inspect a region's layout. Pass the
 returned `nextViewport` as `viewport` in a direct tool call or `bounds` in
 Code Mode. Use `markdownBlock.clipped` to decide whether to continue reading
 a partial block. Exact Code Mode reads support `rows()`, `columns()`, and

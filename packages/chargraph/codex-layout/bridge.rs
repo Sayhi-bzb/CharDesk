@@ -226,8 +226,12 @@ pub extern "C" fn render_json() -> usize {
             }) else {
                 return write_output(&Value::Null);
             };
-            let fg = syntax_foreground(theme, overrides.as_ref(), &stack);
-            write_output(&color_value(render::highlight::convert_syntect_color(fg)))
+            let fg = if request["overridesOnly"].as_bool().unwrap_or_default() {
+                overrides.as_ref().and_then(|theme| Highlighter::new(theme).style_mod_for_stack(&stack).foreground)
+            } else {
+                Some(syntax_foreground(theme, overrides.as_ref(), &stack))
+            };
+            write_output(&color_value(fg.and_then(render::highlight::convert_syntect_color)))
         });
     }
     let width = request["width"].as_u64().unwrap_or_default() as usize;
@@ -274,7 +278,8 @@ pub extern "C" fn render_json() -> usize {
         let Some(id) = request["id"].as_u64() else {
             return 0;
         };
-        let colors = role_palette(&theme);
+        let named = request["themeName"].is_string() || request["themeSource"].is_string();
+        let colors = role_palette(&theme, named);
         PRESENTATION_THEME.set(Some((id, theme, overrides)));
         style::OVERRIDES.set(Value::Null);
         return write_output(&colors);
@@ -312,16 +317,8 @@ fn syntax_foreground(theme: &Theme, overrides: Option<&Theme>, stack: &[Scope]) 
         .unwrap_or_else(|| Highlighter::new(theme).style_for_stack(stack).foreground)
 }
 
-fn role_palette(theme: &Theme) -> Value {
+fn role_palette(theme: &Theme, named: bool) -> Value {
     use ratatui::style::Style;
-    let inline_code = render::highlight::foreground_style_for_scopes_with_theme(
-        theme,
-        &[
-            "markup.inline.raw.string.markdown",
-            "markup.raw.inline.markdown",
-        ],
-    )
-    .unwrap_or_default();
     let mut palette = serde_json::Map::new();
     for role in [
         "strong",
@@ -331,6 +328,7 @@ fn role_palette(theme: &Theme) -> Value {
         "inline-code",
         "heading-marker",
         "blockquote-marker",
+        "blockquote",
         "list-marker",
         "ordered-list-marker",
         "task-unchecked",
@@ -339,11 +337,25 @@ fn role_palette(theme: &Theme) -> Value {
         "table-header",
         "table-separator",
     ] {
-        let base = match role {
-            "inline-code" => inline_code,
-            "ordered-list-marker" => Style::default().light_blue(),
-            _ => Style::default(),
+        let scopes: &[&str] = match role {
+            "inline-code" => &["markup.inline.raw.string.markdown", "markup.raw.inline.markdown"],
+            "strong" if named => &["markup.bold.markdown"],
+            "emphasis" if named => &["markup.italic.markdown"],
+            "strikethrough" if named => &["markup.strikethrough.markdown"],
+            "link" if named => &["markup.underline.link.markdown"],
+            "heading-marker" if named => &["punctuation.definition.heading.markdown", "markup.heading.markdown"],
+            "blockquote-marker" if named => &["punctuation.definition.blockquote.markdown"],
+            "blockquote" if named => &["markup.quote.markdown"],
+            "list-marker" | "ordered-list-marker" if named => &["punctuation.definition.list_item.markdown"],
+            "table-header" => &["entity.name.type", "support.type", "variable"],
+            _ => &[],
         };
+        let base = render::highlight::foreground_style_for_scopes_with_theme(theme, scopes)
+            .unwrap_or_else(|| match role {
+                "blockquote" if !named => Style::default().green(),
+                "ordered-list-marker" if !named => Style::default().light_blue(),
+                _ => Style::default(),
+            });
         let style = style::role_colors(role, base);
         palette.insert(
             role.to_string(),

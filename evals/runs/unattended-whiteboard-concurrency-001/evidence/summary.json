@@ -1,0 +1,84 @@
+{
+  "total_trials": 48,
+  "max_stdin_eof_gap_microseconds": 5.7,
+  "environment_header": {
+    "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+    "python": "3.14.8",
+    "bun": "1.4.4",
+    "cli": "0.7.0-dev",
+    "git_head": "6a96e32e390142f4ab4b99cc268cd8f68edc57b6",
+    "tracked_worktree_dirty": true,
+    "tui": {
+      "pty": [
+        100,
+        24
+      ],
+      "keyboard_mouse_bytes_sent": 0,
+      "loopback_bypasses_environment_proxy": true
+    }
+  },
+  "scenarios": {
+    "headless/disjoint": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_saved": 6,
+      "race_owner_busy": 6,
+      "followup_saved": 6,
+      "expected_final_cells": 6,
+      "both_disjoint_marks_preserved": 6
+    },
+    "headless/same_base_disjoint": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_owner_busy": 6,
+      "race_saved": 6,
+      "followup_version_conflict": 6,
+      "expected_final_cells": 6
+    },
+    "headless/same_base_overlap": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_saved": 6,
+      "race_owner_busy": 6,
+      "followup_version_conflict": 6,
+      "expected_final_cells": 6
+    },
+    "headless/unconditional_overlap": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_saved": 6,
+      "race_owner_busy": 6,
+      "followup_saved": 6,
+      "expected_final_cells": 6,
+      "later_unconditional_replace_overwrote_earlier_mark": 6
+    },
+    "tui/disjoint": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_saved": 12,
+      "expected_final_cells": 6,
+      "both_disjoint_marks_preserved": 6
+    },
+    "tui/same_base_disjoint": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_version_conflict": 6,
+      "race_saved": 6,
+      "expected_final_cells": 6
+    },
+    "tui/same_base_overlap": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_saved": 6,
+      "race_version_conflict": 6,
+      "expected_final_cells": 6
+    },
+    "tui/unconditional_overlap": {
+      "trials": 6,
+      "offline_reopen_matches": 6,
+      "race_saved": 12,
+      "expected_final_cells": 6,
+      "later_unconditional_replace_overwrote_earlier_mark": 6
+    }
+  }
+}

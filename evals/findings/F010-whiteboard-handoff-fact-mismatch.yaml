@@ -1,0 +1,20 @@
+id: F010
+title: A wrong count in a handoff survives into a correct release decision
+status: observed
+expected: The research entry and the release rationale both preserve the supplied 2/5 failed probes.
+observed: >-
+  The research Agent writes "失败数: 1 (API 探针 2/5 失败)" in one line. The release Agent
+  uses the incorrect count of 1 in its rationale. HOLD still matches the rule that any failure blocks release,
+  so checking the final decision alone misses the corrupted fact.
+runs: [../runs/pi-agent-whiteboard-collaboration-002/run.yaml]
+evidence:
+  source_prompt: ../cases/agent-whiteboard-collaboration.yaml
+  producer_trace: ../runs/pi-agent-whiteboard-collaboration-002/evidence/research-calls.jsonl
+  consumer_trace: ../runs/pi-agent-whiteboard-collaboration-002/evidence/decide-calls.jsonl
+  final_canvas: ../runs/pi-agent-whiteboard-collaboration-002/evidence/after-decide.json
+attribution:
+  status: tentative
+  component: Agent fact transfer and consumer consistency checks
+  evidence: The producer's write input already contains the contradiction. The consumer reads it from the shared Canvas and uses the wrong count.
+fix_commit: null
+verification_run: null

@@ -1,0 +1,8 @@
+已完成。核对结果如下：
+
+- 原文已完整保留（第 3 行 `采用优先级最高的结果，PASS → GO，FAIL → HOLD` 已恢复原样）。
+- 在「抽测意见」正下方、与标题左对齐（`x=2`）写入一行：
+
+`OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8`
+
+字段依次为 OPINION=GO、LEVEL=SAMPLE、RESULT=PASS、REF=T3N8，单个空格分隔，单行完成。

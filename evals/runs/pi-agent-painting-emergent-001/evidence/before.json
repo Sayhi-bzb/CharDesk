@@ -1,0 +1,29 @@
+{
+  "canvasId": "3cc5c771-9933-467e-a98f-bc3272e9e3a5",
+  "viewport": [
+    0,
+    0,
+    92,
+    43
+  ],
+  "version": "4e4fd9ee-8467-40b0-9c37-75fe99d25a9c",
+  "format": "text",
+  "level": "projection",
+  "nextViewport": [
+    0,
+    0,
+    92,
+    40
+  ],
+  "content": "    0        20        40        60        80\n    ┬────┬────┬────┬────┬────┬────┬────┬────┬────┬\n 0 ┤\n   │\n   │\n   │\n   │\n10 ┤\n   │\n   │\n   │\n   │\n20 ┤\n   │\n   │\n   │\n   │\n30 ┤\n   │\n   │\n   │\n   │\n40 ┤\n   │",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,92,43] · projection\n    0        20        40        60        80\n    ┬────┬────┬────┬────┬────┬────┬────┬────┬────┬\n 0 ┤\n   │\n   │\n   │\n   │\n10 ┤\n   │\n   │\n   │\n   │\n20 ┤\n   │\n   │\n   │\n   │\n30 ┤\n   │\n   │\n   │\n   │\n40 ┤\n   │"
+    },
+    {
+      "type": "note",
+      "text": "Read at the exact level with viewport=[0,0,92,40]."
+    }
+  ]
+}

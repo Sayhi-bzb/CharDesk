@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { serializeCharDeskDocumentEnvelope } from '@chardesk/document';
+import { parseCanvasDocument } from '@chardesk/editor-core/documentText';
 import { LocalCanvasStore } from '../../../packages/local-runtime/src/canvasStore.ts';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { LocalSessions } from '../../../packages/local-runtime/src/sessions.ts';
@@ -79,6 +80,68 @@ test('temporary CLI runtimes retain content versions for read/modify/write and r
   } finally {
     if (before === undefined) delete process.env.CHARDESK_HOME;
     else process.env.CHARDESK_HOME = before;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('offline reads share the saved snapshot while an editor owns the file', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'chardesk-snapshot-read-'));
+  const previous = process.env.CHARDESK_HOME;
+  process.env.CHARDESK_HOME = join(directory, 'home');
+  const file = join(directory, 'shared.chardesk');
+  const workspace = TerminalWorkspace.empty();
+  const sessions = await LocalSessions.open(resolveAppPaths());
+  try {
+    const saved = serializeCharDeskDocumentEnvelope({ mode: 'freeform', title: 'Shared', body: 'OLD' });
+    await writeFile(file, saved);
+    await sessions.attach(workspace);
+    const opened = await sessions.openPath(file);
+    const record = sessions.forFile(opened)!;
+    const version = workspace.model.documents.getContentVersion(opened.address!.documentId);
+    sessions.content.prepareVersion(record.id, 'new-digest', 'new-version');
+    sessions.content.retainRecovery(record.id, opened.baselineDigest, saved.replace('OLD', 'NEW'), 'new-version');
+
+    const [read, search] = await Promise.all([
+      executeLocal('canvas_read', { viewport: [0, 0, 10, 2] }, { file }),
+      executeLocal('canvas_search', { query: 'OLD' }, { session: record.id }),
+    ]);
+    expect(read).toMatchObject({ canvasId: record.id, version, content: expect.stringContaining('OLD') });
+    expect(search).toMatchObject({ version, matches: [expect.objectContaining({ content: 'OLD' })] });
+    expect(sessions.content.savedVersionFor(record.id, 'new-digest')).toBe('new-version');
+    expect(sessions.content.recoveryFor(record.id)).toMatchObject({ version: 'new-version' });
+    expect(await readFile(file, 'utf8')).toBe(saved);
+  } finally {
+    await sessions.dispose();
+    workspace.dispose();
+    if (previous === undefined) delete process.env.CHARDESK_HOME;
+    else process.env.CHARDESK_HOME = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('offline writes wait for ownership before dispatch and keep explicit version preconditions', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'chardesk-offline-admission-'));
+  const previous = process.env.CHARDESK_HOME;
+  process.env.CHARDESK_HOME = join(directory, 'home');
+  const file = join(directory, 'shared.chardesk');
+  try {
+    await writeFile(file, serializeCharDeskDocumentEnvelope({ mode: 'freeform', title: 'Shared', body: 'OLD' }));
+    const read = (await executeLocal('canvas_read', { viewport: [0, 0, 12, 2] }, { file })) as { version: string };
+    const write = (x: number, content: string) =>
+      executeLocal('canvas_write', { at: [x, 1], content, baseVersion: read.version }, { file });
+    const outcomes = await Promise.all([write(0, 'FIRST'), write(6, 'SECOND')]);
+    expect(outcomes.filter((result) => 'persistence' in result && result.persistence === 'saved')).toHaveLength(1);
+    expect(outcomes.filter((result) => 'code' in result && result.code === 'version_conflict')).toHaveLength(1);
+
+    const disjoint = (x: number, content: string) =>
+      executeLocal('canvas_write', { at: [x, 2], content }, { file });
+    const saved = await Promise.all([disjoint(0, 'LEFT'), disjoint(6, 'RIGHT')]);
+    for (const result of saved) expect(result).toMatchObject({ persistence: 'saved' });
+    expect(await executeLocal('canvas_read', { viewport: [0, 0, 12, 3] }, { file }))
+      .toMatchObject({ content: expect.stringContaining('LEFT  RIGHT') });
+  } finally {
+    if (previous === undefined) delete process.env.CHARDESK_HOME;
+    else process.env.CHARDESK_HOME = previous;
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -667,6 +730,43 @@ test('session shutdown drains recovery binding before releasing its claims and j
     release?.();
     await sessions?.dispose();
     workspace?.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('headless write and code use the saved Markdown theme and wrapping', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'chardesk-headless-text-profile-'));
+  const previous = process.env.CHARDESK_HOME;
+  process.env.CHARDESK_HOME = directory;
+  const { settings } = resolveAppPaths();
+  const file = join(directory, 'shared.chardesk');
+  const content = '> ' + 'survey '.repeat(20).trimEnd();
+  try {
+    await mkdir(dirname(settings), { recursive: true });
+    await writeFile(settings, JSON.stringify({
+      version: 1,
+      values: {},
+      textProfile: {
+        canvasTheme: { kind: 'builtin', id: 'dracula' },
+        markdownWrapEnabled: true,
+        markdownWrapWidth: 60,
+        features: { 'markdown.blockquote': { colorOverrides: { foreground: '#347ace' } } },
+      },
+    }));
+    await writeFile(file, serializeCharDeskDocumentEnvelope({ mode: 'freeform', title: 'Shared', body: '' }));
+    expect(await executeLocal('canvas_write', { content, format: 'markdown', at: [0, 0] }, { file }))
+      .toMatchObject({ changed: true, persistence: 'saved' });
+    const script = `await canvas.write({content: ${JSON.stringify(content)}, format: "markdown", at: [0, 5]});`;
+    expect(await executeLocal('canvas_code', { script, mode: 'apply' }, { file }))
+      .toMatchObject({ changed: true, persistence: 'saved' });
+    const { document } = parseCanvasDocument(await readFile(file, 'utf8'));
+    const cells = document.pages[0]?.grid ?? [];
+    const quote = cells.filter(([, cell]) => cell.foregroundRef === 'role:blockquote');
+    expect(new Set(quote.map(([, cell]) => cell.color))).toEqual(new Set(['#347ace']));
+    expect(new Set(quote.map(([key]) => Number(key.split(',')[1])))).toEqual(new Set([0, 1, 2, 5, 6, 7]));
+  } finally {
+    if (previous === undefined) delete process.env.CHARDESK_HOME;
+    else process.env.CHARDESK_HOME = previous;
     await rm(directory, { recursive: true, force: true });
   }
 });

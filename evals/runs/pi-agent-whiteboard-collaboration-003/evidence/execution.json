@@ -1,0 +1,41 @@
+{
+  "started_at": "2026-12-04T16:07:39.244544+00:00",
+  "wall_seconds": 24.4,
+  "phases": [
+    {
+      "phase": "research",
+      "identity": "researcher-agent",
+      "pid": 85324,
+      "started_at": "2026-12-04T16:07:39.244738+00:00",
+      "ended_at": "2026-12-04T16:07:51.562838+00:00",
+      "wall_seconds": 12.32,
+      "assistant_turns": 5,
+      "calls": 4,
+      "cli_errors": 0,
+      "cli_ms": [
+        174,
+        173,
+        194,
+        173
+      ]
+    },
+    {
+      "phase": "decide",
+      "identity": "release-agent",
+      "pid": 85396,
+      "started_at": "2026-12-04T16:07:51.734405+00:00",
+      "ended_at": "2026-12-04T16:08:03.486358+00:00",
+      "wall_seconds": 11.76,
+      "assistant_turns": 5,
+      "calls": 4,
+      "cli_errors": 0,
+      "cli_ms": [
+        176,
+        184,
+        253,
+        207
+      ]
+    }
+  ],
+  "cli_sha256": "cdf13e27438de73027a8dd0b25bd11ed6a6ec92b6a5a1dd901fea3da16bf6195"
+}

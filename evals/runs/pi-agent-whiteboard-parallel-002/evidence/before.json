@@ -1,0 +1,54 @@
+{
+  "canvasId": "ee94caeb-a3e1-4575-abad-c79ff24d3842",
+  "viewport": [
+    0,
+    0,
+    78,
+    13
+  ],
+  "version": "55dcf833-915c-4568-b989-9c81357fd21f:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 46,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n                                                                              \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n                                                                              \n                                                                              \n                                                                              \n                                                                              ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,78,13] · exact\n                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n                                                                              \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n                                                                              \n                                                                              \n                                                                              \n                                                                              "
+    }
+  ]
+}

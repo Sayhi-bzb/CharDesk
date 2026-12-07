@@ -241,6 +241,16 @@ jobs:
           else
             npm run "$VERIFY_SCRIPT" -- --phase build
           fi
+      - name: Verify the standalone documentation template
+        if: ${{ hashFiles('apps/docs/dist/index.html') != '' }}
+        run: node scripts/docs/smoke-template.mjs "$RUNNER_TEMP/docs-template"
+      - name: Preserve the verified documentation template
+        if: ${{ hashFiles('apps/docs/dist/index.html') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chardesk-docs-template
+          path: ${{ runner.temp }}/docs-template/*.tgz
+          if-no-files-found: error
       - name: Install the manual browser runtime
         if: ${{ hashFiles('apps/docs/dist/index.html') != '' }}
         run: npx playwright install --with-deps chromium webkit

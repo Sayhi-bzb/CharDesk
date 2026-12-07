@@ -30,17 +30,24 @@ export function activityTitles(
     const x = clamp(visible.x - viewport.x, 0, viewport.width - width);
     const y = visible.y - viewport.y;
     const positions = [
-      { x, y: y - 2 },
-      { x, y: y + visible.height + 1 },
       { x, y: y - 1 },
+      { x, y: y + visible.height },
       { x: visible.x - viewport.x + visible.width, y },
       { x: visible.x - viewport.x - width, y },
-      { x, y: y + visible.height },
+      { x, y: y - 2 },
+      { x, y: y + visible.height + 1 },
     ];
-    const position = positions.map((point) => ({ ...point, width, height: 1 })).find((rect) =>
-      rect.x >= 0 && rect.x + width <= viewport.width && rect.y >= 0 && rect.y < viewport.height &&
-      !blocked(rect) && !titles.some((title) => intersectCellRects(title, rect))
-    );
+    const position = positions
+      .map((point) => ({ ...point, width, height: 1 }))
+      .find(
+        (rect) =>
+          rect.x >= 0 &&
+          rect.x + width <= viewport.width &&
+          rect.y >= 0 &&
+          rect.y < viewport.height &&
+          !blocked(rect) &&
+          !titles.some((title) => intersectCellRects(title, rect))
+      );
     if (position) titles.push({ ...position, id, label: ` ${label} ` });
   }
   return titles;

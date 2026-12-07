@@ -1,0 +1,1 @@
+评测回执 | 评测者 | BLOCKED | evals/runs/pi-tui-human-handoff-001/run.yaml、evals/runs/pi-tui-human-handoff-001/review.yaml | 四项均未验证，锁定用例要求 PTY 将 R7K4 输入到 [4,3]，快照显示实际落在 [1,1]，本轮初始化无效 | 执行者校正 PTY 落点，保存输入事件并核验 [4,3] 的快照，再用新运行目录重跑，由评测者独立判分

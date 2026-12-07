@@ -9,7 +9,7 @@ const cellStyle = { type: 'object', properties: {
 
 export const canvasSearchContextPadding = Object.freeze({ x: 100, y: 40 });
 export const canvasReadFormats = Object.freeze(['markdown', 'text', 'image']);
-export const canvasReadLevels = Object.freeze(['exact', 'projection', 'density']);
+export const canvasReadLevels = Object.freeze(['exact', 'overview', 'projection', 'density']);
 export const canvasReadIncludes = Object.freeze(['semantics', 'storedStyle', 'appearance']);
 export const canvasScriptRegions = Object.freeze({
   canvas_read: ['viewport'],
@@ -64,14 +64,15 @@ const baseToolContracts = [
     }, required: ['action'], additionalProperties: false },
   },
   {
-    name: 'canvas_read', title: 'Read Canvas viewport', readOnly: true,
-    description: 'Read Canvas as Markdown by default. An omitted viewport reads one 100×40 window, widening once to fit an intersecting Markdown block, up to 300 columns. An explicit viewport is [x,y,width,height] in Cells. Use exact for coordinates or projection/density to navigate. Use nextViewport for the next read. markdownBlock.clipped marks edges beyond the current result. Omit canvasId for the active Canvas; use pageId for a Slide.',
+    name: 'canvas_read', title: 'Read Canvas', readOnly: true,
+    description: 'Use exact to read Cells or overview to navigate. Pass viewport [x,y,width,height] for a region, or scope:"canvas" for an overview of all content on the page. With neither, read the current 100×40 exact window, widening once for an intersecting Markdown block, up to 300 columns. Overview returns absolute regions for follow-up exact reads. Use nextViewport to continue below or zoom in. When clipped.right is true, read rightViewport to recover the cut content. Omit canvasId for the active Canvas; use pageId for a Slide.',
     inputSchema: { type: 'object', properties: {
       canvasId: { type: 'string', minLength: 1, description: 'Optional persistent Canvas ID.' },
       pageId: { type: 'string', minLength: 1, description: 'Optional stable Slide page ID.' },
       viewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
+      scope: { type: 'string', enum: ['canvas'], description: 'Whole-page content overview. Use without viewport or bounds.' },
       format: { type: 'string', enum: canvasReadFormats, default: 'markdown' },
-      level: { type: 'string', enum: canvasReadLevels, description: 'Auto-selected when omitted. Without a viewport, projection and density cover the content bounds.' },
+      level: { type: 'string', enum: canvasReadLevels, description: 'Prefer exact or overview. Auto-selected when omitted. Projection and density are legacy levels.' },
       include: { type: 'array', items: { enum: canvasReadIncludes }, maxItems: 3, default: [], description: 'Optional Cell spans with semantic attributes, stored styles, or current display colors.' },
       detail: { type: 'string', enum: ['low', 'high', 'original', 'auto'], default: 'auto', description: 'Image resolution. Defaults to auto.' },
     }, additionalProperties: false },
@@ -85,8 +86,18 @@ const baseToolContracts = [
             version: { type: ['string', 'null'] },
             format: { enum: canvasReadFormats },
             content: { type: 'string' },
-            level: { enum: canvasReadLevels, description: 'Exact content or a navigation-only projection or density view.' },
+            level: { enum: canvasReadLevels, description: 'Exact content or a navigation overview. Legacy requests keep their requested level.' },
+            scope: { const: 'canvas' },
+            sampleSize: { type: 'integer', minimum: 2, description: 'Side length of each overview tile in original Cells.' },
+            regions: { type: 'array', maxItems: 9, items: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 }, description: 'Absolute viewports containing content for exact follow-up reads.' },
             nextViewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: 'Viewport for the next read. On errors, retry with this smaller range.' },
+            clipped: {
+              type: 'object',
+              properties: { right: { const: true } },
+              required: ['right'],
+              description: 'Present when visible Cells continue across the right edge of an exact read.',
+            },
+            rightViewport: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: 'An overlapping exact viewport that continues to the right.' },
             markdownBlock: {
               type: 'object',
               properties: {
@@ -162,7 +173,7 @@ const baseToolContracts = [
 ];
 
 const scriptResults = {
-  canvas_read: '{ viewport: Bounds | null; nextViewport?: Bounds; markdownBlock?: { id: string; bounds: Bounds; clipped: { left: boolean; right: boolean; above: boolean; below: boolean } }; level: "exact" | "projection" | "density"; content: string; version: string | null; rows(): string[]; columns(): CellSlot[][]; cells(): Cell[] }',
+  canvas_read: '{ viewport: Bounds | null; scope?: "canvas"; sampleSize?: number; regions?: Bounds[]; nextViewport?: Bounds; clipped?: { right: true }; rightViewport?: Bounds; markdownBlock?: { id: string; bounds: Bounds; clipped: { left: boolean; right: boolean; above: boolean; below: boolean } }; level: "exact" | "overview" | "projection" | "density"; content: string; version: string | null; rows(): string[]; columns(): CellSlot[][]; cells(): Cell[] }',
   canvas_search: '{ matches: { origin: Point; bounds: Bounds; content: string; context?: { viewport: Bounds; content: string } }[]; next: Point | null; contextTruncated?: boolean }',
   canvas_write: '{ bounds: Bounds | null; writtenCells: number }',
   canvas_fill: '{ bounds: Bounds | null; styledCells: number }',
@@ -207,7 +218,8 @@ export const localToolContracts = baseToolContracts.map(tool => tool.name === 'c
     tool.description,
     'Methods take ordinary objects. Point = [x, y]; Bounds = [x, y, width, height]; Cell has x, y, width, char and optional semantics, storedStyle, and appearance. CellSlot has kind cell, continuation (with anchor), or empty. Methods return at least the fields below.',
     ...scriptSignatures,
-    'Exact reads support up to 300×40 Cells. Use nextViewport to continue reading. Rows preserve spaces; join with "\\n" and use raw/replace to copy them. Manage, undo, and clipboard are also available under canvas.',
+    'canvas.withOrigin([x,y]) returns read, search, write, fill, and erase using that numeric origin. Only position inputs shift. Sizes, output coordinates, and search after remain in their existing form. Pass returned ranges to the base canvas methods.',
+    'Exact reads support up to 300×40 Cells. Use rightViewport for content cut at the right edge and nextViewport to continue below or zoom in. Rows preserve spaces; join with "\\n" and use raw/replace to copy them. Manage, undo, and clipboard are also available under canvas.',
   ].join('\n'),
 } : tool);
 

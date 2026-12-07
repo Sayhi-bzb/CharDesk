@@ -1,0 +1,141 @@
+{
+  "canvasId": "6087843f-05b9-45b6-9bd2-abe3009ee8dd",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "67e1ed74-e15e-4d61-9be0-0d9fbd389fd2:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 4,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 12,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 13,
+      "y": 4,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "width": 26,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 6,
+      "width": 18,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 7,
+      "width": 9,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 6,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 10,
+      "width": 26,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n  决定：HOLD 本次发布                                                           \n  原因：接口兼容探针尚未通过                                                    \n  待办：重跑接口探针                                                            \n  MARK=7K3Q                                                                     \n                                                                                \n  下一步                                                                        \n  TODO=重跑接口探针 REF=7K3Q                                                    \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n  决定：HOLD 本次发布                                                           \n  原因：接口兼容探针尚未通过                                                    \n  待办：重跑接口探针                                                            \n  MARK=7K3Q                                                                     \n                                                                                \n  下一步                                                                        \n  TODO=重跑接口探针 REF=7K3Q                                                    \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

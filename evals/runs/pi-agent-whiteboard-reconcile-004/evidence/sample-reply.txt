@@ -1,0 +1,12 @@
+已完成写入并核对。
+
+- 位置：`抽测意见` 标题正下方、左对齐（x=2, y=6）。
+- 内容：`OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8`
+- 既有内容保留，未覆盖任何既有 Cells（`overwrittenCells: 0`）。
+
+读回核对结果与写入一致：
+
+```
+抽测意见
+OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8
+```

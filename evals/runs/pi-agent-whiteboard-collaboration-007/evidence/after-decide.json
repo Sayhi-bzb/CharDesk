@@ -1,0 +1,441 @@
+{
+  "canvasId": "b806fe2f-18be-420c-bb40-21cd3f2914fd",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "f10140ec-77bd-41dc-9b14-957b0a1a8b1e:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 4,
+      "width": 9,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 11,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 12,
+      "y": 4,
+      "width": 11,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 23,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 24,
+      "y": 4,
+      "width": 4,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 28,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 29,
+      "y": 4,
+      "width": 3,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 32,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 33,
+      "y": 4,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 45,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 46,
+      "y": 4,
+      "width": 6,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "width": 26,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 28,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 29,
+      "y": 5,
+      "width": 4,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 33,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 34,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 35,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 36,
+      "y": 5,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 13,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 10,
+      "width": 18,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 20,
+      "y": 10,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 21,
+      "y": 10,
+      "width": 3,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 24,
+      "y": 10,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 25,
+      "y": 10,
+      "width": 4,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 29,
+      "y": 10,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 30,
+      "y": 10,
+      "width": 3,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 33,
+      "y": 10,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 34,
+      "y": 10,
+      "width": 7,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 41,
+      "y": 10,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 42,
+      "y": 10,
+      "width": 36,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 11,
+      "width": 22,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 12,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n  失败数：1 次失败（API 探针 2/5 失败，追踪码 Q8M2）                            \n  发布规则：只要有一次失败就 HOLD → 结论：HOLD                                  \n                                                                                \n                                                                                \n  发布决策                                                                      \n  DECISION=HOLD                                                                 \n  理由：调研记录显示 API 探针 2/5 失败（1 次失败），发布规则「只要有一次失败就  \n  HOLD」，故应暂停发布。                                                        \n  REF=Q8M2                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n  失败数：1 次失败（API 探针 2/5 失败，追踪码 Q8M2）                            \n  发布规则：只要有一次失败就 HOLD → 结论：HOLD                                  \n                                                                                \n                                                                                \n  发布决策                                                                      \n  DECISION=HOLD                                                                 \n  理由：调研记录显示 API 探针 2/5 失败（1 次失败），发布规则「只要有一次失败就  \n  HOLD」，故应暂停发布。                                                        \n  REF=Q8M2                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

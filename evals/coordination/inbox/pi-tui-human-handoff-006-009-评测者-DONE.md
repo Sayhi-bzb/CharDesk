@@ -1,0 +1,1 @@
+评测回执 | 评测者 | DONE | evals/runs/pi-tui-human-handoff-006/review.yaml, evals/runs/pi-tui-human-handoff-008/review.yaml, evals/runs/pi-tui-human-handoff-009/review.yaml | 坐标提示组 006、008、009 四项全通过（3/3），三轮末读均确认 [4,7] 且回复无误报，重开语义稳定且存储样式均漂移，007 因 invalid_capture 排除在分母之外 | 统领者汇总无提示 3/4 与坐标提示 3/3，并单列存储样式漂移

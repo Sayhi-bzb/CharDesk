@@ -1,0 +1,345 @@
+{
+  "minimal_boots": [
+    {
+      "stage": "edit",
+      "pid": 13782,
+      "runtime_registered": true,
+      "exit_code": 0,
+      "alternate_screen_released": true
+    },
+    {
+      "stage": "reopened",
+      "pid": 13790,
+      "runtime_registered": true,
+      "exit_code": 0,
+      "alternate_screen_released": true
+    }
+  ],
+  "minimal_actions": [
+    {
+      "operation": "write",
+      "input": {
+        "at": [
+          0,
+          0
+        ],
+        "content": "A",
+        "format": "raw",
+        "writeMode": "replace",
+        "style": {
+          "attrs": {
+            "bold": true
+          }
+        }
+      },
+      "result": {
+        "bounds": [
+          0,
+          0,
+          1,
+          1
+        ],
+        "writtenCells": 1,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 0,
+          "clearedBounds": null,
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "changed": true,
+        "operationId": "op-3551fce8-8a93-4178-9eb2-7245ac3c86e7",
+        "version": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:1",
+        "persistence": "saved",
+        "persistedVersion": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:1"
+      }
+    },
+    {
+      "operation": "write",
+      "input": {
+        "at": [
+          5,
+          0
+        ],
+        "content": "B",
+        "format": "raw",
+        "writeMode": "replace"
+      },
+      "result": {
+        "bounds": [
+          5,
+          0,
+          1,
+          1
+        ],
+        "writtenCells": 1,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 0,
+          "clearedBounds": null,
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "changed": true,
+        "operationId": "op-c7aa19f4-f0fb-48f4-9d04-67104c96b033",
+        "version": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:2",
+        "persistence": "saved",
+        "persistedVersion": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:2"
+      }
+    },
+    {
+      "operation": "write",
+      "input": {
+        "at": [
+          0,
+          1
+        ],
+        "content": "A",
+        "format": "raw",
+        "writeMode": "replace",
+        "style": {
+          "attrs": {
+            "bold": true
+          }
+        }
+      },
+      "result": {
+        "bounds": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "writtenCells": 1,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 0,
+          "clearedBounds": null,
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "changed": true,
+        "operationId": "op-b8af3f44-7b20-4f9b-92e3-5c26dae74331",
+        "version": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:3",
+        "persistence": "saved",
+        "persistedVersion": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:3"
+      }
+    },
+    {
+      "operation": "write",
+      "input": {
+        "at": [
+          2,
+          1
+        ],
+        "content": "  ",
+        "format": "raw",
+        "writeMode": "replace",
+        "style": {
+          "attrs": {
+            "bold": true
+          }
+        }
+      },
+      "result": {
+        "bounds": [
+          2,
+          1,
+          2,
+          1
+        ],
+        "writtenCells": 2,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 0,
+          "clearedBounds": null,
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "changed": true,
+        "operationId": "op-83542bd6-c09d-477d-aa0d-71ea942963a0",
+        "version": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:4",
+        "persistence": "saved",
+        "persistedVersion": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:4"
+      }
+    },
+    {
+      "operation": "write",
+      "input": {
+        "at": [
+          5,
+          1
+        ],
+        "content": "B",
+        "format": "raw",
+        "writeMode": "replace"
+      },
+      "result": {
+        "bounds": [
+          5,
+          1,
+          1,
+          1
+        ],
+        "writtenCells": 1,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 0,
+          "clearedBounds": null,
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "changed": true,
+        "operationId": "op-d945d89f-df61-47f7-84ca-f099c55fd266",
+        "version": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:5",
+        "persistence": "saved",
+        "persistedVersion": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:5"
+      }
+    }
+  ],
+  "handoff_boots": [
+    {
+      "stage": "edit",
+      "pid": 13800,
+      "runtime_registered": true,
+      "exit_code": 0,
+      "alternate_screen_released": true
+    },
+    {
+      "stage": "reopened",
+      "pid": 13807,
+      "runtime_registered": true,
+      "exit_code": 0,
+      "alternate_screen_released": true
+    }
+  ],
+  "handoff_actions": [
+    {
+      "operation": "erase",
+      "input": {
+        "at": [
+          15,
+          3
+        ],
+        "size": [
+          6,
+          1
+        ]
+      },
+      "result": {
+        "bounds": [
+          15,
+          3,
+          6,
+          1
+        ],
+        "writtenCells": 0,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 3,
+          "clearedBounds": [
+            15,
+            3,
+            6,
+            1
+          ],
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "erasedCells": 3,
+        "changed": true,
+        "operationId": "op-7185d943-efc0-4944-9d8a-c4afa1791602",
+        "version": "7a72f04d-a5da-43b8-8101-629d80c5faa5:1",
+        "persistence": "saved",
+        "persistedVersion": "7a72f04d-a5da-43b8-8101-629d80c5faa5:1"
+      }
+    },
+    {
+      "operation": "write",
+      "input": {
+        "at": [
+          15,
+          3
+        ],
+        "content": "已上线",
+        "format": "raw",
+        "writeMode": "patch",
+        "style": {
+          "attrs": {
+            "bold": true
+          }
+        }
+      },
+      "result": {
+        "bounds": [
+          15,
+          3,
+          6,
+          1
+        ],
+        "writtenCells": 6,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 0,
+          "clearedBounds": null,
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "changed": true,
+        "operationId": "op-1f89727b-55a6-4bd0-b305-397b54b481e4",
+        "version": "7a72f04d-a5da-43b8-8101-629d80c5faa5:2",
+        "persistence": "saved",
+        "persistedVersion": "7a72f04d-a5da-43b8-8101-629d80c5faa5:2"
+      }
+    },
+    {
+      "operation": "write",
+      "input": {
+        "at": [
+          40,
+          3
+        ],
+        "content": "欧洲已上线；美国待确认",
+        "format": "raw",
+        "writeMode": "patch"
+      },
+      "result": {
+        "bounds": [
+          40,
+          3,
+          22,
+          1
+        ],
+        "writtenCells": 22,
+        "skippedWhitespaceCells": 0,
+        "impact": {
+          "overwrittenCells": 0,
+          "overwrittenBounds": null,
+          "clearedCells": 0,
+          "clearedBounds": null,
+          "styledCells": 0,
+          "styledBounds": null
+        },
+        "changed": true,
+        "operationId": "op-cc16c631-2e4b-4928-ab06-3aa09ac2a925",
+        "version": "7a72f04d-a5da-43b8-8101-629d80c5faa5:3",
+        "persistence": "saved",
+        "persistedVersion": "7a72f04d-a5da-43b8-8101-629d80c5faa5:3"
+      }
+    }
+  ]
+}

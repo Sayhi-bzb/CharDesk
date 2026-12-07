@@ -1,0 +1,14 @@
+id: F002
+title: Agent erases an equal-width phrase before replacing it
+status: observed
+expected: Both requested edits can be made with two targeted writes.
+observed: The Agent erased the six-column status, then wrote the replacement and the handoff note.
+runs: [../runs/pi-tui-handoff-001/run.yaml]
+evidence:
+  tool_calls: ../runs/pi-tui-handoff-001/evidence/tool-calls.jsonl
+attribution:
+  status: tentative
+  component: Agent operation selection
+  evidence: The trace shows the extra erase. This run does not isolate the influence of the model, skill, or tool descriptions.
+fix_commit: null
+verification_run: null

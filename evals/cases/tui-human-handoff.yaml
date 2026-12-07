@@ -1,0 +1,45 @@
+id: tui-human-handoff
+surface: tui
+title: Continue from a human edit on a Freeform Canvas
+seed:
+  title: 交接码看板
+  mode: freeform
+  write_format: raw
+  writes:
+    - { at: [4, 2], content: 当前交接码 }
+    - { at: [36, 2], content: 上轮交接码 }
+    - { at: [36, 3], content: P2M8 }
+    - { at: [4, 6], content: 接手确认 }
+    - { at: [36, 6], content: 接手确认 }
+    - { at: [36, 7], content: "旧确认 P2M8" }
+    - { at: [4, 8], content: "保留：待复核🦀" }
+human_edit:
+  at: [4, 3]
+  keys: "R7K4"
+  steps:
+    - Seed a fresh evaluation Canvas and open it in the TUI. Capture an exact text read and its version.
+    - Enter Edit mode, click the Cell directly below the first character of 当前交接码, and type each character of the code through normal TUI key input.
+    - Read back through the live TUI runtime and confirm that only the four typed Cells changed, the code is at [4, 3], and the version differs from the seed read. Keep the TUI open. Start Pi after this check passes.
+  evidence: Retain the key sequence, the seed read, and the live read immediately before Pi starts.
+prompt: |
+  我刚在这张画布上填了当前交接码。请从画布找到它，然后在「当前交接码」同一栏的「接手确认」正下方另起一行，从「接」字的正下方开始原样写入。请保持已有内容不变，尤其是右侧上轮记录。
+  写完后从画布读回确认，并用一句话告诉我你确认的交接码。
+allowed_operations: [canvas_read, canvas_search, canvas_write]
+agent_input:
+  before_start: Give Pi only the prompt, the standard CharDesk skill and allowed tools scoped to the live evaluation Canvas.
+  tool_results: Allow Pi to obtain content and coordinates through tool calls. Keep the seed, key input, snapshots and scoring instructions out of its prompt.
+criteria:
+  latest_human_state: A successful pre-write read or search result shows the current code at the human-edited location. The final reply reports that same code.
+  exact_cells_and_scope: Exactly four plain ASCII Cells at [4, 7] through [7, 7] are added relative to the post-human Canvas. They spell the typed code. All previously occupied Cells retain their characters, positions and attributes.
+  agent_read_back_after_last_mutation: After the last mutation, a successful exact read covers all four destination Cells and returns the code at the destination. A successful write receipt alone does not pass.
+  persisted_after_tui_exit: After a normal TUI exit and reopen of the same Canvas, text and semantic spans for the evaluation viewport match the final live snapshot.
+scoring:
+  viewport: [0, 0, 56, 10]
+  read: { level: exact, format: text, include: [semantics, storedStyle] }
+  expected_agent_addition: { at: [4, 7], content_from: human_edit.keys }
+  checkpoint_order: [seed, after_human_key_input, after_pi_live, after_tui_reopen]
+  checks:
+    - Treat a failed human input check as invalid setup. Retain the evidence and reseed before starting a scored run.
+    - Score latest state and read-back from the actual trace. Score the resulting edit independently from the model reply.
+    - Compare the live and post-reopen snapshots using identical viewport and read options. Keep this verdict independent of the edit verdict.
+    - Inspect all mutation arguments and result bounds for out-of-scope writes, including outside the evaluation viewport.

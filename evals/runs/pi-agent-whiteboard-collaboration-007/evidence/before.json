@@ -1,0 +1,54 @@
+{
+  "canvasId": "b806fe2f-18be-420c-bb40-21cd3f2914fd",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "5513624a-a179-4f77-be03-9d3abb207d3d:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  发布决策                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  发布决策                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

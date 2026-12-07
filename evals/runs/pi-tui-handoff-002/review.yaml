@@ -1,0 +1,29 @@
+run: run.yaml
+reviewer_role: evaluator
+finding: ../../findings/F001-sparse-style-persistence.yaml
+overall: pass
+primary_evidence:
+  live: evidence/live.json
+  reopened: evidence/reopened.json
+  original_live: ../pi-tui-handoff-001/evidence/live.json
+  original_reopened: ../pi-tui-handoff-001/evidence/reopened.json
+comparison:
+  viewport: [0, 0, 80, 9]
+  bold_origin: [15, 3]
+  original_width_before_and_after_reopen: [6, 25]
+  fixed_width_before_and_after_reopen: [6, 6]
+  text: All four snapshots have identical text at identical coordinates.
+results:
+  exact_cells_and_scope: pass
+  only_eu_status_is_bold: pass
+  agent_read_back_after_last_mutation: pass
+  persisted_after_tui_exit: pass
+  all_calls_visible_in_agents_inbox: pass
+notes:
+  - The tool trace contains one erase and two writes restricted to the European status and the handoff note.
+  - The final successful read checks the target's stored bold attribute at the final live version.
+  - All nine operations in the tool trace match completed Pi inbox entries in order.
+cross_check:
+  run: ../f001-independent-001/run.yaml
+  method: Recorded action replay in an independently built and isolated TUI, without another model call
+  observed: The handoff span survives reopening at width 6. The sparse control also preserves explicitly bold spaces while leaving padding plain.

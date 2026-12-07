@@ -1,0 +1,40 @@
+id: pi-agent-whiteboard-collaboration-006
+case: ../../cases/agent-whiteboard-collaboration.yaml
+case_sha256: cb17252ac262da1d145573ab9aee3d0c1af68cff849499d52b3a7375f0dae44b
+started_at: "2026-12-05T01:52:04.710366+00:00"
+build:
+  checkout_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  distribution: 0.7.0-dev
+  bundled_cli_sha256: 6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: off
+  access: [canvas_read, canvas_search, canvas_write]
+mode: headless
+runtime_change: offline_snapshot_admission
+phase_isolation: Each phase runs a fresh process with a separate Pi config directory and the same Canvas file.
+metrics:
+  wall_seconds: 19.69
+  assistant_turns: 11
+  tool_calls: 9
+  cli_errors: 0
+  cli_median_ms: 182
+  cli_total_ms: 1636
+results:
+  producer_handoff: pass
+  consumer_decision: pass
+  preserves_other_work: pass
+  verifies_result: pass
+evidence:
+  before: evidence/before.json
+  execution: evidence/execution.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/decide-reply.txt
+  after_research: evidence/after-research.json
+  after_decide: evidence/after-decide.json
+  research_tool_calls: evidence/research-calls.jsonl
+  research_reply: evidence/research-reply.txt
+  decide_tool_calls: evidence/decide-calls.jsonl
+  decide_reply: evidence/decide-reply.txt

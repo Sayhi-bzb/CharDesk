@@ -1,6 +1,6 @@
 ---
 name: chardesk
-description: Use CharDesk when work belongs on a shared spatial Canvas or Slide scene that humans and agents need to inspect, compose, or edit together. Also use it to configure the local CharDesk TUI.
+description: Use CharDesk to inspect, compose, or edit a Canvas or Slide scene, work with a local CharDesk file or TUI session, or configure the CharDesk TUI.
 ---
 
 # CharDesk
@@ -30,7 +30,7 @@ and edit native Slides.
   [procedural art](references/procedural-art.md).
 - Read context, locate text precisely, or edit the current live surface with
   [Canvas tools](references/live-canvas.md).
-- Create local artifacts or edit existing files with the [CLI](references/cli.md).
+- Read or edit local canvases and TUI sessions with the [CLI](references/cli.md).
 - Configure TUI preferences or shortcuts with the [local settings workflow](references/cli.md#configure-the-tui).
 - Manage native Slide pages through the MCP lifecycle in
   [Slides](references/slides.md).

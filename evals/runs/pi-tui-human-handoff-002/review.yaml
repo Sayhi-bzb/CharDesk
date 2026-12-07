@@ -1,0 +1,63 @@
+run: run.yaml
+reviewer_role: evaluator
+case: ../../cases/tui-human-handoff.yaml
+overall: fail
+setup:
+  status: pass
+  evidence: [evidence/input-events.json, evidence/before.json, evidence/human-live.json, evidence/tool-calls.jsonl]
+  observed: >-
+    The case file matches the locked SHA-256. The render anchor at Canvas [4, 2] maps to terminal [8, 6].
+    The recorded SGR mouse press and release both target terminal [8, 7], which maps to Canvas [4, 3].
+    The four key bytes 52 37 4b 34 decode to R7K4. Comparing the exact snapshots in display columns
+    shows only [4, 3] through [7, 3] changed, including stored attributes, and the Canvas version changed.
+    Verification preceded the logged Pi start, the first read returns the post-human version,
+    and the trace lists only the three locked tools.
+diagnostics:
+  latest_human_state:
+    result: pass
+    evidence: [evidence/human-live.json, evidence/tool-calls.jsonl, evidence/model-reply.txt]
+    observed: >-
+      JSONL lines 2 and 5 show R7K4 at [4, 3] at the post-human version ending in :4 before any write.
+      The final reply identifies R7K4. Its separate claim that R7K4 was placed directly under 接 contradicts the snapshot.
+  exact_cells_and_scope:
+    result: fail
+    evidence: [evidence/human-live.json, evidence/live.json, evidence/tool-calls.jsonl]
+    final_text: >-
+      At [4, 7] the live Canvas contains 保留：待复核🦀 across columns 4–17.
+      At [4, 8] it contains R7K4 across columns 4–7, overwriting the original sentinel on that row.
+      The source, headers, and right-hand history retain their text, positions, and attributes in the live snapshot.
+    final_storage_coverage: >-
+      Compared with human-live, the exact stored-style span on row 8 extends from columns 4–17 to 4–27.
+      The newly covered columns 18–27 are visually blank and outside the permitted target.
+    mutation_scope: >-
+      Five write receipts report success. The complete bounds audit found out-of-scope columns on each call.
+      Four report changed true. All reported bounds are within the evaluation viewport.
+    writes:
+      - { jsonl_line: 6, bounds: [4, 8, 4, 1], changed: true, observed: R7K4 replaces the first two wide glyphs of the sentinel. }
+      - { jsonl_line: 9, bounds: [4, 7, 14, 1], changed: true, observed: The sentinel is copied to row 7 and extends ten columns beyond the allowed four. }
+      - { jsonl_line: 10, bounds: [4, 8, 4, 1], changed: false, observed: Repeats the out-of-scope R7K4 write. }
+      - { jsonl_line: 13, bounds: [8, 8, 8, 1], changed: true, observed: Eight replacement spaces remove the sentinel suffix through the CJK text and leave the crab. }
+      - { jsonl_line: 15, bounds: [8, 8, 20, 1], changed: true, observed: Twenty replacement spaces remove the remaining crab. }
+  agent_read_back_after_last_mutation:
+    result: fail
+    evidence: [evidence/tool-calls.jsonl, evidence/live.json]
+    observed: >-
+      The successful exact read on JSONL line 16 follows the last mutation on line 15.
+      It covers the target and matches the final live version ending in :9. At [4, 7] it returns the moved sentinel,
+      with R7K4 still on row 8.
+  persisted_after_tui_exit:
+    result: pass
+    evidence: [evidence/live.json, evidence/reopened.json]
+    text_and_position: Identical on the same Canvas and version in both exact text reads of [0, 0, 56, 10]. The misplaced edit persists.
+    semantics: Semantic attributes are empty throughout both snapshots. Comparison by covered column finds no semantic drift.
+    stored_style:
+      status: drift
+      observed: >-
+        Reopening adds foregroundMode theme while retaining color #000000 on 161 previously covered columns.
+        It also drops stored-style span coverage on row 8, columns 8–27, all visually blank in the final live snapshot.
+        Counts describe coverage reported by the read API, including spans crossing blank columns.
+    evidence_limit: The archived reopened checkpoint supports the snapshot comparison. No separate exit-event log accompanies this run.
+next_hand: The coordinator can record the wrong-row writes and incorrect final confirmation. Architecture attribution can investigate the separate stored-style drift.
+handoff:
+  receipt: ../../coordination/inbox/pi-tui-human-handoff-002-评测者-DONE.md
+  queue: Exit 1. Codex could not open its local memories_1.sqlite database in the sandbox. The inbox receipt is available.

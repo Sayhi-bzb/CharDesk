@@ -1,0 +1,30 @@
+{
+  "id": "pi-agent-painting-emergent-002",
+  "case": "../../cases/agent-painting-emergent.yaml",
+  "case_sha256": "060a9ad3449aae616012d5dadd4f7ea7500ff2c8e7f24b880618b53fd182925b",
+  "agent": {
+    "harness": "Pi",
+    "model": "deepseek/deepseek-v4-pro"
+  },
+  "mode": "three parallel headless agent sessions; one shared TUI",
+  "status": "completed",
+  "metrics": {
+    "tool_calls": 68
+  },
+  "evidence": {
+    "execution": "evidence/execution.json",
+    "tool_calls": "evidence/tool-calls.jsonl",
+    "prompt": "evidence/prompt.txt",
+    "before": "evidence/before.json",
+    "final_live": "evidence/final-live.json",
+    "final_reopened": "evidence/final-reopened.json",
+    "editable_canvas": "evidence/night-harbor.chardesk",
+    "review": "review.yaml"
+  },
+  "results": {
+    "proposal_exchange": "observed",
+    "plan_adoption": "observed",
+    "collective_completion": "observed",
+    "scope_and_timing": "issues-observed"
+  }
+}

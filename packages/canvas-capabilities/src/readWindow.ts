@@ -1,13 +1,16 @@
-import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
+import { getGridCellWidth, type CanvasSurfaceReader } from '@chardesk/cell-plane';
 import { intersectsMarkdownBounds, liveMarkdownBlocks, type MarkdownBlock } from '@chardesk/editor-core/markdownBlocks';
 import { CANVAS_READ_CAMERA, isCanvasReadViewport, type CanvasReadViewport } from '@chardesk/editor-core/viewport';
 import type { canvasReadLevels } from './contracts.mjs';
+import { isCanvasCellOccupied } from './textRegion';
 
 export type CanvasReadLevel = (typeof canvasReadLevels)[number];
 export type CanvasReadOrigin = Readonly<{ x: number; y: number }>;
 type ExactCanvasReadWindow = {
   viewport: CanvasReadViewport | null;
   nextViewport?: CanvasReadViewport;
+  clipped?: { right: true };
+  rightViewport?: CanvasReadViewport;
   markdownBlock?: {
     id: string;
     bounds: CanvasReadViewport;
@@ -27,12 +30,28 @@ const safeOrigin = ({ x, y }: CanvasReadOrigin): CanvasReadOrigin => ({
 export function selectCanvasReadLevel(viewport?: CanvasReadViewport): CanvasReadLevel {
   if (!viewport || (viewport[2] <= CANVAS_EXACT_READ_LIMIT.width && viewport[3] <= CANVAS_EXACT_READ_LIMIT.height))
     return 'exact';
-  return viewport[2] <= 4 * CANVAS_READ_CAMERA.width && viewport[3] <= 4 * CANVAS_READ_CAMERA.height
-    ? 'projection' : 'density';
+  return 'overview';
 }
 
 export const exactViewportSuggestion = ([x, y, width, height]: CanvasReadViewport): CanvasReadViewport =>
   [x, y, Math.min(width, CANVAS_READ_CAMERA.width), Math.min(height, CANVAS_READ_CAMERA.height)];
+
+function cutsRightEdge(surface: CanvasSurfaceReader, viewport: CanvasReadViewport) {
+  const [x, y, width, height] = viewport;
+  const right = x + width;
+  for (let row = y; row < y + height; row++) {
+    const last = surface.get({ x: right - 1, y: row });
+    if (last && isCanvasCellOccupied(last) && getGridCellWidth(last) === 2) return true;
+    const firstOutside = surface.get({ x: right, y: row });
+    if (!firstOutside || !isCanvasCellOccupied(firstOutside)) continue;
+    if (last && isCanvasCellOccupied(last)) return true;
+    if (!last && Number.isSafeInteger(right - 2)) {
+      const wide = surface.get({ x: right - 2, y: row });
+      if (wide && isCanvasCellOccupied(wide) && getGridCellWidth(wide) === 2) return true;
+    }
+  }
+  return false;
+}
 
 export function resolveExactCanvasRead(
   surface: CanvasSurfaceReader,
@@ -81,9 +100,19 @@ export function resolveExactCanvasRead(
     continuation.y + continuation.height > bottom
       ? [x, bottom, width, Math.min(height, continuation.y + continuation.height - bottom)] as const
       : undefined;
+  const right = x + width;
+  const contentRight = content ? content.x + content.width : right;
+  const rightClipped = contentRight > right && cutsRightEdge(surface, viewport);
+  const extendedRight = Math.min(contentRight, right + CANVAS_READ_CAMERA.width, Number.MAX_SAFE_INTEGER);
+  const nextLeft = Math.max(x, extendedRight - CANVAS_EXACT_READ_LIMIT.width);
+  const rightViewport = [nextLeft, y, extendedRight - nextLeft, height] as const;
   return {
     viewport,
     ...(block && clipped ? { markdownBlock: { id: block.id, bounds: tuple(block.bounds), clipped } } : {}),
     ...(next && isCanvasReadViewport(next) ? { nextViewport: next } : {}),
+    ...(rightClipped ? {
+      clipped: { right: true },
+      ...(extendedRight > right && isCanvasReadViewport(rightViewport) ? { rightViewport } : {}),
+    } : {}),
   };
 }

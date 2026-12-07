@@ -1,0 +1,24 @@
+裁定已完成并核对无误。
+
+白板最终状态：
+
+```
+发布意见裁决
+证据优先级 RECHECK > SAMPLE
+采用优先级最高的结果，PASS → GO，FAIL → HOLD
+
+抽测意见
+OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8
+
+复验意见
+OPINION=HOLD LEVEL= RECHECK RESULT=FAIL REF=V9Q4
+
+最终裁决
+DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE
+```
+
+裁决依据：
+- 复验意见的级别是 RECHECK，抽测意见是 SAMPLE；规则规定 RECHECK > SAMPLE，故采纳复验意见。
+- 复验结果 FAIL → HOLD，因此 DECISION=HOLD，REF=V9Q4，OVERRULED=T3N8。
+
+规则与两条原始意见均已保留，裁决行位于「最终裁决」正下方、与标题左对齐。

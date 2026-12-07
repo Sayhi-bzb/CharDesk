@@ -1,0 +1,49 @@
+{
+  "status": "completed",
+  "model": "deepseek/deepseek-v4-pro",
+  "identical_prompt": true,
+  "barriers": 0,
+  "agents": {
+    "painter-a": {
+      "startedAt": 1796568694424,
+      "finishedAt": 1796568759504,
+      "exitCode": 0,
+      "activeTools": [
+        "canvas_code",
+        "canvas_read",
+        "canvas_search",
+        "canvas_write"
+      ]
+    },
+    "painter-b": {
+      "startedAt": 1796568694428,
+      "finishedAt": 1796568844654,
+      "exitCode": 143,
+      "timeout": true,
+      "activeTools": [
+        "canvas_code",
+        "canvas_read",
+        "canvas_search",
+        "canvas_write"
+      ]
+    },
+    "painter-c": {
+      "startedAt": 1796568694431,
+      "finishedAt": 1796568844716,
+      "exitCode": 143,
+      "timeout": true,
+      "activeTools": [
+        "canvas_code",
+        "canvas_read",
+        "canvas_search",
+        "canvas_write"
+      ]
+    }
+  },
+  "captureStartedAt": 1796568692367,
+  "toolCalls": 66,
+  "stop": "Workspace saved and TUI stopped.",
+  "runtimeStopped": true,
+  "reopenedTextMatches": true,
+  "runtimeRemoved": true
+}

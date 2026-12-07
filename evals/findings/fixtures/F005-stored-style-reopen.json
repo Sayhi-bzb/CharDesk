@@ -1,0 +1,426 @@
+{
+  "run002": {
+    "themeModeBeforeAgent": {
+      "x": 4,
+      "y": 3,
+      "width": 4
+    },
+    "modeAddedColumns": 161,
+    "coverageLost": {
+      "x": 8,
+      "y": 8,
+      "width": 20
+    },
+    "lastWrite": {
+      "at": [
+        8,
+        8
+      ],
+      "content": "                    ",
+      "format": "raw",
+      "writeMode": "replace"
+    }
+  },
+  "v1": {
+    "typedCell": {
+      "char": "H",
+      "color": "#000000"
+    },
+    "liveCells": [
+      {
+        "char": "A",
+        "color": "#000000"
+      },
+      {
+        "char": " ",
+        "color": "#000000"
+      },
+      {
+        "char": " ",
+        "color": "#000000"
+      },
+      {
+        "char": " ",
+        "color": "#000000"
+      }
+    ],
+    "liveRead": {
+      "content": "H   \nA   ",
+      "spans": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "width": 4,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        }
+      ]
+    },
+    "encoded": {
+      "version": 1,
+      "body": "H\nA"
+    },
+    "decodedCells": [
+      {
+        "color": "#000000",
+        "char": "A"
+      },
+      null,
+      null,
+      null
+    ],
+    "reopenedRead": {
+      "content": "H   \nA   ",
+      "spans": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "v2": {
+    "typedCell": {
+      "char": "H",
+      "color": "#000000",
+      "foregroundMode": "theme"
+    },
+    "liveCells": [
+      {
+        "char": "A",
+        "color": "#000000"
+      },
+      {
+        "char": " ",
+        "color": "#000000"
+      },
+      {
+        "char": " ",
+        "color": "#000000"
+      },
+      {
+        "char": " ",
+        "color": "#000000"
+      }
+    ],
+    "liveRead": {
+      "content": "H   \nA   ",
+      "spans": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000",
+              "foregroundMode": "theme"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "width": 4,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        }
+      ]
+    },
+    "encoded": {
+      "version": 2,
+      "body": "H\nA"
+    },
+    "decodedCells": [
+      {
+        "char": "A",
+        "color": "#000000",
+        "foregroundMode": "theme"
+      },
+      null,
+      null,
+      null
+    ],
+    "reopenedRead": {
+      "content": "H   \nA   ",
+      "spans": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000",
+              "foregroundMode": "theme"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000",
+              "foregroundMode": "theme"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "styled": {
+    "typedCell": {
+      "char": "H",
+      "color": "#000000",
+      "foregroundMode": "theme"
+    },
+    "liveCells": [
+      {
+        "char": "A",
+        "color": "#000000"
+      },
+      {
+        "char": " ",
+        "color": "#000000",
+        "attrs": {
+          "bold": true
+        }
+      },
+      {
+        "char": " ",
+        "color": "#000000",
+        "attrs": {
+          "bold": true
+        }
+      },
+      {
+        "char": " ",
+        "color": "#000000",
+        "attrs": {
+          "bold": true
+        }
+      }
+    ],
+    "liveRead": {
+      "content": "H   \nA   ",
+      "spans": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000",
+              "foregroundMode": "theme"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "width": 3,
+          "attributes": {
+            "semantics": {
+              "bold": true
+            },
+            "storedStyle": {
+              "color": "#000000",
+              "attrs": {
+                "bold": true
+              }
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        }
+      ]
+    },
+    "encoded": {
+      "version": 2,
+      "body": "H\nA[1m   [m"
+    },
+    "decodedCells": [
+      {
+        "char": "A",
+        "color": "#000000",
+        "foregroundMode": "theme"
+      },
+      {
+        "attrs": {
+          "bold": true
+        },
+        "char": " ",
+        "color": "#000000",
+        "foregroundMode": "theme"
+      },
+      {
+        "attrs": {
+          "bold": true
+        },
+        "char": " ",
+        "color": "#000000",
+        "foregroundMode": "theme"
+      },
+      {
+        "attrs": {
+          "bold": true
+        },
+        "char": " ",
+        "color": "#000000",
+        "foregroundMode": "theme"
+      }
+    ],
+    "reopenedRead": {
+      "content": "H   \nA   ",
+      "spans": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000",
+              "foregroundMode": "theme"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "width": 1,
+          "attributes": {
+            "semantics": {},
+            "storedStyle": {
+              "color": "#000000",
+              "foregroundMode": "theme"
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "width": 3,
+          "attributes": {
+            "semantics": {
+              "bold": true
+            },
+            "storedStyle": {
+              "color": "#000000",
+              "foregroundMode": "theme",
+              "attrs": {
+                "bold": true
+              }
+            },
+            "appearance": {
+              "foreground": "#1f2328",
+              "background": "#ffffff"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

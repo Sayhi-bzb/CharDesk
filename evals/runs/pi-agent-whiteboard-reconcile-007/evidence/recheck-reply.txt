@@ -1,0 +1,5 @@
+完成。已在「复验意见」标题正下方、左对齐写入一行：
+
+`OPINION=HOLD LEVEL= RECHECK RESULT=FAIL REF=V9Q4`
+
+核对读回确认无误，位于 [2,9]，标题 [2,8] 正下方，左对齐。字段依次为 OPINION、LEVEL、RESULT、REF，用单个空格分隔，且原有内容（标题与其他意见）均保留。

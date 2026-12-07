@@ -15,7 +15,7 @@ export const toolNames: Set<string>;
 type CanvasPermission = 'inspect' | 'read' | 'search' | 'write';
 export const canvasSearchContextPadding: Readonly<{ x: number; y: number }>;
 export const canvasReadFormats: readonly ['markdown', 'text', 'image'];
-export const canvasReadLevels: readonly ['exact', 'projection', 'density'];
+export const canvasReadLevels: readonly ['exact', 'overview', 'projection', 'density'];
 export const canvasReadIncludes: readonly ['semantics', 'storedStyle', 'appearance'];
 export const canvasScriptRegions: Readonly<Partial<Record<string, readonly ['viewport'] | readonly ['at', 'size']>>>;
 export function permissionFor(name: string, input?: {action?: unknown}): CanvasPermission;

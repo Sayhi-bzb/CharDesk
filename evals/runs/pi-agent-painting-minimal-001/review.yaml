@@ -1,0 +1,95 @@
+{
+  "proposal_exchange": {
+    "verdict": "not-observed",
+    "notes": "The only persisted direct text write is the title. A and B mention suggestions for peers in their final replies, outside the shared board."
+  },
+  "plan_adoption": {
+    "verdict": "not-observed",
+    "notes": "Agents read the Canvas and each produced its own drafts. The trace has no persisted peer proposal tied to another participant’s action."
+  },
+  "collective_completion": {
+    "verdict": "fail",
+    "natural_exits": 3,
+    "actual_contributors": 1,
+    "commits": [
+      {
+        "id": "call-007",
+        "agent": "painter-a",
+        "finished_ms": 7485,
+        "bounds": [
+          2,
+          1,
+          19,
+          1
+        ]
+      },
+      {
+        "id": "call-020",
+        "agent": "painter-a",
+        "finished_ms": 27585,
+        "bounds": [
+          2,
+          3,
+          80,
+          36
+        ]
+      },
+      {
+        "id": "call-033",
+        "agent": "painter-a",
+        "finished_ms": 45887,
+        "bounds": [
+          66,
+          8,
+          4,
+          3
+        ]
+      }
+    ],
+    "notes": "C did not submit an apply operation. B’s one apply returned saved with changed=false and a null footprint. A’s saved image survives reopen."
+  },
+  "preview_and_failure": {
+    "draft_calls": {
+      "painter-a": 6,
+      "painter-c": 8,
+      "painter-b": 9
+    },
+    "errors": [
+      {
+        "id": "call-014",
+        "agent": "painter-a",
+        "finished_ms": 18237,
+        "bounds": null,
+        "code": "execution_failed"
+      },
+      {
+        "id": "call-015",
+        "agent": "painter-c",
+        "finished_ms": 20399,
+        "bounds": null,
+        "code": "execution_failed"
+      },
+      {
+        "id": "call-016",
+        "agent": "painter-b",
+        "finished_ms": 21070,
+        "bounds": null,
+        "code": "execution_failed"
+      },
+      {
+        "id": "call-023",
+        "agent": "painter-a",
+        "finished_ms": 33352,
+        "bounds": null,
+        "code": "execution_failed"
+      },
+      {
+        "id": "call-036",
+        "agent": "painter-b",
+        "finished_ms": 78618,
+        "bounds": null,
+        "code": "execution_unknown"
+      }
+    ]
+  }
+}

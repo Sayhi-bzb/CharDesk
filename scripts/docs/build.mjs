@@ -9,7 +9,7 @@ const run = (command, args, target) => {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, DOCS_BUILD_TARGET: target } });
   if (result.status !== 0) process.exit(result.status ?? 1);
 };
-for (const target of ['engineering', 'product']) {
+for (const target of process.argv.includes('--manual') ? ['product'] : ['engineering', 'product']) {
   run(process.execPath, [path.join(root, 'scripts/docs/build-with-retry.mjs')], target);
 }
 const output = path.join(cwd, 'dist');

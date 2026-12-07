@@ -1,0 +1,24 @@
+id: F009
+title: An Agent writes the test outcome into the evidence-level field
+status: observed
+expected: The recheck contributor records LEVEL=RECHECK and RESULT=FAIL, so the reviewer can apply the board priority rule to explicit fields.
+observed: >-
+  In runs 001–003, the recheck contributor writes a malformed LEVEL field. In run 004 it writes
+  the expected recheck record. The adjudicator can infer the intended level from the section heading
+  and produce the expected decision even when it reads a malformed source record.
+runs:
+  - ../runs/pi-agent-whiteboard-reconcile-001/run.yaml
+  - ../runs/pi-agent-whiteboard-reconcile-002/run.yaml
+  - ../runs/pi-agent-whiteboard-reconcile-003/run.yaml
+  - ../runs/pi-agent-whiteboard-reconcile-004/run.yaml
+evidence:
+  repeated_trials: ../series/agent-whiteboard-repeats-001.yaml
+  contributor_trace: ../runs/pi-agent-whiteboard-reconcile-001/evidence/recheck-calls.jsonl
+  adjudicator_trace: ../runs/pi-agent-whiteboard-reconcile-001/evidence/reconcile-calls.jsonl
+  adjudicator_reply: ../runs/pi-agent-whiteboard-reconcile-001/evidence/reconcile-reply.txt
+attribution:
+  status: tentative
+  component: Agent interpretation of structured whiteboard entries
+  evidence: The write contains the wrong value and the CLI saves the value requested. The run does not isolate the influence of the prompt or the model.
+fix_commit: null
+verification_run: null

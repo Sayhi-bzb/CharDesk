@@ -281,3 +281,75 @@ it("recolors the same wrapped Markdown cells using the active theme’s roles an
     expect(light.resolve(cell.foregroundRef!, "foreground")).toBe(cell.color);
   }
 });
+
+
+it("uses Markdown role colors when a named theme supplies only the plain foreground", async () => {
+  const canvasTheme = { kind: "builtin", id: "dracula" } as const;
+  const profile = normalizeCharDeskTextRenderProfile({ canvasTheme });
+  const canvasColors = await resolveCanvasTheme(canvasTheme, {}, {});
+  const resolve = await createCanvasStyleResolver(profile, { themeMode: "dark", canvasColors });
+  const foreground = resolve("role:foreground", "foreground");
+  expect(foreground).toBe("#f8f8f2");
+  for (const role of ["inline-code", "heading-marker", "blockquote-marker", "strong"]) {
+    expect(resolve(`role:${role}`, "foreground")).toBeDefined();
+    expect(resolve(`role:${role}`, "foreground")).not.toBe(foreground);
+    expect(resolve(`role:graph-${role}`, "foreground")).toBe(resolve(`role:${role}`, "foreground"));
+  }
+});
+
+it("honors an explicit markup color that equals the theme foreground and falls back on missing scopes", async () => {
+  const source = `<?xml version="1.0" encoding="UTF-8"?>
+  <plist version="1.0"><dict><key>name</key><string>Equal foreground</string>
+  <key>settings</key><array>
+    <dict><key>settings</key><dict><key>foreground</key><string>#eeeeee</string>
+    <key>background</key><string>#222222</string></dict></dict>
+    <dict><key>scope</key><string>markup.bold.markdown</string>
+    <key>settings</key><dict><key>foreground</key><string>#eeeeee</string></dict></dict>
+  </array></dict></plist>`;
+  const canvasTheme = await importCodexTheme(source, "equal.tmTheme");
+  const profile = normalizeCharDeskTextRenderProfile({ canvasTheme });
+  const canvasColors = await resolveCanvasTheme(canvasTheme, {}, {});
+  const options = { themeMode: "dark", canvasColors } as const;
+  const resolve = await createCanvasStyleResolver(profile, options);
+  expect(resolve("role:strong", "foreground")).toBe("#eeeeee");
+  expect(resolve("role:inline-code", "foreground")).not.toBe("#eeeeee");
+
+  const rendered = await compileCharDeskText("> Quoted `ready`\n\n**Bold**", {
+    format: "markdown",
+    markdown: createTextProfileMarkdownOptions(profile, {
+      ...options, codexLayout: true, trackCanvasStyles: true,
+    }),
+  });
+  for (const [text, role] of [["Quoted", "blockquote"], ["ready", "inline-code"], ["Bold", "strong"]]) {
+    expect(rendered.fragments.find(fragment => fragment.text.includes(text!))).toMatchObject({
+      foregroundRef: `role:${role}`, color: resolve(`role:${role}`, "foreground"),
+    });
+  }
+});
+
+it("uses the host accent for Automatic Markdown bold in both compilation and color projection", async () => {
+  const canvasColors = { foreground: "#182838", background: "#fafafa" };
+  const profile = normalizeCharDeskTextRenderProfile(undefined);
+  const options = { themeMode: "light", canvasColors } as const;
+  const resolve = await createCanvasStyleResolver(profile, options);
+  expect(resolve("role:foreground", "foreground")).toBe("#182838");
+  expect(resolve("role:strong", "foreground")).toBe("#0969da");
+  expect(resolve("role:graph-strong", "foreground")).toBe("#0969da");
+
+  const rendered = await compileCharDeskText("Plain **bold**", {
+    format: "markdown",
+    markdown: createTextProfileMarkdownOptions(profile, {
+      ...options, codexLayout: true, trackCanvasStyles: true,
+    }),
+  });
+  expect(rendered.fragments.find(fragment => fragment.text === "bold")).toMatchObject({
+    foregroundRef: "role:strong", color: "#0969da", attrs: { bold: true },
+  });
+
+  const custom = normalizeCharDeskTextRenderProfile({
+    features: { "markdown.strong": { colorOverrides: { foreground: "#aa0055" } } },
+  });
+  const native = await createCanvasStyleResolver(custom, { ...options, inheritTerminalColors: true });
+  expect(native("role:foreground", "foreground")).toBeNull();
+  expect(native("role:strong", "foreground")).toBe("#aa0055");
+});

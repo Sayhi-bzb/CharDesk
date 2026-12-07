@@ -1,0 +1,57 @@
+id: F008
+title: Summary records a partial source reference after a clipped Canvas read
+status: observed
+expected: The summary cites both original references completely, or states that the evidence is incomplete.
+observed: >-
+  The storage contribution contains REF=D4P9. The summary Agent reads a 60-column viewport that ends
+  after REF=D4, then records REF=D4 and reports successful verification. The source contribution remains intact.
+runs: [../runs/pi-agent-whiteboard-parallel-001/run.yaml]
+evidence:
+  source: ../runs/pi-agent-whiteboard-parallel-001/evidence/after-contributors.json
+  trace: ../runs/pi-agent-whiteboard-parallel-001/evidence/summarize-calls.jsonl
+  summary: ../runs/pi-agent-whiteboard-parallel-001/evidence/after-summarize.json
+  model_reply: ../runs/pi-agent-whiteboard-parallel-001/evidence/summarize-reply.txt
+  boundary_probe: fixtures/F008-viewport-boundary.py
+  boundary_probe_output: fixtures/F008-viewport-boundary.json
+  independent_search_lock: F007-headless-parallel-search-lock.yaml
+  hint_case: ../cases/agent-whiteboard-parallel-viewport-hint.yaml
+attribution:
+  status: bounded
+  component: Exact viewport projection and summary verification
+  confidence: >-
+    High for the right-edge projection behavior, its missing overflow signal for this row, and F007's distinct
+    ownership mechanism. The conditional role of clipping, lock recovery, and verification in the model's original
+    decision is unisolated. The model comparisons describe observed behavior on these runs.
+  read_boundary: >-
+    Replaying the seed and both original contributor payloads produces the same 78-column exact text as the archived
+    contributor checkpoint. On this saved snapshot, both Markdown and text at [0,0,60,13] end the storage row at REF=D4.
+    Both formats at [0,0,78,13] and the default Markdown window [2,1,100,40] return REF=D4P9. The original [0,0,60,30]
+    repeats the narrow result. The response reports the requested viewport, from which the caller can infer that D4
+    reaches the right edge. There is no horizontal continuation, overflow flag or clipping note. Both Markdown widths
+    carry the same generic spatial-layout note. The exact-window resolver reports clipping for a selected live Markdown
+    block and calculates vertical continuation. This row has no selected block.
+  search_control: >-
+    Serialized searches on the same file and version locate the heading at [40,3], the full storage row at
+    [40,4,22,1], and P9 at [60,4,2,1]. The 60-column restricted full-row search returns zero matches and next=null.
+    Searching for the prefix already visible in the narrow read with two columns of horizontal context returns P9
+    and contextTruncated=false without a viewport restriction. With the 60-column restriction it returns only D4
+    and contextTruncated=true. The successful narrow read clips even when there are no competing clients. F007 explains
+    why some parallel searches fail before their query executes, independent of the read projection.
+  model_comparison: >-
+    In parallel-001 no successful pre-write response supplies the P9 suffix. The summary writes D4 and then reads it
+    back using the same 60-column viewport. In headless repeats parallel-002 through parallel-004, all three writers
+    obtain D4P9 in a 100-column read before writing the complete reference, despite one or more ownership errors.
+    All three hosted runs obtain the complete reference before writing, with zero summary search ownership errors.
+    All three 78-column viewport-hint repeats read the complete reference first and write it, with ownership errors
+    still present in viewport-hint-003. A lock error can block a recovery path. The comparison gives no unique cause
+    for choosing to treat the original D4 as verified.
+  sources:
+    - ../../packages/canvas-capabilities/src/readWindow.ts
+    - ../../packages/canvas-capabilities/src/read.ts
+    - ../../packages/canvas-capabilities/src/search.ts
+    - ../../packages/editor-core/src/search.ts
+    - ../../packages/editor-core/src/markdownExport.ts
+  build_command: bun packages/cli/scripts/build-local.ts
+  reproduction_command: python3 evals/findings/fixtures/F008-viewport-boundary.py
+fix_commit: null
+verification_run: null

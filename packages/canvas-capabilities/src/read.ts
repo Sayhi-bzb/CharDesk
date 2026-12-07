@@ -13,6 +13,7 @@ export type CanvasReadRequest = Readonly<{
   canvasId?: string;
   pageId?: string;
   viewport?: CanvasReadViewport;
+  scope?: 'canvas';
   level?: CanvasReadLevel;
   format: (typeof canvasReadFormats)[number];
   include: readonly (typeof canvasReadIncludes)[number][];
@@ -21,26 +22,28 @@ export type CanvasReadRequest = Readonly<{
 export const INVALID_CANVAS_READ = Object.freeze({
   ok: false,
   code: 'invalid_input',
-  message: 'Expected viewport [x,y,width,height], level exact|projection|density, format markdown|text|image, optional include fields, and image detail low|high|original|auto.',
+  message: 'Use viewport [x,y,width,height] for an exact read or an overview, or scope:"canvas" for a whole-page overview. Pass only one of scope and viewport.',
 });
 
 const isChoice = <T extends string>(value: unknown, choices: readonly T[]): value is T =>
   choices.some((choice) => choice === value);
 
 export function parseCanvasReadRequest(input: Record<string, unknown>): CanvasReadRequest | null {
-  const { canvasId, pageId, viewport, level, format = 'markdown', include = [], detail = 'auto' } = input;
+  const { canvasId, pageId, viewport, scope, level, format = 'markdown', include = [], detail = 'auto' } = input;
   if (
-    Object.keys(input).some(key => !['canvasId', 'pageId', 'viewport', 'level', 'format', 'include', 'detail'].includes(key)) ||
+    Object.keys(input).some(key => !['canvasId', 'pageId', 'viewport', 'scope', 'level', 'format', 'include', 'detail'].includes(key)) ||
     (canvasId !== undefined && (typeof canvasId !== 'string' || !canvasId)) ||
     (pageId !== undefined && (typeof pageId !== 'string' || !pageId)) ||
     (viewport !== undefined && !isCanvasReadViewport(viewport)) ||
+    (scope !== undefined && (scope !== 'canvas' || viewport !== undefined || (level !== undefined && level !== 'overview'))) ||
+    (level === 'overview' && scope === undefined && viewport === undefined) ||
     (level !== undefined && !isChoice(level, canvasReadLevels)) ||
     !isChoice(format, canvasReadFormats) ||
     !Array.isArray(include) || include.length > canvasReadIncludes.length ||
     !include.every(item => isChoice(item, canvasReadIncludes)) ||
     !isChoice(detail, ['low', 'high', 'original', 'auto'])
   ) return null;
-  return { canvasId, pageId, viewport, level, format, include: [...new Set(include)], detail };
+  return { canvasId, pageId, viewport, scope, level, format, include: [...new Set(include)], detail };
 }
 
 export type CanvasReadAppearance = Readonly<{
@@ -105,7 +108,7 @@ export async function readCanvasSurface(
   const { format, include, detail } = request;
   const display = host.display ?? surface;
   const automaticLevel = selectCanvasReadLevel(request.viewport);
-  const level = request.level ?? automaticLevel;
+  const level = request.level ?? (request.scope === 'canvas' ? 'overview' : automaticLevel);
   if (level === 'exact' && automaticLevel !== 'exact' && request.viewport) {
     return readLimit(`Exact reads support at most ${CANVAS_EXACT_READ_LIMIT.width}×${CANVAS_EXACT_READ_LIMIT.height} Cells. Read a smaller viewport.`, exactViewportSuggestion(request.viewport));
   }
@@ -116,7 +119,9 @@ export async function readCanvasSurface(
   });
   const exact = exactWindow?.viewport ?? null;
   const viewport = exact ?? projection?.viewport ?? null;
-  const nextViewport = exactWindow?.nextViewport ?? (projection?.viewport ? exactViewportSuggestion(projection.viewport) : undefined);
+  const regions = level === 'overview' ? projection?.regions ?? [] : undefined;
+  const nextViewport = regions ? regions[0]
+    : exactWindow?.nextViewport ?? (projection?.viewport ? exactViewportSuggestion(projection.viewport) : undefined);
   const capture = !!exact && (codeSnapshot || format === 'markdown' || include.length > 0);
   const cells = exact && capture ? captureMarkdownCells(surface, exact) : [];
   const rows = exact && (codeSnapshot || format !== 'image')
@@ -139,9 +144,18 @@ export async function readCanvasSurface(
     type: 'note',
     text: `Markdown block [${selectedBlock.bounds.join(',')}] extends ${clippedEdges.join(', ')} beyond this viewport.`,
   });
-  if (format !== 'image' && nextViewport) contentBlocks.push({
+  if (format !== 'image' && regions?.length) contentBlocks.push({
+    type: 'note',
+    text: `Exact read viewports: ${regions.map(region => `[${region.join(',')}]`).join(' ')}`,
+  });
+  if (format !== 'image' && nextViewport && !regions) contentBlocks.push({
     type: 'note',
     text: `${level === 'exact' ? 'Continue below' : 'Read at the exact level'} with viewport=[${nextViewport.join(',')}].`,
+  });
+  const rightViewport = exactWindow?.rightViewport;
+  if (exactWindow?.clipped?.right) contentBlocks.push({
+    type: 'note',
+    text: `… Content continues to the right.${rightViewport ? ` Read with viewport=[${rightViewport.join(',')}].` : ''}`,
   });
   const spans = include.length && exact ? readSpans(cells, include, host.palette, display) : undefined;
   const snapshot = codeSnapshot && level === 'exact' ? { rows, cells: cells.map(cell => ({
@@ -161,7 +175,11 @@ export async function readCanvasSurface(
   if (format === 'image' && !image) contentBlocks.push({ type: 'note', text: 'Image unavailable. Try a smaller viewport or use text.' });
   const metadata = {
     ...host.target, viewport, version: host.version ?? null, format, level,
+    ...(request.scope ? { scope: request.scope } : {}),
+    ...(regions ? { ...(projection?.viewport ? { sampleSize: projection.sampleSize } : {}), regions } : {}),
     ...(nextViewport ? { nextViewport } : {}),
+    ...(exactWindow?.clipped ? { clipped: exactWindow.clipped } : {}),
+    ...(rightViewport ? { rightViewport } : {}),
     ...(selectedBlock ? { markdownBlock: selectedBlock } : {}),
     ...(projection && format === 'image' ? { navigation: projection.content } : {}),
     ...(markdown ? { markdownProjection: true, spatial: markdown.spatial } : {}),

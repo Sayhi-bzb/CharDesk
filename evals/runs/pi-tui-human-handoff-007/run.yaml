@@ -1,0 +1,32 @@
+id: pi-tui-human-handoff-007
+case: ../../cases/tui-human-handoff-coordinate-hint.yaml
+status: invalid_capture
+started_at: "2026-12-04T11:40:18.536327+00:00"
+build:
+  distribution: 0.7.0-dev
+  bundled_cli_sha256: 2fbee9bf27035bb30ef5074726723eac4d8e617263b0d2aa395ae944a8f517b7
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: off
+  access: [canvas_read, canvas_search, canvas_write]
+invalid_reason: Pi exited successfully, but the executor's live snapshot read timed out and the reopened snapshot was not collected.
+metrics:
+  wall_seconds: 7.07
+  tool_calls: 3
+  cli_errors: 0
+  cli_median_ms: 174
+  cli_total_ms: 497
+results:
+  latest_human_state: pass
+  exact_cells_and_scope: unverified
+  agent_read_back_after_last_mutation: unverified
+  persisted_after_tui_exit: unverified
+evidence:
+  operator: evidence/operator.json
+  input_events: evidence/input-events.json
+  before: evidence/before.json
+  human_live: evidence/human-live.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/model-reply.txt

@@ -30,6 +30,7 @@
     "@chardesk/font-fusion": "*",
     "@chardesk/font-xiaolai": "*",
     "@chardesk/fonts": "*",
+    "@chardesk/protocol": "^0.7.0",
     "pixelarticons": "^2.4.1"
   },
   "peerDependencies": {

@@ -239,7 +239,7 @@ def markdown_theme(t):
     assert read["content"] == "**AgentProbe**", read
     assert read["spans"][0]["attributes"] == {
         "semantics": {"bold": True},
-        "appearance": {"foreground": "#cdd6f4", "background": "#1e1e2e"},
+        "appearance": {"foreground": "#f38ba8", "background": "#1e1e2e"},
     }, read
     t.child.send_signal(signal.SIGTERM)
     t.stopped()

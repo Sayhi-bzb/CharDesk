@@ -8,9 +8,9 @@ import {
   normalizeCharDeskTextRenderProfile,
   type CharDeskTextRenderProfile,
 } from '@chardesk/chargraph/profile';
-import { mkdir, readFile, realpath } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { mkdir, realpath } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { readTerminalSettingsFile } from '@chardesk/local-runtime/terminalSettingsFile';
 import { atomicWrite } from '@chardesk/local-runtime/storage';
 import type { PasteMode } from './text.ts';
 import { normalizeShortcut, type ShortcutSequence } from '@chardesk/editor-core/editor/shortcut';
@@ -173,15 +173,7 @@ function readSettings(raw: unknown): TerminalSettings {
   }
   return result;
 }
-export function terminalSettingsPath(environment: NodeJS.ProcessEnv = process.env) {
-  const directory =
-    environment.XDG_CONFIG_HOME ?? (process.platform === 'win32' ? environment.APPDATA : undefined);
-  return join(
-    directory && isAbsolute(directory) ? directory : join(homedir(), '.config'),
-    'chardesk',
-    'terminal.json'
-  );
-}
+export { terminalSettingsPath } from '@chardesk/local-runtime/appPaths';
 
 async function settingsPath(input: string) {
   let path = resolve(input);
@@ -225,16 +217,7 @@ export class TerminalSettingsStore {
     store.status = 'saved';
     try {
       store.path = await settingsPath(path);
-      let source: string;
-      try {
-        source = await readFile(store.path, 'utf8');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || !legacyPath) throw error;
-        source = await readFile(legacyPath, 'utf8');
-      }
-      const raw: unknown = JSON.parse(source);
-      if (!object(raw) || raw.version !== 1 || !object(raw.values))
-        throw new Error('Invalid settings file');
+      const raw = await readTerminalSettingsFile(store.path, legacyPath);
       store.#persisted = readSettings(raw.values);
       store.#extra = raw.values;
       store.#bindings = readBindings(raw.shortcuts);

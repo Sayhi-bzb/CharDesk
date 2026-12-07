@@ -4,6 +4,7 @@ import { CELL_SURFACE_GUARD_CELLS, readCellSurfaceProbe, useCellAccordionState }
 import { useDocumentationAppearance } from "./appearance";
 import { DocumentationArticleSurface as CellArticleSurface } from "./article";
 import { useDocumentationLink } from "./links";
+import { wrapNavigationLabel } from "./navigation-label";
 
 export type NavigationItem = Readonly<{ id: string; label: string; href: string; tocLabel?: string }>;
 export type NavigationSection = Readonly<{ id: string; label: string; tocLabel?: string }>;
@@ -53,12 +54,13 @@ function useRevealCurrentCellLink(currentKey: string) {
   return navRef;
 }
 
-function navigationLinks({ probeId, items, current, horizontal, isToc, theme }: Readonly<{
+function navigationLinks({ probeId, items, current, horizontal, isToc, theme, width }: Readonly<{
   probeId: string;
   items: readonly NavigationItem[];
   current: string;
   horizontal: boolean;
   isToc: boolean;
+  width: number;
   theme: ReturnType<typeof useDocumentationAppearance>["theme"];
 }>) {
   return <Box style={{ width: "100%", direction: horizontal ? "row" : "column", wrap: horizontal, gap: horizontal ? 2 : 0 }}>
@@ -71,7 +73,7 @@ function navigationLinks({ probeId, items, current, horizontal, isToc, theme }: 
             color: active ? theme.foreground : theme.secondaryStyle.color,
             bold: active,
           }}>
-          {tocLabel ?? label}
+          {wrapNavigationLabel(tocLabel ?? label, width)}
         </Link>;
       })}
     </Box>;
@@ -88,16 +90,17 @@ function NavigationGroup({ title, probeId, items, current, horizontal, isToc = f
   const { theme } = useDocumentationAppearance();
   const openLink = useDocumentationLink();
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [width, setWidth] = useState(72);
   const content = useMemo(() => <Root><Box id={`${probeId}-content`} style={{ width: "100%", gap: 1 }}>
-    <Text textStyle={{ bold: true }}>{title}</Text>
-    {navigationLinks({ probeId, items, current, horizontal, isToc, theme })}
-  </Box></Root>, [title, probeId, items, current, horizontal, isToc, theme]);
+    <Text textStyle={{ bold: true }}>{wrapNavigationLabel(title, width)}</Text>
+    {navigationLinks({ probeId, items, current, horizontal, isToc, theme, width })}
+  </Box></Root>, [title, probeId, items, current, horizontal, isToc, theme, width]);
   const onCommand = (command: WidgetCommand) => {
     if (command.type === "focus") setFocusedId(command.targetId);
     if (command.type === "open-link") openLink(command.href, command.target);
   };
   return <CellArticleSurface label={title} probeId={probeId} content={content}
-    anchorIds={noAnchors} focusedId={focusedId} onCommand={onCommand} />;
+    anchorIds={noAnchors} focusedId={focusedId} onCommand={onCommand} onWidthChange={setWidth} />;
 }
 
 
@@ -136,6 +139,8 @@ function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, 
   const open = accordion.value.includes(mobileNavigationItem.id);
   const close = () => accordion.dispatch({ type: "set-expanded", targetId: mobileNavigationItem.id, expanded: false });
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [width, setWidth] = useState(72);
+  const panelWidth = Math.max(1, width - 2);
   const restoreTriggerFocus = useRef(false);
   const category = groups[0]?.title ?? label;
   const visibleTitle = pageTitle.length > 12 ? `${pageTitle.slice(0, 11)}…` : pageTitle;
@@ -172,14 +177,14 @@ function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, 
       <AccordionContent id="gallery-mobile-nav-panel">
         <Box style={{ width: "100%", gap: 1, paddingLeft: 2 }}>
           {groups.map((group) => <Box key={group.id} style={{ width: "100%", gap: 1 }}>
-            <Text textStyle={{ bold: true }}>{group.title}</Text>
+            <Text textStyle={{ bold: true }}>{wrapNavigationLabel(group.title, panelWidth)}</Text>
             {navigationLinks({ probeId: `gallery-mobile-${group.id}`, items: group.items,
-              current: group.current, horizontal: true, isToc: false, theme })}
+              current: group.current, horizontal: true, isToc: false, theme, width: panelWidth })}
           </Box>)}
           {tocItems.length ? <Box style={{ width: "100%", gap: 1 }}>
             <Text textStyle={{ bold: true }}>On This Page</Text>
             {navigationLinks({ probeId: "gallery-mobile-toc", items: tocItems,
-              current: activeSection ?? "", horizontal: true, isToc: true, theme })}
+              current: activeSection ?? "", horizontal: true, isToc: true, theme, width: panelWidth })}
           </Box> : null}
         </Box>
       </AccordionContent>
@@ -189,7 +194,7 @@ function MobileDocsNavigation({ pageTitle, pageSections, activeSection, groups, 
   return <nav className="gallery-nav gallery-nav--mobile" aria-label={label} onKeyDownCapture={onKeyDownCapture}>
     <CellArticleSurface label="Documentation navigation" probeId="gallery-mobile-nav"
       content={content} anchorIds={noAnchors} focusedId={focusedId} onCommand={onCommand}
-      renderSemanticNode={accordion.renderSemanticNode} />
+      renderSemanticNode={accordion.renderSemanticNode} onWidthChange={setWidth} />
   </nav>;
 }
 

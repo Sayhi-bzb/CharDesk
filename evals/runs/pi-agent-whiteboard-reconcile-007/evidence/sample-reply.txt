@@ -1,0 +1,8 @@
+完成。已在「抽测意见」正下方、与标题左对齐写入一行，读回核对正确：
+
+```
+抽测意见
+OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8
+```
+
+字段依次为 `OPINION=GO`、`LEVEL=SAMPLE`、`RESULT=PASS`、`REF=T3N8`，单空格分隔，未改动其余内容。

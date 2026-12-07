@@ -1,0 +1,1 @@
+评测回执 | 评测者 | DONE | evals/runs/pi-tui-human-handoff-002/run.yaml, evals/runs/pi-tui-human-handoff-002/review.yaml | 002 校准通过，最新状态与重开持久化通过，写入范围与末次读回失败。中途及最终均越界，重开语义无漂移，存储样式有漂移 | 统领者登记误写及错误确认，架构归因复核存储样式漂移；001 保留 invalid_setup

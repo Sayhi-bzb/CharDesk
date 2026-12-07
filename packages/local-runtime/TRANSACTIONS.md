@@ -11,9 +11,17 @@ document. Runtime reuses `editor-core`/CellPlane; it does not introduce another
 document store. TUI retains viewport, selection, tool and dialog state. Agent
 content operations must not adopt or settle that state.
 
-Runtime initially lives in the TUI process. An unopened target uses a temporary
-runtime with the same contract and catalog claim. A daemon, online presence,
-task assignment and region-level merge are outside this contract. The separate
+CLI calls use the matching TUI runtime when available. Without one, Read and
+Search open a saved snapshot without a write claim when the catalog can match
+the file digest to a stored content version. The snapshot path leaves pending
+versions and recovery data intact. Opening a new, externally changed, or
+recoverable Canvas uses the normal owned open to establish or recover its
+state. An offline edit waiting for ownership retries opening for up to 1.5
+seconds and checks for a matching TUI between attempts. Once an operation is
+dispatched, it uses the normal commit and retry contract.
+
+A daemon, online presence, task assignment and region-level merge are outside
+this contract. The separate
 [agent activity inbox](README.md#agent-activity) records identified calls separately;
 it is advisory and never changes document versions or persistence.
 

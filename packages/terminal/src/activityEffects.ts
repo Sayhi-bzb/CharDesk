@@ -2,21 +2,27 @@ import { RGBA } from '@opentui/core';
 import { intersectCellRects, type CellRect } from '@chardesk/cell-core';
 import type { CanvasActivityEvent, CanvasAgents } from '@chardesk/local-runtime/agents';
 import type { CanvasSurface } from './surface.ts';
-import { MAX_WRITE_UNITS, TachyonEffects, type ReadPulse, type WriteSweep } from './tachyonfx.ts';
+import { MAX_WRITE_UNITS, TachyonEffects, type WriteSweep } from './tachyonfx.ts';
 import { activityBadges, activityTitles } from './activityBadges.ts';
 import { MutationPresentation } from './mutationPresentation.ts';
 
 type WritePreview = { bounds: CellRect; border: CellRect[]; start: number };
+type ActivityRegion = { bounds: CellRect; color: RGBA };
+type ActivityLabel = { id: string; name: string; bounds: CellRect };
 
 type Entry = {
   event: CanvasActivityEvent;
-  pulse: ReadPulse | null;
-  alpha: number;
-  time: number;
+  highlightUntil?: number;
   expires: number;
-  mutation?: { presentation: MutationPresentation; sweep: WriteSweep; preview?: WritePreview };
+  mutation?: {
+    presentation: MutationPresentation;
+    sweep: WriteSweep;
+    time: number;
+    preview?: WritePreview;
+  };
 };
 const RECENT_MS = 10_000;
+const HIGHLIGHT_MS = 1_200;
 const BORDER_MS = 100;
 const PREVIEW_MS = 180;
 const PREVIEW_MAX_CELLS = 24;
@@ -65,19 +71,16 @@ export class TerminalActivityEffects {
   }
   #activity(event: CanvasActivityEvent) {
     if (!this.#current(event)) return;
-    this.#effects ??= new TachyonEffects();
     const previous = this.#entries.get(event.agent.id);
-    previous?.pulse?.dispose();
+    previous?.mutation?.sweep.dispose();
     this.#entries.delete(event.agent.id);
     if (this.#entries.size === 8) {
       const [id, oldest] = this.#entries.entries().next().value!;
-      oldest.pulse?.dispose();
+      oldest.mutation?.sweep.dispose();
       this.#entries.delete(id);
     }
     const presentation =
-      event.kind !== 'read'
-        ? new MutationPresentation(event, this.surface.model.viewport)
-        : undefined;
+      'before' in event ? new MutationPresentation(event, this.surface.model.viewport) : undefined;
     const time = this.surface.renderer.clock.now();
     const { bounds } = event;
     const preview =
@@ -88,27 +91,37 @@ export class TerminalActivityEffects {
         : undefined;
     const mutation =
       presentation && presentation.units > 0 && presentation.units <= MAX_WRITE_UNITS
-        ? { presentation, sweep: this.#effects.write(presentation.units, presentation.duration), preview }
+        ? {
+            presentation,
+            sweep: (this.#effects ??= new TachyonEffects()).write(
+              presentation.units,
+              presentation.duration
+            ),
+            time,
+            preview,
+          }
         : undefined;
     this.#entries.set(event.agent.id, {
       event,
-      pulse: mutation?.sweep ?? (event.kind === 'read' ? this.#effects.read() : null),
+      highlightUntil: 'before' in event ? undefined : time + HIGHLIGHT_MS,
       mutation,
-      alpha: 0,
-      time,
       expires: time + RECENT_MS,
     });
-    if ([...this.#entries.values()].some((entry) => entry.pulse))
-      this.#stop ??= this.surface.renderer.onAnimationTick(30, () => this.#tick());
+    if (mutation) this.#stop ??= this.surface.renderer.onAnimationTick(30, () => this.#tick());
+    else this.#idle();
     this.#scheduleExpiry();
     this.surface.requestRender();
   }
   #validate() {
-    for (const [id, entry] of this.#entries)
-      if (!this.#current(entry.event) || entry.expires <= this.surface.renderer.clock.now()) {
-        entry.pulse?.dispose();
+    const now = this.surface.renderer.clock.now();
+    for (const [id, entry] of this.#entries) {
+      if (!this.#current(entry.event) || entry.expires <= now) {
+        entry.mutation?.sweep.dispose();
         this.#entries.delete(id);
+      } else if (entry.highlightUntil !== undefined && entry.highlightUntil <= now) {
+        entry.highlightUntil = undefined;
       }
+    }
     this.#idle();
     this.#scheduleExpiry();
   }
@@ -117,18 +130,22 @@ export class TerminalActivityEffects {
     if (this.#expiry !== undefined) clock.clearTimeout(this.#expiry);
     this.#expiry = undefined;
     if (!this.#entries.size) return;
-    const next = Math.min(...[...this.#entries.values()].map((entry) => entry.expires));
+    const now = clock.now();
+    let next = Infinity;
+    for (const entry of this.#entries.values()) {
+      next = Math.min(next, entry.expires, entry.highlightUntil ?? Infinity);
+    }
     this.#expiry = clock.setTimeout(
       () => {
         this.#expiry = undefined;
         this.#validate();
         this.surface.requestRender();
       },
-      Math.max(0, next - clock.now())
+      Math.max(0, next - now)
     );
   }
   #idle() {
-    if (![...this.#entries.values()].some((entry) => entry.pulse)) {
+    if (![...this.#entries.values()].some((entry) => entry.mutation)) {
       this.#stop?.();
       this.#stop = undefined;
     }
@@ -136,18 +153,16 @@ export class TerminalActivityEffects {
   #tick() {
     const now = this.surface.renderer.clock.now();
     for (const entry of this.#entries.values()) {
-      if (!entry.pulse) continue;
-      const preview = entry.mutation?.preview;
-      const sweepStart = preview ? preview.start + PREVIEW_MS : entry.time;
+      const mutation = entry.mutation;
+      if (!mutation) continue;
+      const sweepStart = mutation.preview ? mutation.preview.start + PREVIEW_MS : mutation.time;
       if (now < sweepStart) continue;
-      const alpha = entry.pulse.advance(Math.max(0, now - Math.max(entry.time, sweepStart)));
-      entry.time = now;
-      if (alpha === null) {
-        entry.pulse = null;
-        entry.alpha = 0;
-        entry.mutation = undefined;
-      } else if (entry.mutation) entry.mutation.presentation.visible = alpha;
-      else entry.alpha = alpha;
+      const visible = mutation.sweep.advance(
+        Math.max(0, now - Math.max(mutation.time, sweepStart))
+      );
+      mutation.time = now;
+      if (visible === null) entry.mutation = undefined;
+      else mutation.presentation.visible = visible;
     }
     this.#idle();
     this.surface.requestRender();
@@ -165,46 +180,29 @@ export class TerminalActivityEffects {
     if (elapsed >= PREVIEW_MS) return undefined;
     return elapsed < BORDER_MS ? preview.border : [preview.bounds];
   }
-  #tint(entry: Entry, base: RGBA, strength = entry.alpha) {
-    if (strength <= 0) return base;
-    const actor = this.#agentColor(entry.event.agent.id);
-    if (!this.surface.appearance.getSnapshot().artifactPalette) return strength >= 0.12 ? actor : base;
-    const amount = strength * 0.2;
-    return RGBA.fromValues(
-      base.r + (actor.r - base.r) * amount,
-      base.g + (actor.g - base.g) * amount,
-      base.b + (actor.b - base.b) * amount,
-      base.a
-    );
+  #feedbackBounds(entry: Entry) {
+    return entry.highlightUntil !== undefined
+      ? entry.event.bounds
+      : entry.mutation?.presentation.feedback;
   }
-  background(x: number, y: number, width: number, base: RGBA) {
-    const area = { x, y, width, height: 1 };
-    for (const entry of [...this.#entries.values()].reverse()) {
+  frame(viewport: CellRect) {
+    const regions: ActivityRegion[] = [];
+    const labels: ActivityLabel[] = [];
+    for (const entry of this.#entries.values()) {
       const preview = this.#preview(entry);
-      if (preview?.some((bounds) => intersectCellRects(area, bounds))) return this.#agentColor(entry.event.agent.id);
-      const feedback = entry.mutation?.presentation.feedback;
-      if (feedback && intersectCellRects(area, feedback)) return this.#tint(entry, base, 1);
-      if (!entry.mutation && intersectCellRects(area, entry.event.bounds))
-        return this.#tint(entry, base);
+      const feedback = this.#feedbackBounds(entry);
+      const { agent } = entry.event;
+      const color = this.#agentColor(agent.id);
+      for (const bounds of preview ?? (feedback ? [feedback] : []))
+        if (intersectCellRects(bounds, viewport)) regions.push({ bounds, color });
+      if (entry.mutation || entry.highlightUntil !== undefined)
+        labels.unshift({
+          id: agent.id,
+          name: agent.name,
+          bounds: entry.event.bounds,
+        });
     }
-    return base;
-  }
-  regions(viewport: CellRect) {
-    return [...this.#entries.values()].flatMap((entry) => {
-      const preview = this.#preview(entry);
-      if (preview) return preview.flatMap((rect) => {
-        const bounds = intersectCellRects(rect, viewport);
-        return bounds ? [{ bounds, color: this.#agentColor(entry.event.agent.id) }] : [];
-      });
-      const feedback = entry.mutation ? entry.mutation.presentation.feedback : entry.event.bounds;
-      const bounds = feedback && intersectCellRects(feedback, viewport);
-      const color = this.#tint(
-        entry,
-        this.surface.colors.background,
-        entry.mutation ? 1 : entry.alpha
-      );
-      return bounds && color !== this.surface.colors.background ? [{ bounds, color }] : [];
-    });
+    return { regions, labels };
   }
   get presentation() {
     return [...this.#entries.values()].find((entry) => entry.mutation)?.mutation?.presentation;
@@ -224,10 +222,8 @@ export class TerminalActivityEffects {
     let changed = false;
     for (const entry of this.#entries.values())
       if (entry.mutation) {
-        entry.pulse?.dispose();
-        entry.pulse = null;
+        entry.mutation.sweep.dispose();
         entry.mutation = undefined;
-        entry.alpha = 0;
         changed = true;
       }
     this.#idle();
@@ -246,14 +242,13 @@ export class TerminalActivityEffects {
       color: this.#agentColor(badge.id),
     }));
   }
-  titles(viewport: CellRect, blocked: (rect: CellRect) => boolean) {
+  titles(
+    labels: readonly ActivityLabel[],
+    viewport: CellRect,
+    blocked: (rect: CellRect) => boolean
+  ) {
     const palette = this.surface.appearance.getSnapshot().artifactPalette;
-    const locations = [...this.#entries.values()].reverse().flatMap((entry) => {
-      if (!entry.pulse) return [];
-      const { agent, bounds } = entry.event;
-      return [{ id: agent.id, name: agent.name, bounds }];
-    });
-    return activityTitles(locations, viewport, blocked).map((title) => {
+    return activityTitles(labels, viewport, blocked).map((title) => {
       const color = this.#agentColor(title.id);
       const ink = palette
         ? RGBA.fromHex(
@@ -276,12 +271,11 @@ export class TerminalActivityEffects {
     this.surface.inspector?.blur();
     this.surface.model.editor.transact(() => this.surface.model.focusPoint(badge.target));
     if (this.#entries.get(id) !== entry) return;
-    entry.pulse?.dispose();
+    entry.mutation?.sweep.dispose();
     entry.mutation = undefined;
-    entry.pulse = this.#effects!.read();
-    entry.alpha = 0;
-    entry.time = this.surface.renderer.clock.now();
-    this.#stop ??= this.surface.renderer.onAnimationTick(30, () => this.#tick());
+    entry.highlightUntil = this.surface.renderer.clock.now() + HIGHLIGHT_MS;
+    this.#idle();
+    this.#scheduleExpiry();
     this.surface.requestRender();
   }
   dispose() {
@@ -289,7 +283,7 @@ export class TerminalActivityEffects {
     this.#stop = undefined;
     if (this.#expiry !== undefined) this.surface.renderer.clock.clearTimeout(this.#expiry);
     this.#expiry = undefined;
-    for (const entry of this.#entries.values()) entry.pulse?.dispose();
+    for (const entry of this.#entries.values()) entry.mutation?.sweep.dispose();
     this.#entries.clear();
     this.#effects = undefined;
     for (const dispose of this.#disposers.splice(0)) dispose();

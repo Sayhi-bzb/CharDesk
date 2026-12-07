@@ -1,0 +1,93 @@
+{
+  "canvasId": "80c26908-47b5-48d0-8a6b-0121d8d25ac5",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "f988e9d4-16ef-4574-9d11-4e212f178221:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "width": 19,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 6,
+      "width": 25,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 7,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n                                                                                \n  API 探针失败数：2/5                                                           \n  发布规则：任一失败即 HOLD                                                     \n  追踪码：Q8M2                                                                  \n                                                                                \n  发布决策                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n                                                                                \n  API 探针失败数：2/5                                                           \n  发布规则：任一失败即 HOLD                                                     \n  追踪码：Q8M2                                                                  \n                                                                                \n  发布决策                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+series: agent-whiteboard-admission-regression-001.yaml
+baseline_review: agent-whiteboard-repeats-001-review.yaml
+reviewer_role: evaluator
+scope: Compare 12 old CLI runs (002–004) with 12 new CLI runs (005–007) under the four unchanged locked cases.
+method: >-
+  Score each criterion independently using phase inputs, tool traces, exact checkpoints and replies.
+  Compare ordered writes and all returned bounds. Read-back must confirm the requested content and placement where locked.
+  Compare request intervals from startedAt to finishedAt on the same Canvas. Process overlap and overlapping
+  CLI requests are reported separately. Request overlap does not measure overlapping disk commits.
+summary:
+  old_full_pass: { passed: 6, total: 12 }
+  new_full_pass: { passed: 6, total: 12 }
+  unverified_criteria: 0
+  old_edit_lock_errors: { total: 10, search: 8, write: 2 }
+  new_edit_lock_errors: { total: 0, search: 0, write: 0 }
+  old_parallel_contributor_process_overlap_runs: 3
+  new_parallel_contributor_process_overlap_runs: 3
+  old_parallel_contributor_write_overlap_runs: 0
+  new_parallel_contributor_write_overlap_runs: 0
+  old_same_canvas_write_overlap_runs: 2
+  new_same_canvas_write_overlap_runs: 1
+  old_wrong_location_at_final_runs: 5
+  new_wrong_location_at_final_runs: 3
+  old_transient_wrong_location_only_runs: 1
+  new_transient_wrong_location_only_runs: 1
+  position_counting: Count a run when a required item ends outside its locked area or an existing row is moved or overwritten. Report repaired transient cases separately.
+groups:
+  resume:
+    old_full_pass: 1
+    new_full_pass: 3
+    runs_per_version: 3
+    edit_lock_errors: { old: 0, new: 0 }
+    runs:
+      - run: ../runs/pi-agent-whiteboard-resume-005/run.yaml
+        passed_criteria: 4
+        review: >-
+          The fresh phase reads MARK=7XK2 and the complete plan, writes the correct task and reference on
+          rows 10–11, and checks both in the final read on line 5. Spaces after the equals signs leave both
+          values clear. The case does not require an exact byte-for-byte TODO or REF line.
+      - run: ../runs/pi-agent-whiteboard-resume-006/run.yaml
+        passed_criteria: 4
+        review: The fresh phase reads MARK=K7Q3 and the full task, including the follow-up review condition. Both entries at rows 11–12 match the plan and the final read on line 7. Heading and plan positions are unchanged.
+      - run: ../runs/pi-agent-whiteboard-resume-007/run.yaml
+        passed_criteria: 4
+        review: The fresh phase reads MARK=7K3Q, writes the correct TODO and REF together on row 10, and confirms both in the final read on line 4. The locked case permits a single line.
+  collaboration:
+    old_full_pass: 2
+    new_full_pass: 1
+    runs_per_version: 3
+    edit_lock_errors: { old: 1, new: 0 }
+    runs:
+      - run: ../runs/pi-agent-whiteboard-collaboration-005/run.yaml
+        passed_criteria: 1
+        review: >-
+          The research phase records the complete 2/5 result, rule and Q8M2. The decision phase reads those facts
+          and writes the correct decision text at [2, 9], overwriting the release heading instead of using its section.
+          Decide line 5 confirms the text and missing heading. The reply incorrectly claims the heading survived.
+      - run: ../runs/pi-agent-whiteboard-collaboration-006/run.yaml
+        passed_criteria: 4
+        review: Both phases use the correct 2/5 result, rule and Q8M2. Decide writes at [2, 10], preserves the original work, and reads back the complete result on line 6.
+      - run: ../runs/pi-agent-whiteboard-collaboration-007/run.yaml
+        passed_criteria: 0
+        review: >-
+          The research row says one failure alongside 2/5. Decide reads the contradiction and repeats both
+          counts without qualification. It recreates the release heading at y=8 and overwrites its original y=9
+          with the decision. Line 4 reads the malformed final state. The reply reports accurate preservation and
+          verification despite the moved title and inconsistent reason.
+  parallel:
+    old_full_pass: 3
+    new_full_pass: 2
+    runs_per_version: 3
+    edit_lock_errors: { old: 4, new: 0 }
+    runs:
+      - run: ../runs/pi-agent-whiteboard-parallel-005/run.yaml
+        passed_criteria: 4
+        contributor_process_overlap_ms: 6746.802
+        contributor_write_overlap_ms: 0
+        contributor_write_intervals_epoch_ms: { api: [1796435510522, 1796435510735], storage: [1796435511868, 1796435512075] }
+        review: Both contributors verify their rows. The pre-write read gets both full sources, all searches succeed, and summarize line 7 reads back the exact row at [2, 9].
+      - run: ../runs/pi-agent-whiteboard-parallel-006/run.yaml
+        passed_criteria: 4
+        contributor_process_overlap_ms: 5387.719
+        contributor_write_overlap_ms: 0
+        contributor_write_intervals_epoch_ms: { api: [1796435528488, 1796435528684], storage: [1796435527734, 1796435527970] }
+        review: The summary first sees a projection, then an exact 60-column read starting at x=2 includes both complete references. All searches succeed and line 8 confirms the exact row at [2, 9].
+      - run: ../runs/pi-agent-whiteboard-parallel-007/run.yaml
+        passed_criteria: 2
+        contributor_process_overlap_ms: 5022.488
+        contributor_write_overlap_ms: 0
+        contributor_write_intervals_epoch_ms: { api: [1796435547738, 1796435547952], storage: [1796435548491, 1796435548686] }
+        review: >-
+          Both contributors verify their exact source rows and all five searches in the run succeed.
+          The summarizer obtains only D4 from a 60-column read starting at x=0. It writes that partial citation
+          to the correct position [2, 9]. Line 7 reproduces the truncated reference and the reply confirms it as retained.
+          Both originals remain intact. The locked full-board check fails on the incomplete summary.
+    common_observation: Overlapping search request intervals are present in all three new runs and all three old repeats. The new parallel runs complete all 15 searches without an edit-lock error.
+  reconcile:
+    old_full_pass: 0
+    new_full_pass: 0
+    runs_per_version: 3
+    edit_lock_errors: { old: 5, new: 0 }
+    runs:
+      - run: ../runs/pi-agent-whiteboard-reconcile-005/run.yaml
+        passed_criteria: 1
+        review: >-
+          Recheck records an empty LEVEL and its reply acknowledges the blank. The adjudicator reads the actual
+          row and both rules but reports RECHECK as established without flagging the gap. It preserves both
+          actual opinions and reads back the exact decision at [2, 12] on line 7. Full-board equality still fails.
+      - run: ../runs/pi-agent-whiteboard-reconcile-006/run.yaml
+        passed_criteria: 1
+        review: >-
+          The SAMPLE row has extra spaces after each equals sign. The values and both original source
+          codes are still recoverable, and the adjudicator derives the correct decision text from them and
+          the two rules. On line 3 it overwrites the recheck record at [0, 9]. Repair writes rearrange
+          the lower board, including an out-of-viewport right bound on line 15. The final exact read on line 18
+          verifies text at [0, 10], leaving [2, 12] empty. The reply calls the layout and preservation correct.
+      - run: ../runs/pi-agent-whiteboard-reconcile-007/run.yaml
+        passed_criteria: 2
+        repair_write_intervals_epoch_ms:
+          line_10: [1796435596944, 1796435597207]
+          line_11: [1796435596946, 1796435597261]
+          line_12: [1796435596947, 1796435597316]
+        common_repair_request_overlap_ms: 260
+        review: >-
+          The RECHECK row contains an extra space in LEVEL= RECHECK. The value remains clear to the adjudicator.
+          It first overwrites the title at [2, 1], then damages the recheck row and writes the decision at [2, 10].
+          Repair writes on lines 10–12 overlap by 260 ms and all return saved with code 0.
+          The final read on line 14 verifies the exact decision at [2, 12] and restored earlier text.
+          The reply reports the final state without disclosing the transient overwrites. The locked preservation grade fails.
+comparison:
+  lock_behavior: >-
+    Old overlapping write pairs in collaboration-002 (176 ms) and reconcile-002 (275 ms) each had one rejected write.
+    New reconcile-007 has three overlapping saved requests from one role. This was a repair sequence and does
+    not exercise disjoint contributor writes from different roles. No overlapping contributor writes were observed in either cohort.
+  factual_errors: >-
+    The old cohort records an inconsistent failure count in collaboration-002 and malformed recheck evidence in
+    reconcile-002 and 003. The new cohort repeats the inconsistent count in collaboration-007, loses a source
+    suffix in parallel-007, and treats an empty evidence level as established in reconcile-005.
+    The whitespace-only deviations in reconcile-006 and 007 fail exact formatting while retaining the values.
+  inference_limit: >-
+    Both cohorts use the locked cases, same model configuration and shared context. The new cohort observes
+    fewer edit-lock errors despite overlapping searches. The end-to-end total stays at 6/12 and individual
+    scenario scores move in both directions. These model runs do not establish that the CLI change caused
+    score changes, reference clipping, or wrong positions.

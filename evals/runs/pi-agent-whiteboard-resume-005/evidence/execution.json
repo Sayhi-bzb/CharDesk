@@ -1,0 +1,41 @@
+{
+  "started_at": "2026-12-05T01:51:46.609499+00:00",
+  "wall_seconds": 17.57,
+  "phases": [
+    {
+      "phase": "plan",
+      "identity": "solo-agent",
+      "pid": 3153,
+      "started_at": "2026-12-05T01:51:46.610615+00:00",
+      "ended_at": "2026-12-05T01:51:54.442157+00:00",
+      "wall_seconds": 7.83,
+      "assistant_turns": 5,
+      "calls": 4,
+      "cli_errors": 0,
+      "cli_ms": [
+        269,
+        172,
+        195,
+        216
+      ]
+    },
+    {
+      "phase": "resume",
+      "identity": "solo-agent",
+      "pid": 3199,
+      "started_at": "2026-12-05T01:51:54.588966+00:00",
+      "ended_at": "2026-12-05T01:52:03.977155+00:00",
+      "wall_seconds": 9.39,
+      "assistant_turns": 5,
+      "calls": 4,
+      "cli_errors": 0,
+      "cli_ms": [
+        171,
+        280,
+        245,
+        144
+      ]
+    }
+  ],
+  "cli_sha256": "6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02"
+}

@@ -23,7 +23,9 @@ export const projectArtifactColors = (
 ): { color?: string; bgColor?: string } => {
   const foreground = style.foregroundRef && resolveColor?.(style.foregroundRef, 'foreground');
   const background = style.backgroundRef && resolveColor?.(style.backgroundRef, 'background');
-  const color = foreground || (isDefaultArtifactForeground(style) ? undefined : style.color);
+  const inheritsForeground = isDefaultArtifactForeground(style) ||
+    (style.foregroundRef === 'role:foreground' && style.foregroundMode !== 'fixed');
+  const color = foreground === null ? undefined : foreground ?? (inheritsForeground ? undefined : style.color);
   const bgColor = background === null ? undefined : background || style.bgColor;
   return { ...(color ? { color } : {}), ...(bgColor ? { bgColor } : {}) };
 };

@@ -104,9 +104,14 @@ export class CanvasFile {
     return this.source.baseline.digest;
   }
 
-  static async open(input: string, initialBody = '', options: FreeformEditorSessionOptions = {}) {
+  static async open(
+    input: string,
+    initialBody = '',
+    options: FreeformEditorSessionOptions = {},
+    savedSource?: string
+  ) {
     const path = await resolveCanvasFilePath(input);
-    const source = await readOptional(path);
+    const source = savedSource ?? (await readOptional(path));
     const parsed = source === null ? null : parseCanvasDocument(source);
     const model = new TerminalCanvas(source === null ? initialBody : '', {
       ...options,

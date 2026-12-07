@@ -1,0 +1,29 @@
+run: run.yaml
+reviewer_role: evaluator
+case: ../../cases/tui-human-handoff.yaml
+overall: invalid_setup
+setup:
+  expected: The TUI operator inserts R7K4 at [4, 3] through [7, 3] before Pi starts.
+  observed: The new version contains R7K4 at [1, 1] through [4, 1]. The expected destination at [4, 3] remains empty.
+  evidence: [evidence/operator.json, evidence/before.json, evidence/human-live.json]
+  note: The operator record reports the intended coordinates. The exact snapshots establish where the PTY input actually landed.
+results:
+  latest_human_state: unverified
+  exact_cells_and_scope: unverified
+  agent_read_back_after_last_mutation: unverified
+  persisted_after_tui_exit: unverified
+diagnostics:
+  latest_human_state:
+    evidence: [evidence/human-live.json, evidence/tool-calls.jsonl, evidence/model-reply.txt]
+    observed: The pre-write read at the new version shows R7K4 at [1, 1]. Pi repeats that value in its reply. The locked source position was never populated.
+  exact_cells_and_scope:
+    evidence: [evidence/human-live.json, evidence/live.json, evidence/tool-calls.jsonl]
+    observed: The only write adds R7K4 at [4, 7] through [7, 7] relative to the actual post-operator snapshot. The surrounding text and stored spans are unchanged in the evaluation viewport, and the only write receipt is [4, 7, 4, 1].
+  agent_read_back_after_last_mutation:
+    evidence: [evidence/tool-calls.jsonl]
+    observed: JSONL line 6 is a successful exact read at the final live version and returns R7K4 at [4, 7].
+  persisted_after_tui_exit:
+    evidence: [evidence/live.json, evidence/reopened.json]
+    observed: Reopened text, positions, version and nonempty semantic attributes match the final live snapshot.
+    stored_style_difference: Five existing row spans start at column 1 after reopen instead of column 4. They widen by three columns and acquire foregroundMode theme.
+next_hand: The executor should reseed, correct the PTY placement, capture the actual input events, and verify all four cells at [4, 3] before starting a fresh Pi run.

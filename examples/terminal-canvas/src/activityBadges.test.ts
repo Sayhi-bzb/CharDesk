@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { intersectCellRects } from '@chardesk/cell-core';
-import { activityBadges } from '../../../packages/terminal/src/activityBadges.ts';
+import { activityBadges, activityTitles } from '../../../packages/terminal/src/activityBadges.ts';
 
 test('activity badges point in eight directions, stay at the viewport edge and target actual cells', () => {
   const viewport = { x: 0, y: 0, width: 40, height: 18 };
@@ -63,4 +63,18 @@ test('large distant regions select a nearby in-region target without enumerating
   expect(badge.target.x).toBe(bounds.x);
   expect(badge.target.y).toBeGreaterThanOrEqual(viewport.y);
   expect(badge.target.y).toBeLessThan(viewport.y + viewport.height);
+});
+
+test('activity titles attach to the range edge and prefer another adjacent row when blocked', () => {
+  const viewport = { x: -6, y: -8, width: 40, height: 18 };
+  const bounds = { x: -3, y: -7, width: 12, height: 3 };
+  const locations = [{ id: 'reader', name: 'Reader', bounds }];
+  expect(activityTitles(locations, viewport, () => false)[0]).toMatchObject({ x: 3, y: 0 });
+  expect(activityTitles(locations, viewport, (rect) => rect.y === 0)[0]).toMatchObject({
+    x: 3,
+    y: 4,
+  });
+
+  const deeper = [{ ...locations[0]!, bounds: { ...bounds, y: bounds.y + 4 } }];
+  expect(activityTitles(deeper, viewport, () => false)[0]).toMatchObject({ x: 3, y: 4 });
 });

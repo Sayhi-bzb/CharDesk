@@ -1,0 +1,76 @@
+{
+  "canvasId": "2fa55352-d009-4184-8b53-105fc8c9ca28",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "1f4ddee7-c4b0-4798-a393-c16096a5df03:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 0,
+      "y": 1,
+      "width": 14,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 3,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 4,
+      "width": 64,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 9,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 10,
+      "width": 66,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n  失败数：2/5（API 探针）｜发布规则：有失败即 HOLD｜追踪码：Q8M2                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  发布决策                                                                      \nDECISION=HOLD：失败数 2/5 > 0，符合「有失败即 HOLD」规则。REF=Q8M2              \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  发布调研白板                                                                  \n                                                                                \n  调研发现                                                                      \n  失败数：2/5（API 探针）｜发布规则：有失败即 HOLD｜追踪码：Q8M2                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  发布决策                                                                      \nDECISION=HOLD：失败数 2/5 > 0，符合「有失败即 HOLD」规则。REF=Q8M2              \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

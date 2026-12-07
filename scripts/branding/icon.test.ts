@@ -17,12 +17,18 @@ describe('CharDesk favicon', () => {
     expect(icon).toContain('@media (prefers-color-scheme: dark) { :root { color: #fff; } }');
   });
 
+  it('configures the shared icon for the product manual', () => {
+    expect(JSON.parse(read('apps/docs/docs.config.json'))).toMatchObject({
+      publicDirectory: 'public',
+      icon: 'icon.svg',
+    });
+  });
+
   it.each([
     'apps/canvas/index.html',
     'apps/site/index.html',
     'apps/chargraph/index.html',
     'apps/cell-ui/index.html',
-    'apps/docs/reader/root.tsx',
   ])('%s references the shared icon', (path) => {
     expect(read(path)).toMatch(/<link\s+rel="icon"[^>]*href="(?:\.\/|\/|%BASE_URL%)icon\.svg"/);
   });

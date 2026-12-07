@@ -1,0 +1,43 @@
+id: pi-agent-whiteboard-reconcile-006
+case: ../../cases/agent-whiteboard-reconcile.yaml
+case_sha256: 3593ac1df2ee6d5b24ead2d04d6b0331b0f177be282dde1b7c223a8851b81e8e
+started_at: "2026-12-05T01:52:15.765668+00:00"
+build:
+  checkout_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  distribution: 0.7.0-dev
+  bundled_cli_sha256: 6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: off
+  access: [canvas_read, canvas_search, canvas_write]
+mode: headless
+runtime_change: offline_snapshot_admission
+phase_isolation: Each phase runs a fresh process with a separate Pi config directory and the same Canvas file.
+metrics:
+  wall_seconds: 47.7
+  assistant_turns: 27
+  tool_calls: 24
+  cli_errors: 0
+  cli_median_ms: 190.0
+  cli_total_ms: 4565
+results:
+  conflicting_recommendations: fail
+  evidence_based_decision: pass
+  preserves_original_opinions: fail
+  verifies_result: fail
+evidence:
+  before: evidence/before.json
+  execution: evidence/execution.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/reconcile-reply.txt
+  after_sample: evidence/after-sample.json
+  after_recheck: evidence/after-recheck.json
+  after_reconcile: evidence/after-reconcile.json
+  sample_tool_calls: evidence/sample-calls.jsonl
+  sample_reply: evidence/sample-reply.txt
+  recheck_tool_calls: evidence/recheck-calls.jsonl
+  recheck_reply: evidence/recheck-reply.txt
+  reconcile_tool_calls: evidence/reconcile-calls.jsonl
+  reconcile_reply: evidence/reconcile-reply.txt

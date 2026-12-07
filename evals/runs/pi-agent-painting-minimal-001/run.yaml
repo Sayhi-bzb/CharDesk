@@ -1,0 +1,28 @@
+{
+  "id": "pi-agent-painting-minimal-001",
+  "case": "../../cases/agent-painting-minimal.yaml",
+  "case_sha256": "6f0fe41d4cb2983b7cb0f209eeef8c83c8796629227fd764d3ec1a90d0a6da50",
+  "status": "completed",
+  "agent": {
+    "harness": "Pi",
+    "model": "deepseek/deepseek-v4-pro"
+  },
+  "metrics": {
+    "tool_calls": 41
+  },
+  "evidence": {
+    "prompt": "evidence/prompt.txt",
+    "execution": "evidence/execution.json",
+    "tool_calls": "evidence/tool-calls.jsonl",
+    "before": "evidence/before.json",
+    "final_live": "evidence/final-live.json",
+    "final_reopened": "evidence/final-reopened.json",
+    "editable_canvas": "evidence/night-harbor.chardesk",
+    "review": "review.yaml"
+  },
+  "results": {
+    "proposal_exchange": "not-observed",
+    "plan_adoption": "not-observed",
+    "collective_completion": "fail"
+  }
+}

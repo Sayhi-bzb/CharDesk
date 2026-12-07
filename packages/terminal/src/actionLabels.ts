@@ -17,6 +17,7 @@ export const terminalActionLabels: Readonly<Record<string, string>> = {
   export: 'Export',
   sources: 'Source',
   inspector: 'Style',
+  shape: 'Shape',
   navigation: 'Selection and navigation',
   'context-menu': 'Context menu',
   copy: 'Copy',

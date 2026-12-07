@@ -20,7 +20,9 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
   assert.deepEqual(readTool.inputSchema.properties.format.enum, ['markdown', 'text', 'image']);
   assert.equal(readTool.inputSchema.properties.format.default, 'markdown');
   assert.ok(readTool.inputSchema.properties.viewport);
-  assert.deepEqual(readTool.outputSchema.oneOf[0].properties.level.enum, ['exact', 'projection', 'density']);
+  assert.deepEqual(readTool.inputSchema.properties.scope.enum, ['canvas']);
+  assert.deepEqual(readTool.outputSchema.oneOf[0].properties.level.enum, ['exact', 'overview', 'projection', 'density']);
+  assert.ok(readTool.outputSchema.oneOf[0].properties.regions);
   assert.ok(readTool.outputSchema.oneOf[0].properties.markdownBlock);
   assert.equal(readTool.inputSchema.properties.bounds, undefined);
   assert.ok(writeTool.inputSchema.properties.sourceRef);
@@ -68,21 +70,23 @@ test('MCP reports page readiness errors without closing its transport', async (t
 });
 
 
-test('stdio carries Markdown and attribute spans through the public read contract', async t => {
+test('stdio carries Markdown, clipping notes and attribute spans through the public read contract', async t => {
   const f = await fixture(t);
   const viewport = [3, 2, 1, 1];
   const nextViewport = [3, 3, 1, 1];
+  const rightViewport = [3, 2, 2, 1];
   const content = '**A**';
   const spans = [{ x: 3, y: 2, width: 1, attributes: { semantics: { bold: true } } }];
-  const resultData = { ...readResult, viewport, nextViewport, content, spans };
+  const resultData = { ...readResult, viewport, nextViewport, clipped: { right: true }, rightViewport, content, spans };
+  const note = '… Content continues to the right. Read with viewport=[3,2,2,1].';
   const overflow = { ok: false, code: 'read_limit', message: 'Read a smaller viewport.', nextViewport: viewport };
   await f.page({ reply: ({ params }) => params.input.viewport[2] > 300
     ? overflow
-    : { ...resultData, contentBlocks: [{ type: 'text', text: content }] } });
+    : { ...resultData, contentBlocks: [{ type: 'text', text: content }, { type: 'note', text: note }] } });
   const client = await f.client();
   await client.listTools();
   const result = await client.callTool({ name: 'canvas_read', arguments: { level: 'exact', viewport, include: ['semantics'] } });
-  assert.deepEqual(result.content, [{ type: 'text', text: content }]);
+  assert.deepEqual(result.content, [{ type: 'text', text: content }, { type: 'text', text: note }]);
   assert.deepEqual(result.structuredContent, resultData);
   const failed = await client.callTool({ name: 'canvas_read', arguments: { level: 'exact', viewport: [3, 2, 301, 1] } });
   assert.equal(failed.isError, true);

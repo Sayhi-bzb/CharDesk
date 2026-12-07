@@ -1,0 +1,8 @@
+{
+  "sparse_padding_plain": true,
+  "intentional_bold_spaces_survive": true,
+  "sparse_roundtrip": true,
+  "handoff_roundtrip": true,
+  "europe_bold_exact": true,
+  "handoff_matches_original_live_text": true
+}

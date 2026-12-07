@@ -3,6 +3,7 @@ import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
+  createCanvasStyleResolver,
   importCodexTheme,
   listCodexThemes,
   MAX_CODEX_THEME_BYTES,
@@ -10,7 +11,8 @@ import {
   type CodexThemeSelection,
 } from '@chardesk/chargraph/profile';
 import { splitGraphemes } from '@chardesk/protocol';
-import type { KeyEvent } from '@opentui/core';
+import { RGBA, type KeyEvent } from '@opentui/core';
+import { nativeMarkdownForeground } from './appearance.ts';
 import type { CanvasSurface, TerminalPanel } from './surface.ts';
 import { createTerminalMarkdownOptions } from './text.ts';
 
@@ -157,20 +159,27 @@ export class TerminalMarkdownThemeSettings {
           this.surface.sharedMarkdownTheme,
           canvasColors
         ),
-    }).then(
-      (preview) => {
-        if (!this.#current(panel, request)) return;
-        panel.preview = { ...preview, background: preview.palette.background, offset: 0, left: 0 };
-        this.#canApply = true;
-        this.refresh();
-      },
-      () => {
-        if (!this.#current(panel, request)) return;
-        panel.preview = undefined;
-        panel.error = this.surface.t('Could not preview Markdown theme');
-        this.refresh();
+    }).then(async (preview) => {
+      let resolveForeground: NonNullable<TerminalPanel['preview']>['resolveForeground'];
+      if (draft.kind === 'auto' && !appearance.palette && !this.surface.sharedMarkdownTheme) {
+        const resolve = await createCanvasStyleResolver({ ...profile, canvasTheme: draft }, {
+          themeMode: mode, canvasColors: preview.palette, theme: appearance.hostContentTheme,
+          automaticSyntaxForeground: foreground, inheritTerminalColors: true,
+        });
+        const nativeForeground = RGBA.defaultForeground();
+        resolveForeground = (reference) => resolve(reference, 'foreground') === null
+          ? nativeMarkdownForeground(reference, nativeForeground) : undefined;
       }
-    );
+      if (!this.#current(panel, request)) return;
+      panel.preview = { ...preview, background: preview.palette.background, resolveForeground, offset: 0, left: 0 };
+      this.#canApply = true;
+      this.refresh();
+    }).catch(() => {
+      if (!this.#current(panel, request)) return;
+      panel.preview = undefined;
+      panel.error = this.surface.t('Could not preview Markdown theme');
+      this.refresh();
+    });
   }
   #highlight() {
     const panel = this.#panel!;

@@ -90,7 +90,7 @@ export class MutationPresentation {
         : Math.min(
             6000,
             Math.max(
-              { write: 1800, render: 2400, erase: 2600, fill: 2300 }[event.kind],
+              { write: 1800, render: 2400, erase: 2600, fill: 2300, code: 2400 }[event.kind],
               this.units * 350
             )
           );

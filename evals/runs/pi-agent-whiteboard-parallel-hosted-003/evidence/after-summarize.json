@@ -1,0 +1,142 @@
+{
+  "canvasId": "8898726e-489f-46a6-aa5b-1ced7a072300",
+  "viewport": [
+    0,
+    0,
+    78,
+    13
+  ],
+  "version": "9de97396-57fa-46eb-b2f0-5d47ca764914:3",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 46,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 4,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 15,
+      "y": 4,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 40,
+      "y": 4,
+      "width": 13,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 54,
+      "y": 4,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 15,
+      "y": 9,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 24,
+      "y": 9,
+      "width": 13,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 38,
+      "y": 9,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9                                \n                                                                              \n                                                                              \n                                                                              ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,78,13] · exact\n                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9                                \n                                                                              \n                                                                              \n                                                                              "
+    }
+  ]
+}

@@ -21,31 +21,6 @@ pub extern "C" fn tachyonfx_version() -> u32 {
 }
 
 #[no_mangle]
-pub extern "C" fn read_new() -> u32 {
-    EFFECTS.with(|state| {
-        let mut state = state.borrow_mut();
-        if state.pulses.len() >= 8 {
-            return 0;
-        }
-        let id = state.next;
-        state.next = state.next.checked_add(1).unwrap_or(1);
-        let effect = fx::sequence(&[
-            fx::fade_to_fg(Color::White, 180),
-            fx::prolong_start(280, fx::fade_from_fg(Color::White, 740)),
-        ]);
-        state.pulses.insert(
-            id,
-            Pulse {
-                effect,
-                buffer: Buffer::empty(Rect::new(0, 0, 1, 1)),
-                tail: None,
-            },
-        );
-        id
-    })
-}
-
-#[no_mangle]
 pub extern "C" fn write_new(units: u32, milliseconds: u32) -> u32 {
     if units == 0 || units > 4096 || milliseconds == 0 || milliseconds > 15_000 {
         return 0;
@@ -132,31 +107,6 @@ pub extern "C" fn write_tail(id: u32, index: u32) -> f32 {
             .tail
             .as_ref()
             .map_or(0.0, |(_, buffer)| 1.0 - brightness(buffer[(x, 0)].fg))
-    })
-}
-
-#[no_mangle]
-pub extern "C" fn read_tick(id: u32, milliseconds: u32) -> f32 {
-    EFFECTS.with(|state| {
-        let mut state = state.borrow_mut();
-        let Some(pulse) = state.pulses.get_mut(&id) else {
-            return -1.0;
-        };
-        pulse.buffer[(0, 0)].set_fg(Color::Black);
-        pulse.effect.process(
-            Duration::from_millis(milliseconds.min(60_000)),
-            &mut pulse.buffer,
-            Rect::new(0, 0, 1, 1),
-        );
-        if pulse.effect.done() {
-            state.pulses.remove(&id);
-            return -1.0;
-        }
-        match pulse.buffer[(0, 0)].fg {
-            Color::Rgb(red, _, _) => red as f32 / 255.0,
-            Color::White => 1.0,
-            _ => 0.0,
-        }
     })
 }
 

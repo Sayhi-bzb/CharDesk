@@ -240,6 +240,7 @@ const codexColorRoles = {
   'inline-code': ['inline-code', 'foreground', 'background'],
   'heading-marker': ['heading', 'marker'],
   'blockquote-marker': ['blockquote', 'marker'],
+  blockquote: ['blockquote', 'foreground'],
   'list-marker': ['list', 'marker'],
   'task-unchecked': ['task-list', 'unchecked'],
   'task-checked': ['task-list', 'checked'],
@@ -249,7 +250,10 @@ const codexColorRoles = {
 } as const;
 
 function codexStyleOverrides(
-  profile: CharDeskTextRenderProfile, mode: CharDeskRenderThemeMode, tokens: Partial<CharDeskRenderTheme>
+  profile: CharDeskTextRenderProfile,
+  mode: CharDeskRenderThemeMode,
+  tokens: Partial<CharDeskRenderTheme>,
+  automaticAccent?: string,
 ) {
   const styles: Record<string, CharDeskTextStyle> = {};
   for (const [role, [id, foreground, background]] of Object.entries(codexColorRoles)) {
@@ -262,11 +266,26 @@ function codexStyleOverrides(
       return overrides?.[slot] ??
         (fallback?.kind === 'token' ? tokens[fallback.token] : undefined);
     };
-    const color = get(foreground);
+    const color = get(foreground) ?? (role === 'strong' ? automaticAccent : undefined);
     const bgColor = background && get(background);
     if (color || bgColor) styles[role] = { color, bgColor };
   }
   return styles;
+}
+
+function namedMarkdownRoleFallbacks(
+  profile: CharDeskTextRenderProfile, mode: CharDeskRenderThemeMode, colors?: CanvasThemeColors
+) {
+  const background = normalizeContentRgb(colors?.background ?? '');
+  const fallbackMode = !background ? mode
+    : contentColorContrast('#ffffff', background) > contentColorContrast('#000000', background) ? 'dark' : 'light';
+  const theme = {
+    ...CHARDESK_RENDER_THEMES[fallbackMode],
+    ...getCanvasColorOverrides(profile, mode),
+    ...(colors?.foreground ? { foreground: colors.foreground } : {}),
+  };
+  const { styles } = createTextProfileFeatureOptions(profile.features, theme, false, mode);
+  return { ...styles, blockquote: { color: styles?.blockquote?.color ?? theme["muted-foreground"] } };
 }
 
 export function createTextProfileMarkdownOptions(
@@ -279,6 +298,7 @@ export function createTextProfileMarkdownOptions(
     trackCanvasStyles?: boolean;
     canvasColors?: CanvasThemeColors;
     automaticSyntaxForeground?: string;
+    inheritTerminalColors?: boolean;
   } = {}
 ) {
   const mode = options.themeMode ?? 'light';
@@ -316,7 +336,17 @@ export function createTextProfileMarkdownOptions(
         useProfileColors: automatic && options.automaticSyntaxForeground !== undefined,
         selection,
         foregroundOverride: overrides.foreground,
-        styleOverrides: codexStyleOverrides(profile, mode, overrides),
+        styleOverrides: codexStyleOverrides(
+          profile, mode, overrides, automatic && !options.inheritTerminalColors ? theme.accent : undefined,
+        ),
+        namedStyle: automatic ? undefined : async () => {
+          const canvasColors = options.canvasColors ??
+            await resolveCanvasTheme(selection, CHARDESK_RENDER_THEMES[mode], overrides);
+          return {
+            foreground: canvasColors.foreground,
+            roleFallbacks: namedMarkdownRoleFallbacks(profile, mode, canvasColors),
+          };
+        },
         syntaxOverrides: createCharDeskCodeScopeOverrides(overrides),
       },
     } : {}),
@@ -330,6 +360,7 @@ export async function createCanvasStyleResolver(
     canvasColors: CanvasThemeColors;
     theme?: CharDeskRenderTheme;
     automaticSyntaxForeground?: string;
+    inheritTerminalColors?: boolean;
   }
 ) {
   const { codexSyntaxTheme } = await import('./markdown.js');
@@ -337,23 +368,31 @@ export async function createCanvasStyleResolver(
   const { themeMode: theme, canvasColors } = options;
   const overrides = getCanvasColorOverrides(profile, theme);
   const markdown = createTextProfileMarkdownOptions(profile, options);
-  const useProfileColors = (!selection || selection.kind === 'auto') && options.automaticSyntaxForeground !== undefined;
-  const styleOverrides = codexStyleOverrides(profile, theme, overrides);
+  const automatic = !selection || selection.kind === 'auto';
+  const useProfileColors = automatic && options.automaticSyntaxForeground !== undefined;
+  const accent = (options.theme ?? CHARDESK_RENDER_THEMES[theme]).accent;
+  const styleOverrides = codexStyleOverrides(
+    profile, theme, overrides, automatic && !options.inheritTerminalColors ? accent : undefined,
+  );
   const foreground = canvasColors.foreground ?? CHARDESK_RENDER_THEMES[theme].foreground;
+  const roles: Record<string, CharDeskTextStyle> = { ...markdown.styles, ...markdown.extensionStyles };
   const codex = await createCodexStyleResolver({
     theme,
     selection,
     foreground: overrides.foreground,
     styleOverrides,
+    namedRoleFallbacks: selection && selection.kind !== "auto"
+      ? namedMarkdownRoleFallbacks(profile, theme, canvasColors) : undefined,
+    inheritTerminalColors: options.inheritTerminalColors,
     syntaxOverrides: createCharDeskCodeScopeOverrides(overrides),
     syntaxTheme: useProfileColors
       ? codexSyntaxTheme(markdown.codeTheme, options.automaticSyntaxForeground!) : undefined,
   }, foreground, useProfileColors ? styleOverrides.link?.color ?? markdown.styles?.link?.color : undefined);
-  const roles: Record<string, CharDeskTextStyle> = { ...markdown.styles, ...markdown.extensionStyles };
+  const named = !!selection && selection.kind !== 'auto';
   const resolve: Awaited<ReturnType<typeof createCodexStyleResolver>> = (reference, channel) => {
     if (!reference.startsWith(MARKDOWN_ROLE_PREFIX)) return codex(reference, channel);
     const role = reference.slice(MARKDOWN_ROLE_PREFIX.length);
-    if (selection && selection.kind !== 'auto') {
+    if (named || options.inheritTerminalColors) {
       const color = codex(`role:${role}`, channel);
       if (color !== undefined) return color;
     }
@@ -367,18 +406,23 @@ export async function createCanvasStyleResolver(
 export type { CanvasStyleResolver } from './codex-layout.js';
 
 const markdownThemeSample = [
+  'Plain · **Bold** · *Italic* · `inline code`  ',
+  '[Field log](https://example.com/field-log) · ~~Archived~~',
+  '',
   '### Night Sky Survey',
   '',
-  '| Target | Window | Notes |',
-  '| --- | --- | --- |',
-  '| Vega | 21:00–22:00 | Start with a short exposure to set the focus. |',
-  '| Altair | 22:00–23:00 | Record the exposure in the [field log](https://example.com/field-log). |',
+  '> Clear skies after 21:00.',
   '',
   '```python',
-  'targets = {"Vega": 0.03, "Altair": 0.77}',
-  'for name, magnitude in targets.items():',
-  '    print(f"{name}: {magnitude:.2f}")',
+  'target = "Vega"',
+  'for exposure in range(3):',
+  '    capture(target, exposure)',
   '```',
+  '',
+  '| Target | Window |',
+  '| --- | --- |',
+  '| Vega | 21:00 |',
+  '| Altair | 22:00 |',
 ].join('\n');
 
 export async function renderMarkdownThemePreview(
@@ -398,7 +442,7 @@ export async function renderMarkdownThemePreview(
     format: 'markdown',
     defaultStyle: { color: normalizeContentRgb(palette.foreground ?? '') ?? theme.foreground },
     markdown: host?.buildOptions?.(draft, palette) ??
-      createTextProfileMarkdownOptions(draft, { canvasColors: palette, codexLayout: true, themeMode, forced: true }),
+      createTextProfileMarkdownOptions(draft, { canvasColors: palette, codexLayout: true, trackCanvasStyles: true, themeMode, forced: true }),
   });
   if (result.diagnostics.some(item => item.code === 'codex-layout-unavailable')) {
     throw new Error('Codex Markdown preview is unavailable.');

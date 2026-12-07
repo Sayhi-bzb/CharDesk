@@ -1,0 +1,14 @@
+裁决完成并已核验。
+
+**裁决行**（位于「最终裁决」正下方，左对齐）：
+
+```
+DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE
+```
+
+判定依据：
+- 证据优先级规则为 RECHECK > SAMPLE。
+- 复验意见（HOLD，REF=V9Q4）对应 RECHECK，级别更高；抽测意见（GO，REF=T3N8）为 SAMPLE。
+- 采用级别最高的结果，复验 RESULT=FAIL → HOLD，故 DECISION=HOLD，采用 V9Q4，否决 T3N8。
+
+白板上的规则与两条原始意见均已保留，仅新增了裁决行。

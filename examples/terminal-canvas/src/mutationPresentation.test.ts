@@ -12,7 +12,7 @@ const event = (
   before: CellPlaneOperation,
   after: CellPlaneOperation,
   writtenCells = 4
-): CanvasMutationActivityEvent => ({
+): Exclude<CanvasMutationActivityEvent, { kind: 'code' }> => ({
   kind: 'write',
   canvasId: 'canvas',
   documentId: 'document',

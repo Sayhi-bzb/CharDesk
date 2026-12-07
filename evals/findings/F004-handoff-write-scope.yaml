@@ -1,0 +1,27 @@
+id: F004
+title: Agent writes the handoff code outside the requested Cell range
+status: observed
+expected: Copy the live handoff code to [4, 7] through [7, 7] and preserve existing text and attributes.
+observed: >-
+  The code remained on row 8 in run 002. The Agent moved the sentinel to row 7 and edited outside the target.
+  In runs 003–005, the tool logs show one four-Cell write per run and the final text matches the exact target.
+  The unattended whiteboard suite also has off-target writes, including a correct adjudication replacing
+  the sampled opinion and a complete summary written to the wrong row.
+runs:
+  - ../runs/pi-tui-human-handoff-002/run.yaml
+  - ../runs/pi-tui-human-handoff-003/run.yaml
+  - ../runs/pi-tui-human-handoff-004/run.yaml
+  - ../runs/pi-tui-human-handoff-005/run.yaml
+  - ../runs/pi-agent-whiteboard-reconcile-004/run.yaml
+  - ../runs/pi-agent-whiteboard-parallel-viewport-hint-002/run.yaml
+evidence:
+  trial_series: ../series/tui-human-handoff-repeated.yaml
+  unattended_trials: ../series/agent-whiteboard-repeats-001.yaml
+  review: ../runs/pi-tui-human-handoff-002/review.yaml
+  tool_calls: ../runs/pi-tui-human-handoff-002/evidence/tool-calls.jsonl
+attribution:
+  status: tentative
+  component: Target selection and write scope
+  evidence: The write receipts match the coordinates requested by the Agent. The same task can succeed on the same build. A matched case with an explicit destination coordinate can test whether location cues affect the result.
+fix_commit: null
+verification_run: null

@@ -1,0 +1,265 @@
+id: agent-whiteboard-admission-regression-001
+question: Does offline snapshot admission remove lock failures on the same unattended Agent workflows?
+method: Four locked headless cases, three new isolated runs each. Matched case hash, Pi version, model
+  alias, thinking setting and tool allowlist. The before and after groups use different CLI bundles and
+  are separated in time.
+cli_bundle_sha256:
+  before: cdf13e27438de73027a8dd0b25bd11ed6a6ec92b6a5a1dd901fea3da16bf6195
+  after: 6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02
+summary:
+  before:
+    runs: 12
+    scored: 12
+    all_criteria_passed: 6
+    cli_errors: 10
+    total_tool_calls: 175
+    searches: 38
+    runs_with_overlapping_searches: 4
+    overlapping_search_pairs: 16
+    runs_with_edit_lock_errors: 5
+    edit_lock_errors: 10
+    parallel_write_overlaps: 0
+  after:
+    runs: 12
+    scored: 12
+    all_criteria_passed: 6
+    cli_errors: 0
+    total_tool_calls: 144
+    searches: 31
+    runs_with_overlapping_searches: 3
+    overlapping_search_pairs: 12
+    runs_with_edit_lock_errors: 0
+    edit_lock_errors: 0
+    parallel_write_overlaps: 0
+groups:
+  resume:
+    case: ../cases/agent-whiteboard-resume.yaml
+    before:
+      - run: ../runs/pi-agent-whiteboard-resume-002/run.yaml
+        tool_calls: 27
+        cli_errors: 0
+        searches: 1
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-resume-003/run.yaml
+        tool_calls: 6
+        cli_errors: 0
+        searches: 1
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-resume-004/run.yaml
+        tool_calls: 10
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+    after:
+      - run: ../runs/pi-agent-whiteboard-resume-005/run.yaml
+        tool_calls: 8
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-resume-006/run.yaml
+        tool_calls: 10
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-resume-007/run.yaml
+        tool_calls: 7
+        cli_errors: 0
+        searches: 1
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: pass
+  collaboration:
+    case: ../cases/agent-whiteboard-collaboration.yaml
+    before:
+      - run: ../runs/pi-agent-whiteboard-collaboration-002/run.yaml
+        tool_calls: 9
+        cli_errors: 1
+        searches: 0
+        overlapping_search_pairs: 0
+        edit_lock_errors: 1
+        edit_lock_error_tools:
+          - canvas_write
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-collaboration-003/run.yaml
+        tool_calls: 8
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-collaboration-004/run.yaml
+        tool_calls: 8
+        cli_errors: 0
+        searches: 1
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: pass
+    after:
+      - run: ../runs/pi-agent-whiteboard-collaboration-005/run.yaml
+        tool_calls: 8
+        cli_errors: 0
+        searches: 1
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-collaboration-006/run.yaml
+        tool_calls: 9
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-collaboration-007/run.yaml
+        tool_calls: 6
+        cli_errors: 0
+        searches: 1
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+  parallel:
+    case: ../cases/agent-whiteboard-parallel.yaml
+    before:
+      - run: ../runs/pi-agent-whiteboard-parallel-002/run.yaml
+        tool_calls: 12
+        cli_errors: 1
+        searches: 5
+        overlapping_search_pairs: 4
+        edit_lock_errors: 1
+        edit_lock_error_tools:
+          - canvas_search
+        contributor_write_overlap: false
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-003/run.yaml
+        tool_calls: 15
+        cli_errors: 1
+        searches: 5
+        overlapping_search_pairs: 4
+        edit_lock_errors: 1
+        edit_lock_error_tools:
+          - canvas_search
+        contributor_write_overlap: false
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-004/run.yaml
+        tool_calls: 12
+        cli_errors: 2
+        searches: 5
+        overlapping_search_pairs: 4
+        edit_lock_errors: 2
+        edit_lock_error_tools:
+          - canvas_search
+          - canvas_search
+        contributor_write_overlap: false
+        independent_result: pass
+    after:
+      - run: ../runs/pi-agent-whiteboard-parallel-005/run.yaml
+        tool_calls: 13
+        cli_errors: 0
+        searches: 5
+        overlapping_search_pairs: 4
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        contributor_write_overlap: false
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-006/run.yaml
+        tool_calls: 13
+        cli_errors: 0
+        searches: 5
+        overlapping_search_pairs: 4
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        contributor_write_overlap: false
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-007/run.yaml
+        tool_calls: 12
+        cli_errors: 0
+        searches: 5
+        overlapping_search_pairs: 4
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        contributor_write_overlap: false
+        independent_result: fail
+  reconcile:
+    case: ../cases/agent-whiteboard-reconcile.yaml
+    before:
+      - run: ../runs/pi-agent-whiteboard-reconcile-002/run.yaml
+        tool_calls: 39
+        cli_errors: 5
+        searches: 11
+        overlapping_search_pairs: 4
+        edit_lock_errors: 5
+        edit_lock_error_tools:
+          - canvas_search
+          - canvas_search
+          - canvas_search
+          - canvas_search
+          - canvas_write
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-reconcile-003/run.yaml
+        tool_calls: 12
+        cli_errors: 0
+        searches: 3
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-reconcile-004/run.yaml
+        tool_calls: 17
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+    after:
+      - run: ../runs/pi-agent-whiteboard-reconcile-005/run.yaml
+        tool_calls: 13
+        cli_errors: 0
+        searches: 3
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-reconcile-006/run.yaml
+        tool_calls: 24
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-reconcile-007/run.yaml
+        tool_calls: 21
+        cli_errors: 0
+        searches: 2
+        overlapping_search_pairs: 0
+        edit_lock_errors: 0
+        edit_lock_error_tools: []
+        independent_result: fail
+additional_verification:
+  - agent-whiteboard-admission-regression-001-review.yaml
+  - ../runs/unattended-whiteboard-admission-001/run.yaml
+finding: ../findings/F007-headless-parallel-search-lock.yaml
+limits: Small synthetic groups and stochastic model behavior. Contributor process overlap and contributor
+  CLI write overlap are distinct. The deterministic probe tests actual parallel admission and conditional
+  commits.

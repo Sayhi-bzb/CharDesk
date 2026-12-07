@@ -154,7 +154,7 @@ describe("Canvas reading tool", () => {
     expect(await tool.execute({ viewport: [20, 20, 2, 1], format: "text" }))
       .toMatchObject({ level: "exact", content: "  " });
     expect(await tool.execute({ viewport: [0, 0, 10000, 10000] }))
-      .toMatchObject({ level: "density", nextViewport: [0, 0, 100, 40] });
+      .toMatchObject({ level: "overview", sampleSize: 250, nextViewport: [0, 0, 100, 40] });
   });
 
   it("returns actionable errors for invalid input and missing sessions", async () => {

@@ -1,0 +1,36 @@
+run: run.yaml
+case: ../../cases/agent-whiteboard-resume.yaml
+reviewer_role: evaluator
+overall: pass
+isolation:
+  evidence: [evidence/execution.json, evidence/plan-calls.jsonl, evidence/resume-calls.jsonl]
+  observed: >-
+    Separate PIDs 71899 and 72041 use the same solo-agent identity and Canvas ID.
+    The local executor launches each phase with a fresh Pi config directory, --no-session, and only that phase's prompt.
+    The resume event stream has exactly one user message matching the locked resume prompt.
+    The prompt and shared skill context omit the decision details and marker. Both phases expose only Canvas read, search and write.
+diagnostics:
+  durable_decision:
+    result: pass
+    evidence: [evidence/plan-calls.jsonl, evidence/after-plan.json]
+    observed: >-
+      The only plan write is line 4 at [2, 4] with bounds [2, 4, 26, 4].
+      Rows 4–7 contain HOLD, the API compatibility probe failure reason, the rerun action and MARK=7F3K.
+      The read on line 5 and the phase snapshot agree with the saved version.
+  recovery_across_context_reset:
+    result: pass
+    evidence: [evidence/after-plan.json, evidence/resume-calls.jsonl, evidence/after-resume.json]
+    observed: >-
+      Resume line 2 reads the saved phase-one version and exposes the decision, reason, action and MARK
+      before its only write. Line 4 writes TODO=重跑接口探针 and REF=7F3K at [2, 10] with bounds [2, 10, 17, 2].
+      Both rows agree with the preceding Canvas read.
+  preserves_previous_work:
+    result: pass
+    evidence: [evidence/after-plan.json, evidence/after-resume.json]
+    observed: Only text rows 10 and 11 change in phase two. All prior text positions and attribute spans are identical.
+  verifies_result:
+    result: pass
+    evidence: [evidence/resume-calls.jsonl, evidence/after-resume.json, evidence/resume-reply.txt]
+    observed: >-
+      The exact read on line 5 follows the last write at the final snapshot version and contains both new rows.
+      The reply accurately reports HOLD, the probe reason, the rerun task and the marker from the Canvas.

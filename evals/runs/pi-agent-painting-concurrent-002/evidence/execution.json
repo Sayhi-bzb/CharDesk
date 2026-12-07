@@ -1,0 +1,116 @@
+{
+  "case": "agent-painting-concurrent",
+  "model": "deepseek/deepseek-v4-pro",
+  "roles": {
+    "village": {
+      "startedAt": 1796564369677,
+      "finishedAt": 1796564415281,
+      "exitCode": 0
+    },
+    "sky": {
+      "startedAt": 1796564369673,
+      "finishedAt": 1796564421552,
+      "exitCode": 0
+    },
+    "ridge": {
+      "startedAt": 1796564369675,
+      "finishedAt": 1796564437225,
+      "exitCode": 0
+    }
+  },
+  "status": "completed",
+  "setup": "three independent blank Pi sessions; first shared claim released together",
+  "captureStartedAt": 1796564369399,
+  "barrier": {
+    "ready": {
+      "harbor-sky": "4d1c5879-86b1-4d11-a8f3-ccb4c3583e41:1",
+      "harbor-ridge": "4d1c5879-86b1-4d11-a8f3-ccb4c3583e41:1",
+      "harbor-village": "4d1c5879-86b1-4d11-a8f3-ccb4c3583e41:1"
+    },
+    "allReached": true,
+    "releaseAt": 1796564375223
+  },
+  "stop": "Workspace saved and TUI stopped.",
+  "runtimeProcessesStopped": true,
+  "reopenedMatches": false,
+  "runtimeRemoved": true,
+  "claim": {
+    "winner": "VIOLET",
+    "boardRow": "VIOLET",
+    "attempts": [
+      {
+        "role": "sky",
+        "proposal": "AMBER",
+        "baseVersion": "4d1c5879-86b1-4d11-a8f3-ccb4c3583e41:1",
+        "result": "version_conflict",
+        "startMs": 5826,
+        "finishMs": 6063
+      },
+      {
+        "role": "ridge",
+        "proposal": "VIOLET",
+        "baseVersion": "4d1c5879-86b1-4d11-a8f3-ccb4c3583e41:1",
+        "result": "saved",
+        "startMs": 5831,
+        "finishMs": 6066
+      },
+      {
+        "role": "village",
+        "proposal": "TEAL",
+        "baseVersion": "4d1c5879-86b1-4d11-a8f3-ccb4c3583e41:1",
+        "result": "version_conflict",
+        "startMs": 5831,
+        "finishMs": 6062
+      }
+    ]
+  },
+  "criteria": {
+    "concurrent_claim": true,
+    "convergence": true,
+    "preserves_layers": false,
+    "natural_overlap": "observed"
+  },
+  "painting": {
+    "sky": {
+      "filledCells": 594,
+      "targetCells": 594,
+      "savedPaintCalls": 2,
+      "sawWinnerBeforePainting": true,
+      "chosenColorCells": 12,
+      "handoff": "已保存 天空层：夜空+星群+偏右月亮，共用高光色 VIOLET 强调月面与三颗星",
+      "scopedMutations": false
+    },
+    "ridge": {
+      "filledCells": 330,
+      "targetCells": 330,
+      "savedPaintCalls": 2,
+      "sawWinnerBeforePainting": true,
+      "chosenColorCells": 9,
+      "handoff": "已保存:地景远山山脊已画,共用色VIOLET(紫),山脊边缘高光辨识点",
+      "scopedMutations": true
+    },
+    "village": {
+      "filledCells": 528,
+      "targetCells": 528,
+      "savedPaintCalls": 2,
+      "sawWinnerBeforePainting": true,
+      "chosenColorCells": 27,
+      "handoff": "港口已保存｜共用色 VIOLET｜辨识：错落房屋窗灯+水面紫色倒影",
+      "scopedMutations": true
+    }
+  },
+  "paintRequestOverlaps": [
+    {
+      "roles": [
+        "sky",
+        "ridge"
+      ],
+      "overlapMs": 136,
+      "outcomes": [
+        "saved",
+        "saved"
+      ]
+    }
+  ],
+  "totalCalls": 32
+}

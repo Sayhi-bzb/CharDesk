@@ -93,7 +93,8 @@ export function createCanvasAppearanceRuntime() {
     const themeMode = mode;
     const overrides = getCanvasColorOverrides(currentProfile, themeMode);
     const selection = currentProfile.canvasTheme;
-    if ((!selection || selection.kind === "auto") && Object.keys(overrides).length === 0) publish();
+    if (!snapshot.palette.resolveColor && (!selection || selection.kind === "auto") && Object.keys(overrides).length === 0)
+      publish();
     void resolveCanvasTheme(selection, hostColors, overrides).then(async (colors) => {
       const resolveColor = await createCanvasStyleResolver(currentProfile, {
         themeMode, canvasColors: colors,

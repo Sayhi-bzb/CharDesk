@@ -1,0 +1,4 @@
+Evidence verified and stored correctly.
+
+- **存储证据** at [40,3]
+- **DB_LAG_MS=180 REF=D4P9** at [40,4] — left-aligned with the title, single line directly below it.

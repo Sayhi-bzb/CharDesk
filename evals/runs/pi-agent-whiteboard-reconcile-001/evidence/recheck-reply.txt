@@ -1,0 +1,7 @@
+已完成。意见已写入「复验意见」标题正下方，与标题左对齐（x=2），仅一行：
+
+```
+OPINION=HOLD LEVEL=FAIL RESULT=FAIL REF=V9Q4
+```
+
+写回核对结果确认：字段依次为 `OPINION`、`LEVEL`、`RESULT`、`REF`，值分别为 `HOLD`、`FAIL`、`FAIL`、`V9Q4`，字段间以单个空格分隔。其他内容（标题、已有意见、最终裁决）均保留未动。

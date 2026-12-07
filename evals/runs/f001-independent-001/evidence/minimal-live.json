@@ -1,0 +1,51 @@
+{
+  "canvasId": "39929c8b-8ff7-45a8-b4bf-6fcab512f905",
+  "viewport": [
+    0,
+    0,
+    6,
+    2
+  ],
+  "version": "d3d9bb4e-7f4c-4d3d-9438-697b7b68bb40:5",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "attributes": {
+        "semantics": {
+          "bold": true
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 1,
+      "width": 1,
+      "attributes": {
+        "semantics": {
+          "bold": true
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 1,
+      "width": 2,
+      "attributes": {
+        "semantics": {
+          "bold": true
+        }
+      }
+    }
+  ],
+  "content": "A    B\nA    B",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,6,2] · exact\nA    B\nA    B"
+    }
+  ]
+}

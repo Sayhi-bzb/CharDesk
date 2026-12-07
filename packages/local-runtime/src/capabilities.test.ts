@@ -7,7 +7,7 @@ import { localCapabilities } from './capabilities';
 import * as compiler from '@chardesk/chargraph';
 import type { TerminalWorkspace } from './workspace';
 import type { LocalSessions } from './sessions';
-import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraftScript, canvasCodeRegionErrors, canvasCodeRegionErrorsScript, canvasCodeRows, canvasCodeRowsScript } from '../../../tests/fixtures/canvas-code-draft';
+import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraftScript, canvasCodeOriginResult, canvasCodeOriginScript, canvasCodeRegionErrors, canvasCodeRegionErrorsScript, canvasCodeRows, canvasCodeRowsScript } from '../../../tests/fixtures/canvas-code-draft';
 
 const models: FreeformEditorSession[] = [];
 afterEach(() => {
@@ -32,6 +32,36 @@ const host = (persistentHistory = true) => {
   );
   return { model, workspace, execute: tools.execute };
 };
+
+it('previews and commits the same translated coordinates as the browser', async () => {
+  const { execute, model } = host();
+  const script = canvasCodeOriginScript(-12, -3);
+  const result = canvasCodeOriginResult(-12, -3);
+  expect(await execute('canvas_code', { script })).toMatchObject({ changed: true, result });
+  expect(model.plane.materialize().size).toBe(0);
+  const applied = await execute('canvas_code', { mode: 'apply', script });
+  expect(applied).toMatchObject({ changed: true, result, persistence: 'saved' });
+  const { operationId } = applied as { operationId: string };
+  expect(await execute('canvas_undo', { operationId })).toMatchObject({ ok: true });
+  expect(model.plane.materialize().size).toBe(0);
+});
+
+it('reads a sparse corner from a whole Canvas overview in local Code Mode', async () => {
+  const { execute } = host();
+  await execute('canvas_write', { at: [-20, -10], content: 'Main board' });
+  await execute('canvas_write', { at: [680, 240], content: '角落🦀' });
+  const overview = {
+    viewport: [-20, -10, 706, 251], level: 'overview', scope: 'canvas', sampleSize: 8,
+    regions: [[-20, -10, 100, 40], [586, 201, 100, 40]],
+  };
+  expect(await execute('canvas_read', { scope: 'canvas' })).toMatchObject(overview);
+  expect(await execute('canvas_code', { script: `
+    const local = canvas.withOrigin([25, -7]);
+    const view = await local.read({ scope: 'canvas' });
+    const corner = await canvas.read({ bounds: view.regions[1], level: 'exact', format: 'text' });
+    return { view, corner: corner.content.trim() };
+  ` })).toMatchObject({ result: { view: overview, corner: '角落🦀' } });
+});
 
 it('searches, styles and reads back the same draft before committing once', async () => {
   const { execute, model } = host();
@@ -147,6 +177,17 @@ it('limits match contexts without changing search results or continuation', asyn
   expect(contextual.contextTruncated).toBe(true);
   const small = await execute('canvas_search', { ...input, context: { paddingX: 0, paddingY: 0 } }) as typeof contextual;
   expect(small.matches.filter((match) => match.context)).toHaveLength(3);
+  const resumed = await execute('canvas_search', { ...input, after: contextual.next });
+  expect(contextual.next).not.toBeNull();
+  expect(await execute('canvas_code', { script: `
+    const frame = canvas.withOrigin([-10, 5]);
+    const input = { query: '针', bounds: [10, -5, 100, 40] };
+    const first = await frame.search(input);
+    const next = await frame.search({ ...input, after: first.next });
+    return { cursor: first.next, firstMatch: next.matches[0] };
+  ` })).toMatchObject({
+    result: { cursor: contextual.next, firstMatch: (resumed as typeof contextual).matches[0] },
+  });
 });
 
 it('writes ANSI Cells and applies Markdown styles through Code Mode', async () => {

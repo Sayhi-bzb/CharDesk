@@ -172,6 +172,20 @@ Lifecycle changes use `canvas_manage` directly. Clipboard writes, when available
 remain host side effects. Canvas calls check their own permissions and throw an
 error with `code` when a tool fails.
 
+Use `canvas.withOrigin([x, y])` to reuse local Cell coordinates across `read`,
+`search`, `write`, `fill`, and `erase` in one script:
+
+```js
+const block = canvas.withOrigin([10, 5]);
+await block.write({ at: [0, 2], content: 'Port' });
+return await block.read({ bounds: [0, 2, 4, 1] });
+```
+
+The returned viewport is `[10, 7, 4, 1]`. Widths and heights stay the same.
+Pass returned bounds to base `canvas` methods. Search `after` consumes the
+returned absolute `next` on either object. Omitted read and search regions
+keep their normal defaults.
+
 Results include `scriptHash`, the SHA-256 of the exact executed UTF-8 source.
 Failures preserve `error.name`, `error.message` and available `error.frames`
 with one-based user-script `line`/`column`, excluding injected wrapper frames and

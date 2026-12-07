@@ -1,0 +1,73 @@
+id: unattended-whiteboard-admission-001
+title: Verify saved-snapshot reads and write admission for F007
+type: deterministic_cli_verification
+finding: ../../findings/F007-headless-parallel-search-lock.yaml
+historical_baseline: ../unattended-whiteboard-concurrency-001/run.yaml
+historical_evidence:
+  write_races: ../unattended-whiteboard-concurrency-001/evidence/processes.jsonl
+  search_lock: ../unattended-whiteboard-concurrency-001/evidence/search-lock.jsonl
+environment:
+  distribution: 0.7.0-dev
+  checkout_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  fixed_cli_entry_sha256: 6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02
+  verified_dist_tree_sha256: 573068e094ef162154b31eeb49a1270e47519451a94c1bb02610cd278bbb9f45
+  setup: Existing packages/cli/dist, macOS arm64, Bun 1.4.4, Python 3.14.8.
+  isolation: Fresh temporary Canvas and shared isolated CHARDESK_HOME within each trial. Unattended TUI uses a 100 by 24 POSIX PTY with zero user input.
+procedure:
+  command: python3 evals/runs/unattended-whiteboard-admission-001/probe.py --repeat 6 --expected-entry-sha256 6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02
+  evidence_split: Recorded with --mode headless and --mode tui as separate runs. Both fingerprint every existing dist file before and after.
+  target: All CLI clients pass the same local native --file target. Each request is a separate process.
+  concurrency: The historical process driver starts all clients with JSON buffered in stdin, then closes each stdin to release the batch. Its raw writes use replace.
+  held_lease: >-
+    A baseline CLI read establishes the registered saved version. In the offline trial, one genuine CLI writer uses
+    the historical preload to pause after its write_owners INSERT commits. The probe confirms ownership by PID in
+    SQLite, runs two Read and three Search clients to completion, checks bytes and owner, then releases the writer.
+    In the TUI trial, the running host already holds the editing lease. The same read-only batches run against that host,
+    followed by a CLI write through it. The host stays owner through the write and exits cleanly at trial close.
+  cases:
+    parallel_search: Three simultaneous Search clients query distinct substrings and return the baseline version.
+    read_search_under_write_lease: Two Read clients and three Search clients complete with the baseline content and version while the lease is held.
+    disjoint: Two simultaneous non-overlapping writes omit baseVersion and both persist.
+    same_base_overlap: Two simultaneous writes at the same cells name the same baseVersion. One saves and one reports version_conflict.
+    same_base_disjoint: Two simultaneous disjoint writes name the same baseVersion. The same conflict rule applies at document granularity.
+  limits:
+    - Trials use a registered, digest-known native file. First-time opening and crash recovery may follow regular session admission.
+    - TUI lease coverage is for a running idle host that owns the file. The timing gate pauses only the offline writer.
+    - These synthetic local trials exercise raw writes and do not measure cross-machine sharing or model behavior.
+results:
+  verdict: pass
+  total_trials: 60
+  repetitions_per_mode_and_case: 6
+  parallel_search: All 18 Search calls per route exit 0 with the expected match and baseline version.
+  held_lease: >-
+    Per route, all 12 Read and 18 Search calls exit 0 with baseline content and version while the verified PID holds
+    the lease. Native bytes stay constant during read-only calls. The offline writer then resumes and saves a new
+    version, which Read sees. The hosted writer also saves a new version through the still-owning TUI.
+  disjoint: Both writers exit 0 and report saved in all six trials per route, with both marks present in the final snapshot.
+  same_base: >-
+    Each of the 12 same-base trials per route has a saved write and one exit-1 version_conflict. The conflict names the
+    supplied baseVersion and the winning currentVersion. Final content contains only the winning mark.
+  persistence: All 60 offline reopens match the final Canvas ID, content and version. No write probe invokes a caller retry.
+attribution:
+  offline: >-
+    executeLocal tries LocalSessions.openSavedSnapshot for Read and Search. This path opens the exact saved bytes with
+    the matching catalog version. Mutations enter the regular ownership path and retry temporary contention for a bounded
+    period. A conditional writer still compares its supplied token against the version admitted after waiting.
+  hosted: >-
+    executeLocal forwards matching requests to the already-owning local endpoint. The endpoint uses the existing
+    workspace, and commitContentPatchAt enforces the same document-wide token. Neither route retries a version conflict
+    by changing the caller's baseVersion.
+  sources:
+    - ../../../packages/local-runtime/src/command.ts
+    - ../../../packages/local-runtime/src/sessions.ts
+    - ../../../packages/local-runtime/src/canvasStore.ts
+    - ../../../packages/local-runtime/src/ipc.ts
+    - ../../../packages/local-runtime/src/capabilities.ts
+    - ../../../packages/editor-core/src/CanvasDocumentRegistry.ts
+evidence:
+  probe: probe.py
+  historical_process_driver: ../unattended-whiteboard-concurrency-001/probe.py
+  writer_scheduling_gate: ../unattended-whiteboard-concurrency-001/hold-search-claim.mjs
+  offline_processes: evidence/headless.jsonl
+  hosted_processes: evidence/tui.jsonl
+  summary: evidence/summary.json

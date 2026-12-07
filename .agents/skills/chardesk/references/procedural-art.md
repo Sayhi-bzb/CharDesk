@@ -33,7 +33,7 @@ Cell dimensions to the finite page.
 For an inline computation, send ordinary JavaScript as the `canvas_code` script.
 The script can compute with standard JS and typed arrays and call the provided
 Canvas capabilities. It has no DOM, network, filesystem or animation timers.
-Use the current schema and [runtime implementation](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/app/site-tools/canvasCode.ts)
+Use the current schema and [shared runtime](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/code.ts)
 for execution, script, memory, operation and result budgets; do not assume the
 same budgets in future versions.
 

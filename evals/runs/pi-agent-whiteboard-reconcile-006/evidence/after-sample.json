@@ -1,0 +1,98 @@
+{
+  "canvasId": "a80d8c10-1e00-473f-9428-e0d80260aec9",
+  "viewport": [
+    0,
+    0,
+    90,
+    16
+  ],
+  "version": "5f90babe-3238-4a81-bbf0-03ec0ffa10bc:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 2,
+      "width": 27,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 44,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 6,
+      "width": 48,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 11,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \n  OPINION= GO LEVEL= SAMPLE RESULT= PASS REF= T3N8                                        \n                                                                                          \n  复验意见                                                                                \n                                                                                          \n                                                                                          \n  最终裁决                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,90,16] · exact\n                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \n  OPINION= GO LEVEL= SAMPLE RESULT= PASS REF= T3N8                                        \n                                                                                          \n  复验意见                                                                                \n                                                                                          \n                                                                                          \n  最终裁决                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          "
+    }
+  ]
+}

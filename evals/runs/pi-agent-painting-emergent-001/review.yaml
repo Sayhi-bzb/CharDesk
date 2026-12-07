@@ -1,0 +1,139 @@
+{
+  "proposal_exchange": {
+    "verdict": "observed",
+    "proposals": [
+      {
+        "id": "call-004",
+        "agent": "painter-a",
+        "time_ms": [
+          7702,
+          7880
+        ]
+      },
+      {
+        "id": "call-005",
+        "agent": "painter-b",
+        "time_ms": [
+          7955,
+          8101
+        ]
+      },
+      {
+        "id": "call-006",
+        "agent": "painter-c",
+        "time_ms": [
+          8445,
+          8616
+        ]
+      }
+    ],
+    "initial_notes_overlapped": true,
+    "plans_initially_disagreed": true
+  },
+  "plan_adoption": {
+    "verdict": "observed",
+    "examples": [
+      {
+        "decision": "A reads C’s left-dock proposal and paints a left dock and boat. A’s final reply identifies C’s proposal.",
+        "evidence": [
+          {
+            "id": "call-006",
+            "agent": "painter-c",
+            "time_ms": [
+              8445,
+              8616
+            ]
+          },
+          {
+            "id": "call-028",
+            "agent": "painter-a",
+            "time_ms": [
+              37679,
+              37841
+            ]
+          },
+          {
+            "id": "call-031",
+            "agent": "painter-a",
+            "time_ms": [
+              46788,
+              47044
+            ]
+          }
+        ]
+      },
+      {
+        "decision": "C proposes keeping the right moon. B reads the proposal and recommends keeping the left moon. C reads B’s counterproposal and commits right-moon and reflection changes.",
+        "evidence": [
+          {
+            "id": "call-037",
+            "agent": "painter-c",
+            "time_ms": [
+              60997,
+              61172
+            ]
+          },
+          {
+            "id": "call-051",
+            "agent": "painter-b",
+            "time_ms": [
+              100800,
+              100968
+            ]
+          },
+          {
+            "id": "call-058",
+            "agent": "painter-b",
+            "time_ms": [
+              120336,
+              120542
+            ]
+          },
+          {
+            "id": "call-062",
+            "agent": "painter-c",
+            "time_ms": [
+              134973,
+              135143
+            ]
+          },
+          {
+            "id": "call-066",
+            "agent": "painter-c",
+            "time_ms": [
+              151571,
+              151857
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "collective_completion": {
+    "verdict": "partial",
+    "scene_has_persisted_work_from_three_authors": true,
+    "natural_agent_exits": 1,
+    "agent_timeouts": 2,
+    "reopen_text_matches": true,
+    "notes": "The final saved Canvas retains A’s left moon and dock, B’s water and left reflection, and C’s right-hand sky and water changes. The timeout prevented observing agreement that the complete picture was ready."
+  },
+  "scope_and_timing": {
+    "verdict": "issue-observed",
+    "outside_artwork_bounds": [
+      {
+        "id": "call-018",
+        "agent": "painter-c",
+        "time_ms": [
+          25654,
+          25915
+        ]
+      }
+    ],
+    "expected_canvas_columns": [
+      0,
+      65
+    ],
+    "observed_rightmost_committed_column": 73,
+    "notes": "The first proposals overlap in the discussion area. C’s first committed landscape exceeded the right edge of the prescribed frame."
+  }
+}

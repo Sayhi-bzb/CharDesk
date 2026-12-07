@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { RGBA, type TerminalColors } from '@opentui/core';
+import { RGBA, rgbToHex, type TerminalColors } from '@opentui/core';
+import { contentColorContrast } from '@chardesk/rendering/theme';
 import { createTestRenderer, ManualClock } from '@opentui/core/testing';
 import { resolveAppPaths } from '../../../packages/local-runtime/src/appPaths.ts';
 import { LocalSessions } from '../../../packages/local-runtime/src/sessions.ts';
@@ -25,6 +26,8 @@ const palette = (background = '#111111'): TerminalColors => ({
   highlightForeground: null,
   highlightBackground: null,
 });
+const readerFill = RGBA.fromHex('#4466aa');
+const writerFill = RGBA.fromHex('#bb66cc');
 async function fixture(knownPalette = true, { width = 60, height = 20 } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'chardesk-read-effects-'));
   const paths = resolveAppPaths({ environment: { CHARDESK_HOME: root } });
@@ -81,6 +84,10 @@ async function fixture(knownPalette = true, { width = 60, height = 20 } = {}) {
         id: agent,
         name: agent,
       }),
+    search: (query: string) =>
+      callRunningSession(paths, { file: file.path }, 'canvas_search', { query }, { id: 'reader', name: 'Reader' }),
+    code: (script: string, mode: 'preview' | 'apply') =>
+      callRunningSession(paths, { file: file.path }, 'canvas_code', { script, mode }, { id: 'writer', name: 'Writer' }),
     async advance(ms: number) {
       clock.advance(ms);
       await setup.renderOnce();
@@ -115,7 +122,7 @@ async function fixture(knownPalette = true, { width = 60, height = 20 } = {}) {
   };
 }
 
-test('real IPC read paints a transient fill including an emoji follower, preserving native text, links and state', async () => {
+test('real IPC read paints an immediate fixed fill for 1.2 seconds, preserving wide glyphs, links and state', async () => {
   const f = await fixture();
   try {
     const model = f.workspace.model;
@@ -138,17 +145,28 @@ test('real IPC read paints a transient fill including an emoji follower, preserv
       agent: { id: 'reader' },
       bounds: { x: 1, y: 0, width: 5, height: 2 },
     });
-    await f.advance(300);
-    expect(f.bg(0).intent).toBe('rgb');
-    expect(f.bg(0).equals(f.bg(1))).toBe(true);
-    expect(f.bg(4, 1).intent).toBe('rgb');
+    await f.setup.renderOnce();
+    const activeGlyph = f.bg(0);
+    const activeBlank = f.bg(4, 1);
+    expect(activeGlyph.intent).toBe('rgb');
+    expect(activeGlyph.equals(f.bg(1))).toBe(true);
+    expect(activeBlank.equals(readerFill)).toBe(true);
+    expect(activeBlank.equals(activeGlyph)).toBe(true);
     expect(f.bg(7, 1).intent).toBe('default');
     expect(canvasFrame()).toContain('🦀界 text');
     const linked = f.setup
       .captureSpans()
       .lines[CANVAS_TOP - model.viewport.y]!.spans.find((span) => span.text.includes('🦀'))!;
-    expect(linked.fg.intent).toBe('default');
-    await f.advance(1500);
+    expect(contentColorContrast(rgbToHex(linked.fg), rgbToHex(activeGlyph))).toBeGreaterThanOrEqual(
+      4.5
+    );
+    for (const elapsed of [90, 510, 599]) {
+      await f.advance(elapsed);
+      expect(f.bg(0).equals(activeGlyph)).toBe(true);
+      expect(f.bg(4, 1).equals(activeBlank)).toBe(true);
+      expect(f.bg(7, 1).intent).toBe('default');
+    }
+    await f.advance(1);
     expect(f.bg(0).intent).toBe('default');
     expect(f.bg(4, 1).intent).toBe('default');
     expect(canvasFrame()).toBe(frame);
@@ -178,7 +196,7 @@ test('live Agent titles follow reading and both stages of a small write', async 
     await f.setup.renderOnce();
     expect(f.setup.captureCharFrame()).toContain('writer');
     const borderColor = f.bg(9, 3);
-    expect(borderColor.intent).toBe('indexed');
+    expect(borderColor.equals(writerFill)).toBe(true);
     expect(f.bg(10, 3).intent).toBe('default');
     await f.advance(125);
     expect(f.setup.captureCharFrame()).toContain('writer');
@@ -219,7 +237,7 @@ test('real write commits and saves atomically while its character presentation r
     expect(presentation.visible).toBeGreaterThan(0);
     expect(presentation.visible).toBeLessThan(5);
     expect(f.bg(10, 2).equals(f.bg(11, 2))).toBe(true);
-    expect(f.bg(10, 2).intent).toBe('rgb');
+    expect(f.bg(10, 2).equals(writerFill)).toBe(true);
     const chars: string[] = [];
     presentation.visit((_x, _y, cell) => chars.push(cell.char));
     expect(chars).toEqual(['🦀', '界']);
@@ -336,7 +354,7 @@ test('real render replaces changed rows while preserving unchanged text and movi
     await f.reveal(1);
     expect(presentation.visible).toBe(1);
     expect(f.setup.captureCharFrame()).toContain('KEEP C   D');
-    expect(f.bg(17, 2).intent).toBe('rgb');
+    expect(f.bg(17, 2).equals(writerFill)).toBe(true);
     expect(f.bg(10, 2).intent).toBe('default');
     expect(f.bg(14, 3).intent).toBe('default');
     const color = f.bg(17, 2);
@@ -347,7 +365,7 @@ test('real render replaces changed rows while preserving unchanged text and movi
     expect(presentation.feedback).toMatchObject({ y: 3, height: 1 });
     expect(f.bg(17, 2).intent).toBe('default');
     expect(f.bg(14, 3).equals(f.bg(15, 3))).toBe(true);
-    expect(f.bg(14, 3).intent).toBe('rgb');
+    expect(f.bg(14, 3).equals(writerFill)).toBe(true);
     await f.advance(presentation.duration + 800);
     expect(f.surface.activityEffects!.presentation).toBeUndefined();
     expect(f.bg(14, 3).intent).toBe('default');
@@ -396,11 +414,13 @@ test('real erase clears bottom-up, highlighting the removed row including spaces
   }
 });
 
-test('real fill projects old and new styles by row and never tints the whole target', async () => {
+test('real fill blends against the newly revealed background and keeps the row continuous', async () => {
   const f = await fixture();
   try {
     await f.api.execute('canvas_write', { at: [10, 3], content: 'A   🦀\nB   界\nC   Z' });
-    const style = { color: '#55aa88', attrs: { bold: true } };
+    const style = { color: '#55aa88', bgColor: '#332244', attrs: { bold: true } };
+    const authoredBackground = RGBA.fromHex(style.bgColor);
+    const blendedBackground = RGBA.fromHex('#9f59b1');
     expect(await f.mutate('fill', { at: [10, 3], size: [6, 3], style })).toMatchObject({
       result: { persistence: 'saved' },
     });
@@ -412,8 +432,18 @@ test('real fill projects old and new styles by row and never tints the whole tar
     await f.reveal(1);
     expect(presentation.visible).toBe(1);
     expect(presentation.feedback).toEqual({ x: 10, y: 3, width: 6, height: 1 });
-    expect(f.bg(12, 3).intent).toBe('rgb');
+    expect(f.bg(14, 3).equals(blendedBackground)).toBe(true);
+    expect(f.bg(15, 3).equals(blendedBackground)).toBe(true);
+    expect(f.bg(12, 3).equals(writerFill)).toBe(true);
+    expect(f.bg(16, 3).intent).toBe('default');
     expect(f.bg(12, 4).intent).toBe('default');
+    const activeGlyph = f.setup
+      .captureSpans()
+      .lines[CANVAS_TOP + 3 - f.workspace.model.viewport.y]!.spans.find((span) =>
+        span.text.includes('🦀')
+      )!;
+    expect(rgbToHex(activeGlyph.fg)).not.toBe(style.color);
+    expect(contentColorContrast(rgbToHex(activeGlyph.fg), rgbToHex(blendedBackground))).toBeGreaterThanOrEqual(4.5);
     const projected: Array<{ y: number; color: string }> = [];
     presentation.visit((_x, y, cell) => projected.push({ y, color: cell.color }));
     expect(
@@ -422,9 +452,14 @@ test('real fill projects old and new styles by row and never tints the whole tar
     expect(
       projected.filter((cell) => cell.y === 5).some((cell) => cell.color !== style.color)
     ).toBe(true);
+    await f.reveal(2);
+    expect(f.bg(14, 3).equals(authoredBackground)).toBe(true);
+    expect(f.bg(12, 3).intent).toBe('default');
+    expect(f.bg(14, 4).equals(blendedBackground)).toBe(true);
     await f.advance(presentation.duration + 800);
     expect(f.surface.activityEffects!.presentation).toBeUndefined();
-    expect(f.bg(12, 3).intent).toBe('default');
+    expect(f.bg(14, 3).equals(authoredBackground)).toBe(true);
+    expect(f.bg(14, 4).equals(authoredBackground)).toBe(true);
     expect(f.workspace.model.documents.getContentVersion()).toBe(version);
     f.workspace.model.commands.undo();
     expect(f.workspace.model.plane.get({ x: 10, y: 5 })?.attrs?.bold).toBeUndefined();
@@ -495,6 +530,7 @@ test('writing over an emoji follower captures the old whole glyph and never repl
 test('human selection wins; role colors and theme reprojection do not overwrite document colors', async () => {
   const f = await fixture();
   try {
+    f.surface.setTool('edit');
     f.workspace.model.commands.selectAll();
     await f.read([0, 0, 15, 2], 'alpha');
     await f.advance(300);
@@ -502,10 +538,20 @@ test('human selection wins; role colors and theme reprojection do not overwrite 
     const alpha = f.bg(12, 1);
     await f.read([10, 1, 4, 1], 'beta');
     await f.advance(300);
-    expect(f.bg(12, 1).equals(alpha)).toBe(false);
-    f.surface.appearance.acceptPalette(palette('#eeeeee'), 'light');
+    const beta = f.bg(12, 1);
+    expect(beta.equals(alpha)).toBe(false);
+    const light = palette('#eeeeee');
+    f.surface.appearance.acceptPalette(light, 'light');
     await f.setup.renderOnce();
-    expect(f.bg(12, 1).equals(alpha)).toBe(false);
+    const betaOnLight = f.bg(12, 1);
+    expect(betaOnLight.equals(beta)).toBe(true);
+    expect(betaOnLight.intent).toBe('rgb');
+    f.surface.appearance.acceptPalette(
+      { ...light, palette: light.palette!.map((color, index) => (index === 5 ? '#884478' : color)) },
+      'light'
+    );
+    await f.setup.renderOnce();
+    expect(f.bg(12, 1).equals(betaOnLight)).toBe(false);
     expect(f.bg(0).equals(f.surface.colors.selection)).toBe(true);
   } finally {
     await f.dispose();
@@ -542,7 +588,7 @@ test('new content and document switches invalidate old read effects; anonymous a
   }
 });
 
-test('read tint follows the displayed background of inverse text and restores authored style', async () => {
+test('read blends with the displayed background of an inverse wide glyph', async () => {
   const f = await fixture();
   try {
     expect(
@@ -564,14 +610,108 @@ test('read tint follows the displayed background of inverse text and restores au
         return RGBA.fromArray(cells.fg.slice(index, index + 4));
       });
     const before = foreground();
+    const beforeBackground = f.bg(12);
     await f.read([13, 0, 1, 1]);
     await f.advance(300);
-    expect(foreground().equals(before)).toBe(false);
-    expect(f.bg(12).toInts()).toEqual(RGBA.fromHex('#223344').toInts());
+    expect(f.bg(12).equals(RGBA.fromHex('#587abe'))).toBe(true);
     expect(f.bg(12).equals(f.bg(13))).toBe(true);
+    expect(contentColorContrast(rgbToHex(foreground()), rgbToHex(f.bg(12)))).toBeGreaterThanOrEqual(4.5);
+    expect(f.bg(14).intent).toBe('default');
     await f.advance(1500);
     expect(foreground().equals(before)).toBe(true);
+    expect(f.bg(12).equals(beforeBackground)).toBe(true);
+    expect(f.bg(14).intent).toBe('default');
     expect(f.workspace.model.plane.get({ x: 12, y: 0 })).toEqual(original);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Agent search marks the first hit and blends gradually as the background diverges from the theme', async () => {
+  const f = await fixture();
+  try {
+    await f.api.execute('canvas_write', { at: [10, 3], content: 'NEBULA     NEBULA' });
+    await f.api.execute('canvas_write', {
+      at: [10, 7], content: 'NEAR', style: { bgColor: '#121112' },
+    });
+    await f.api.execute('canvas_write', {
+      at: [10, 5], content: 'SIGNAL', style: { color: '#ffff00', bgColor: '#332244' },
+    });
+    await f.search('missing');
+    expect(f.events).toHaveLength(0);
+    await f.search('NEBULA');
+    expect(f.events.at(-1)).toMatchObject({ kind: 'search', bounds: { x: 10, y: 3, width: 6, height: 1 } });
+    await f.setup.renderOnce();
+    expect(f.bg(10, 3).equals(readerFill)).toBe(true);
+    expect(f.bg(21, 3).intent).toBe('default');
+    await f.search('NEAR');
+    await f.setup.renderOnce();
+    expect(f.bg(10, 7).equals(readerFill)).toBe(true);
+    await f.search('SIGNAL');
+    await f.setup.renderOnce();
+    expect(f.bg(10, 3).intent).toBe('default');
+    expect(f.bg(10, 7).equals(RGBA.fromHex('#121112'))).toBe(true);
+    expect(f.bg(10, 5).equals(RGBA.fromHex('#435996'))).toBe(true);
+    expect(f.bg(16, 5).intent).toBe('default');
+    const signal = f.setup.captureSpans().lines[CANVAS_TOP + 5 - f.workspace.model.viewport.y]!.spans.find((span) =>
+      span.text.includes('SIGNAL')
+    )!;
+    expect(rgbToHex(signal.fg)).toBe('#ffff00');
+    await f.advance(1200);
+    expect(f.bg(10, 5).equals(RGBA.fromHex('#332244'))).toBe(true);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('reading a background that matches the role still produces visible solid feedback', async () => {
+  const f = await fixture();
+  try {
+    await f.api.execute('canvas_write', {
+      at: [10, 5], content: 'MATCH', style: { bgColor: '#4466aa' },
+    });
+    await f.read([10, 5, 5, 1]);
+    await f.setup.renderOnce();
+    const background = f.bg(10, 5);
+    expect(background.equals(RGBA.fromHex('#1c3b7b'))).toBe(true);
+    expect(background.a).toBe(1);
+    await f.advance(1200);
+    expect(f.bg(10, 5).equals(RGBA.fromHex('#4466aa'))).toBe(true);
+    f.surface.appearance.acceptPalette(palette('#4466aa'), 'dark');
+    await f.read([10, 6, 5, 1]);
+    await f.setup.renderOnce();
+    expect(f.bg(10, 6).equals(background)).toBe(true);
+    await f.advance(1200);
+    expect(f.bg(10, 6).intent).toBe('default');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Code Mode previews stay quiet and one committed patch animates only its changed rows', async () => {
+  const f = await fixture();
+  try {
+    const script = "await canvas.write({at:[10,3],content:'TOP',format:'raw'}); await canvas.write({at:[10,5],content:'BOTTOM',format:'raw'});";
+    await f.code(script, 'preview');
+    expect(f.events).toHaveLength(0);
+    expect(f.workspace.model.plane.get({ x: 10, y: 3 })).toBeUndefined();
+    expect(await f.code(script, 'apply')).toMatchObject({ result: { persistence: 'saved', changed: true } });
+    expect(f.events.map((event) => event.kind)).toEqual(['code']);
+    const presentation = f.surface.activityEffects!.presentation!;
+    expect(presentation.units).toBe(2);
+    await f.setup.renderOnce();
+    expect(f.setup.captureCharFrame()).not.toContain('TOP');
+    await f.reveal(1);
+    expect(f.setup.captureCharFrame()).toContain('TOP');
+    expect(f.setup.captureCharFrame()).not.toContain('BOTTOM');
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    expect(f.bg(10, 4).intent).toBe('default');
+    await f.reveal(2);
+    expect(f.setup.captureCharFrame()).toContain('BOTTOM');
+    expect(f.bg(10, 3).intent).toBe('default');
+    expect(f.bg(10, 5).equals(writerFill)).toBe(true);
+    await f.code(script, 'apply');
+    expect(f.events).toHaveLength(1);
   } finally {
     await f.dispose();
   }

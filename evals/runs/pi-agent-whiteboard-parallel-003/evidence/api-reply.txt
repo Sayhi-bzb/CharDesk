@@ -1,0 +1,7 @@
+Evidence written and verified.
+
+- 标题「接口证据」位置：y=3，x=2-9。
+- 证据行写在标题正下方 y=4，左对齐于 x=2。
+- 内容：`API_FAIL=2/5 REF=A6K2`
+
+读回确认无误，白板已有内容未受影响。

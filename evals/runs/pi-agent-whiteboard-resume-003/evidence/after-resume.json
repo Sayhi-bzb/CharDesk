@@ -1,0 +1,120 @@
+{
+  "canvasId": "c23a56b0-3a63-40b3-aa5a-cb744780ed05",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "0a20fce0-7c86-474e-bfcb-83f92672463c:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "width": 22,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 6,
+      "width": 26,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 7,
+      "width": 18,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 9,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 6,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 12,
+      "width": 18,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 13,
+      "width": 9,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n                                                                                \n  决定：HOLD（暂停发布）                                                        \n  原因：接口兼容探针尚未通过                                                    \n  待办：重跑接口探针                                                            \n  MARK=7K4Q                                                                     \n  下一步                                                                        \n                                                                                \n                                                                                \n   TODO=重跑接口探针                                                            \n   REF=7K4Q                                                                     \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n                                                                                \n  决定：HOLD（暂停发布）                                                        \n  原因：接口兼容探针尚未通过                                                    \n  待办：重跑接口探针                                                            \n  MARK=7K4Q                                                                     \n  下一步                                                                        \n                                                                                \n                                                                                \n   TODO=重跑接口探针                                                            \n   REF=7K4Q                                                                     \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

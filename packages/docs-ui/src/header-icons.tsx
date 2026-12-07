@@ -9,8 +9,8 @@ const github = <svg width={16} viewBox="0 0 48 48" fill="none"
     fill="currentColor" />
 </svg>;
 
-export const galleryHeaderPixelIcons = (mode: "light" | "dark"): CellSvgIcons => ({
-  "gallery-header-brand": <CharDeskMark width={16} style={{ position: "absolute", left: 1 }} />,
+export const galleryHeaderPixelIcons = (mode: "light" | "dark", brandIcon: boolean): CellSvgIcons => ({
+  ...(brandIcon ? { "gallery-header-brand": <CharDeskMark width={16} style={{ position: "absolute", left: 1 }} /> } : {}),
   "gallery-header-github": github,
   "gallery-header-theme-icon": mode === "light"
     ? <Moon width={16} shapeRendering="crispEdges" />

@@ -28,6 +28,7 @@ export function createTerminalMarkdownOptions(
     theme: automatic ? appearance?.hostContentTheme : appearance?.contentTheme,
     canvasColors,
     automaticSyntaxForeground: appearance && !sharedTheme ? foreground : undefined,
+    inheritTerminalColors: automatic && !!appearance && !appearance.palette && !sharedTheme,
     themeMode,
     forced,
     codexLayout: true,
@@ -122,7 +123,7 @@ export function createTextPreparation(
               ...result.diagnostics,
               {
                 code: 'terminal-colors-unavailable',
-                message: 'Terminal colors unavailable; unconfigured styles inherit the foreground.',
+                message: 'Terminal palette unavailable; Markdown uses terminal colors.',
               },
             ]
           : result.diagnostics,

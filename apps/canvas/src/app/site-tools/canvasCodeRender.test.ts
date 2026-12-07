@@ -3,7 +3,7 @@ import { createSelectionCommandFactory } from "@/domains/actions/public";
 import { createCanvasRuntime, type CanvasRuntime } from "@/domains/canvas/public";
 import { createTextRenderingRuntime } from "@/domains/document/public";
 import { createTransactionalCanvasCodeTool } from "./canvasCode";
-import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraftScript, canvasCodeRegionErrors, canvasCodeRegionErrorsScript, canvasCodeRows, canvasCodeRowsScript } from "../../../../../tests/fixtures/canvas-code-draft";
+import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraftScript, canvasCodeOriginResult, canvasCodeOriginScript, canvasCodeRegionErrors, canvasCodeRegionErrorsScript, canvasCodeRows, canvasCodeRowsScript } from "../../../../../tests/fixtures/canvas-code-draft";
 import frameHelpers from "../../../../../.agents/skills/chardesk/assets/procedural-frame.js?raw";
 import miniatureRaster from "../../../../../.agents/skills/chardesk/assets/miniature-raster.js?raw";
 import cafeScene from "../../../../../.agents/skills/chardesk/assets/miniature-cafe.js?raw";
@@ -28,6 +28,17 @@ describe("Code Mode material projection", () => {
     const code = createTransactionalCanvasCodeTool(canvas, rendering, createCanvasManageTool(canvas));
     return { canvas, code, rendering };
   };
+
+  it("reuses local coordinates across positions and undoes each translated edit", async () => {
+    const { canvas, code } = host();
+    for (const [x, y] of [[-12, -3], [21, 8]]) {
+      const result = await code.execute({ mode: 'apply', script: canvasCodeOriginScript(x, y) });
+      expect(result).toMatchObject({ changed: true, result: canvasCodeOriginResult(x, y) });
+      const { operationId } = result as { operationId: string };
+      expect(await createCanvasUndoTool(canvas).execute({ operationId })).toMatchObject({ undone: true });
+      expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
+    }
+  });
 
   it("promotes only on apply and returns the copy's Canvas ID, version and undo receipt", async () => {
     const { canvas, code } = host(true);
@@ -84,7 +95,8 @@ describe("Code Mode material projection", () => {
     canvas.commands.slides.addWithOptions('Other page');
     const activePageId = canvas.getState().slideDeck!.activeSlideId;
     const script = `
-      const { matches } = await canvas.search({ query: 'OLD' });
+      const overview = await canvas.read({ scope: 'canvas' });
+      const { matches } = await canvas.search({ query: 'OLD', bounds: overview.regions[0] });
       await canvas.erase({ bounds: matches[0].bounds });
       await canvas.write({ at: [0, 0], content: '新' });
       return (await canvas.read({ viewport: [0, 0, 3, 1] })).cells().map(cell => cell.char);

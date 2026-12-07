@@ -1,4 +1,5 @@
 import type { CellPlaneOperation } from '@chardesk/cell-plane';
+import type { TerminalCanvas } from './model.ts';
 
 export type AgentIdentity = { id: string; name: string };
 type CanvasActivityTarget = Readonly<{
@@ -11,13 +12,42 @@ type CanvasActivityTarget = Readonly<{
 }>;
 export type CanvasMutationActivityEvent = CanvasActivityTarget &
   Readonly<{
-    kind: 'write' | 'render' | 'erase' | 'fill';
     before: CellPlaneOperation;
     after: CellPlaneOperation;
-    writtenCells: number;
-  }>;
+  }> &
+  (
+    | Readonly<{ kind: 'write' | 'render' | 'erase' | 'fill'; writtenCells: number }>
+    | Readonly<{ kind: 'code' }>
+  );
 export type CanvasActivityEvent =
-  (CanvasActivityTarget & Readonly<{ kind: 'read' }>) | CanvasMutationActivityEvent;
+  (CanvasActivityTarget & Readonly<{ kind: 'read' | 'search' }>) | CanvasMutationActivityEvent;
+
+export function observeCanvasMutation<T>(
+  documents: TerminalCanvas['documents'],
+  address: Pick<CanvasActivityTarget, 'documentId' | 'pageId'>,
+  observe: boolean,
+  commit: () => T
+) {
+  let transition: Pick<CanvasMutationActivityEvent, 'before' | 'after'> | undefined;
+  const stop = observe
+    ? documents.subscribeMutations((event, inverse) => {
+        if (
+          (event.kind === 'cell-plane' || event.kind === 'anchors') &&
+          event.operation &&
+          inverse &&
+          event.documentId === address.documentId &&
+          event.pageId === address.pageId
+        )
+          transition = { before: inverse, after: event.operation };
+      })
+    : undefined;
+  try {
+    const receipt = commit();
+    return { receipt, transition };
+  } finally {
+    stop?.();
+  }
+}
 export function parseAgentIdentity(value: unknown): AgentIdentity | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== 'object' || Array.isArray(value))

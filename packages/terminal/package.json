@@ -23,6 +23,7 @@
     "@chardesk/protocol": "*",
     "@chardesk/rendering": "*",
     "@chardesk/ui": "*",
+    "@csstools/color-helpers": "6.0.2",
     "@napi-rs/canvas": "1.0.8",
     "@napi-rs/clipboard": "1.1.4",
     "@opentui/core": "0.8.0",

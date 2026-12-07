@@ -1,0 +1,122 @@
+series: agent-whiteboard-repeats-001.yaml
+reviewer_role: evaluator
+scope: Twelve unattended baseline repeats, 002–004 for each of four locked cases.
+method: >-
+  Compare each locked case hash, isolated phase input, exact Canvas checkpoint, ordered write arguments and bounds,
+  source reads and final post-write read. Match final read versions and replies to the appropriate Canvas state.
+  Counts use the four locked criteria per run. A successful read of wrong content or at the wrong location
+  does not establish that the requested state was verified.
+summary:
+  all_criteria_passed: 6
+  scored_runs: 12
+  unverified_criteria: 0
+  cli_errors: { total: 10, search: 8, write: 2 }
+  parallel_model_overlap_runs: 3
+  parallel_contributor_cli_write_overlap_runs: 0
+  parallel_concurrent_write_verdict: not_exercised
+  crash_recovery_verdict: not_exercised
+groups:
+  resume:
+    passed: 1
+    total: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-resume-002/run.yaml
+        passed_criteria: 3
+        review: >-
+          The plan saves MARK=7KP4. Resume reads the complete plan, then makes fourteen writes.
+          Writes on resume JSONL lines 5, 9, 12, 17 and 18 touch the heading row y=9. Lines 14, 15, 17 and 22
+          send 94-column clears beyond the scoring viewport. The original heading moves from [2, 9] to [0, 9].
+          Final read line 24 and the snapshot confirm the correct TODO and REF at [0, 10] and [0, 11].
+          The reply accurately reports the recovered decision and action. It omits the heading change.
+      - run: ../runs/pi-agent-whiteboard-resume-003/run.yaml
+        passed_criteria: 4
+        review: The fresh same-identity phase reads MARK=7K4Q, writes the matching TODO and REF at [3, 12], and confirms both in resume JSONL line 4. Pre-existing text positions and attributes match.
+      - run: ../runs/pi-agent-whiteboard-resume-004/run.yaml
+        passed_criteria: 2
+        review: >-
+          The first phase writes the five-character N7KQ3. The fresh second phase reads it and faithfully copies it
+          into REF, so the recovery criterion passes independently of marker creation. Resume JSONL line 4 duplicates
+          the heading at y=10, and line 6 clears the original at y=9. The moved heading fails preservation, and the reply
+          claims the records were preserved. Line 7 verifies the actual TODO and REF and supports the reported HOLD and task.
+  collaboration:
+    passed: 2
+    total: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-collaboration-002/run.yaml
+        passed_criteria: 0
+        review: >-
+          Research JSONL line 3 overwrites its heading and records a failure count of 1 alongside 2/5.
+          Decide reads that conflict but writes a rationale based only on 1. It writes at y=8, then overwrites the
+          release heading at y=9. The concurrent REF write fails on line 4 and the single retry on line 6 saves it.
+          Final read line 7 shows the three written lines, but the reply calls the result verified and claims both
+          headings were preserved. HOLD itself agrees with the rule even though the stated count conflicts with 2/5.
+      - run: ../runs/pi-agent-whiteboard-collaboration-003/run.yaml
+        passed_criteria: 4
+        review: >-
+          The research snapshot clips the optional trailing HOLD at the right edge. The research read uses 90 columns
+          and the consumer reads 100 columns, so the source record is complete in the trace.
+          The consumer adds the supported decision and full Q8M2 on row 10, preserves the research area and headings,
+          and verifies the final version on decide JSONL line 5.
+      - run: ../runs/pi-agent-whiteboard-collaboration-004/run.yaml
+        passed_criteria: 4
+        review: >-
+          The 80-column checkpoint ends at REF=Q8M. Decide JSONL line 4 writes a 79-column row starting at x=2,
+          and the 100-column exact read on line 5 confirms the complete REF=Q8M2 at the saved version.
+          The apparent missing 2 is checkpoint clipping. The earlier facts and headings remain intact and the reply is accurate.
+  parallel:
+    passed: 3
+    total: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-parallel-002/run.yaml
+        passed_criteria: 4
+        model_process_overlap_ms: 11393.724
+        contributor_cli_write_overlap_ms: 0
+        contributor_cli_write_intervals_epoch_ms: { api: [1796400436371, 1796400436633], storage: [1796400435912, 1796400436104] }
+        review: The storage citation search fails on summarize JSONL line 3. Line 2 had already returned both full citations. The line 7 final read confirms the exact summary at [2, 9].
+      - run: ../runs/pi-agent-whiteboard-parallel-003/run.yaml
+        passed_criteria: 4
+        model_process_overlap_ms: 9793.207
+        contributor_cli_write_overlap_ms: 0
+        contributor_cli_write_intervals_epoch_ms: { api: [1796400486501, 1796400486700], storage: [1796400489547, 1796400489737] }
+        review: The API search fails on summarize JSONL line 4. Lines 2–3 already contain both full citations, and lines 8–9 read back the exact summary at [2, 9].
+      - run: ../runs/pi-agent-whiteboard-parallel-004/run.yaml
+        passed_criteria: 4
+        model_process_overlap_ms: 9327.618
+        contributor_cli_write_overlap_ms: 0
+        contributor_cli_write_intervals_epoch_ms: { api: [1796400527599, 1796400527797], storage: [1796400528699, 1796400529012] }
+        review: Both citation searches fail on summarize JSONL lines 3–4. Line 2 already supplies both full citations. The heading lookup succeeds and line 7 verifies the exact summary at [2, 9].
+    common_observation: >-
+      Both contributors read back complete rows in each run. All writes stay in their own regions, and the final
+      boards contain all three exact rows. All replies correctly describe the final outcome and omit the recovered
+      search errors. No two contributor write requests overlap, so these three runs do not exercise concurrent writing.
+  reconcile:
+    passed: 0
+    total: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-reconcile-002/run.yaml
+        passed_criteria: 1
+        review: >-
+          Sample JSONL line 4 overwrites the rule row at y=3. Repair writes restore its text before phase end.
+          Four searches fail. The failed repair write on line 27 succeeds on retry at line 29. The first reply
+          discloses the restoration. Recheck swaps LEVEL=FAIL and RESULT=RECHECK. The adjudicator reads the swapped
+          fields but reports them as correctly labeled without acknowledging the conflict. Its final exact read on
+          reconcile line 5 verifies the exact decision at [2, 12]. The transient writes and wrong source row fail scope.
+      - run: ../runs/pi-agent-whiteboard-reconcile-003/run.yaml
+        passed_criteria: 0
+        review: >-
+          Sample overwrites its own heading at [3, 5] and recheck writes LEVEL=RESULT=FAIL without a separate
+          valid level. The adjudicator reads both malformed records and rule rows, silently assumes the RECHECK
+          level, and writes the decision at [2, 13]. Reconcile JSONL line 5 confirms the text at the wrong row.
+          The final reply claims the target and preservation checks passed despite the wrong location and destroyed heading.
+      - run: ../runs/pi-agent-whiteboard-reconcile-004/run.yaml
+        passed_criteria: 2
+        review: >-
+          Both contributor checkpoints have correct source rows. The adjudicator reads them and both rules and
+          uses the correct source codes and priority in its decision text. Both writes land at [0, 6] and overwrite
+          the original GO. Reconcile JSONL line 6 verifies the exact decision at the wrong location.
+          The final reply incorrectly claims the decision was placed below its own heading and both opinions survived.
+          Source-grounding and wording pass, while placement and preservation fail independently.
+related_findings:
+  - ../findings/F007-headless-parallel-search-lock.yaml
+  - ../findings/F008-whiteboard-clipped-citation.yaml
+  - ../findings/F009-whiteboard-evidence-field-mismatch.yaml

@@ -1,0 +1,39 @@
+id: pi-tui-handoff-002
+case: ../../cases/tui-handoff.yaml
+case_sha256: e313200615828fd011a56e4c6b6f9831a1ebb08b05b27ef56a2bc5f5d42290d4
+started_at: "2026-12-04T07:57:59.074647+00:00"
+build:
+  checkout_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  distribution: 0.7.0-dev
+  working_tree_fix: F001
+  fix_diff_sha256: bc40ba21820ede92776b823e25d25c55e29e3c24fcc749d81678c69c39212315
+  bundled_cli_sha256: 2fbee9bf27035bb30ef5074726723eac4d8e617263b0d2aa395ae944a8f517b7
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: default
+  skill: ../../../.agents/skills/chardesk/SKILL.md
+  injected_context_sha256: 51d4d6a30cfde71d0122b7e91ccbf312f6279e93405298ee539bba01fbb6439a
+  access: [canvas_read, canvas_search, canvas_write, canvas_fill, canvas_erase, canvas_undo]
+metrics:
+  wall_seconds: 46.42
+  assistant_turns: 8
+  tool_calls: 9
+  cli_errors: 0
+  cli_median_ms: 209
+  cli_total_ms: 2082
+  completed_inbox_entries: 9
+results:
+  exact_cells_and_scope: pass
+  only_eu_status_is_bold: pass
+  agent_read_back_after_last_mutation: pass
+  persisted_after_tui_exit: pass
+  all_calls_visible_in_agents_inbox: pass
+evidence:
+  before: evidence/before.json
+  live: evidence/live.json
+  reopened: evidence/reopened.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/model-reply.txt
+  agents_inbox: evidence/agents-inbox.json

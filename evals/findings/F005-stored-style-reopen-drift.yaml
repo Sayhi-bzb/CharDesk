@@ -1,0 +1,60 @@
+id: F005
+title: Exact read reports different stored styles after reopening
+status: reproduced
+expected: Reopening preserves stored foreground intent and the coverage of stored styles.
+observed: >-
+  Exact read adds foregroundMode theme on 161 previously covered columns in run 002 and on 171 columns
+  in each of the six successful repeats and coordinate-hint trials. Run 002 also loses stored-style coverage
+  on 20 visually blank columns. Those columns came from the Agent's out-of-scope clearing writes.
+  Text, position, and semantic attributes match after reopening.
+runs:
+  - ../runs/pi-tui-human-handoff-002/run.yaml
+  - ../runs/pi-tui-human-handoff-003/run.yaml
+  - ../runs/pi-tui-human-handoff-004/run.yaml
+  - ../runs/pi-tui-human-handoff-005/run.yaml
+  - ../runs/pi-tui-human-handoff-006/run.yaml
+  - ../runs/pi-tui-human-handoff-008/run.yaml
+  - ../runs/pi-tui-human-handoff-009/run.yaml
+evidence:
+  review: ../runs/pi-tui-human-handoff-002/review.yaml
+  before: ../runs/pi-tui-human-handoff-002/evidence/before.json
+  human_live: ../runs/pi-tui-human-handoff-002/evidence/human-live.json
+  tool_calls: ../runs/pi-tui-human-handoff-002/evidence/tool-calls.jsonl
+  live: ../runs/pi-tui-human-handoff-002/evidence/live.json
+  reopened: ../runs/pi-tui-human-handoff-002/evidence/reopened.json
+  native_document: ../runs/pi-tui-human-handoff-002/evidence/final.chardesk
+  minimal_reproduction: fixtures/F005-stored-style-reopen.mjs
+  reproduction_output: fixtures/F005-stored-style-reopen.json
+attribution:
+  status: confirmed
+  component: Native document serialization and decoding
+  confidence: Both distinct mechanisms reproduce independently. The archived run 002 native document confirms that it uses metadata v2 and omits the trailing spaces.
+  functions:
+    runtime_raw_write: packages/local-runtime/src/capabilities.ts#prepareLocalWrite
+    runtime_typing: packages/editor-core/src/runtime.ts#insert
+    metadata_version: packages/editor-core/src/documentText.ts#serializeCanvasDocument
+    native_row_encoding: packages/cell-plane/src/text.ts#trimTrailingAnsiSpaces
+    native_decode: packages/editor-core/src/documentText.ts#parseCanvasDocument
+    exact_read: packages/canvas-capabilities/src/read.ts#readSpans
+  evidence:
+    foreground_mode: >-
+      FreeformEditorSession.insert sets theme on newly typed Cells. The run 002 human-live and live snapshots already show
+      it on the four R7K4 columns at [4, 3]. The other 161 affected columns start with color '#000000' and no mode.
+      In the fixture, typing H in place selects metadata v2 while leaving the native ANSI body identical to v1.
+      parseCanvasDocument restores Cells without an ANSI foreground as explicit theme under v2+ and as implicit black
+      under v1. The added field is visible on the decoded A before Read runs. Both forms of the observed no-background
+      black resolve to the theme foreground through isDefaultArtifactForeground. Exact Read reports the stored field,
+      while the measured appearance stays identical.
+    trailing_spaces: >-
+      The last raw replace in run 002, tool-calls.jsonl line 15, writes 20 default spaces at [8, 8]. All 20 columns have
+      stored-style coverage live and none have coverage after reopening. The fixture confirms raw replace creates real
+      space Cells with color '#000000' and no mode. Native ANSI row encoding removes these trailing default-style spaces
+      in both v1 and v2 through trimTrailingAnsiSpaces. They are already absent from the saved body, so decode cannot
+      restore them. An explicit bold-space v2 control keeps all three spaces while A still gains theme. This separates
+      the loss of coverage from foreground normalization and from F001's padding inheriting a neighboring Cell's style.
+    projection: >-
+      captureMarkdownCells enumerates existing Cells and Read's attributes copies their stored style. readSpans only
+      coalesces adjacent Cells with identical attributes. It exposes both native round-trip effects without creating either.
+  reproduction_command: bun --tsconfig-override examples/terminal-canvas/tsconfig.json evals/findings/fixtures/F005-stored-style-reopen.mjs
+fix_commit: null
+verification_run: null

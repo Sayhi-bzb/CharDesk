@@ -147,6 +147,7 @@ export type MarkdownProps = Readonly<{
   id?: string;
   source: string;
   style?: CellLayoutStyle;
+  listItemGap?: number;
   renderCodeBlock?: (block: MarkdownCodeBlock) => ReactElement;
   highlightCodeLine?: (line: string, lineIndex: number) => readonly MarkdownCodeToken[] | undefined;
 }>;
@@ -787,6 +788,7 @@ const markdownTable = (table: Tokens.Table, key: string): ReactNode => {
 
 const markdownBlocks = (
   tokens: readonly Token[],
+  listItemGap = 0,
   codeBlocks: readonly MarkdownCodeBlock[] = [],
   renderCodeBlock?: MarkdownProps["renderCodeBlock"],
   highlightCodeLine?: MarkdownProps["highlightCodeLine"],
@@ -833,17 +835,17 @@ const markdownBlocks = (
       style={{ width: "100%", height: 1, flexShrink: 0 }} />];
     if (token.type === "blockquote") return [<MarkdownBlock key={key} role="blockquote" markdownTone="quote"
       style={{ width: "100%", paddingLeft: 2, gap: 1, flexShrink: 0 }}>
-      {markdownBlocks(token.tokens ?? [])}
+      {markdownBlocks(token.tokens ?? [], listItemGap)}
     </MarkdownBlock>];
     if (token.type === "list") {
       const list = token as Tokens.List;
-      return [<MarkdownBlock key={key} role="list" style={{ width: "100%" }}>
+      return [<MarkdownBlock key={key} role="list" style={{ width: "100%", gap: listItemGap }}>
       {list.items.map((item, itemIndex) => {
         const marker = item.task ? item.checked ? "☑ " : "☐ "
           : list.ordered ? String((Number(list.start) || 1) + itemIndex) + ". " : "• ";
         return <MarkdownBlock key={itemIndex} role="listitem" style={{ direction: "row", width: "100%", minWidth: 0 }}>
           <Text markdownTone="muted">{marker}</Text>
-          <Box style={{ width: "100%", minWidth: 0, flexShrink: 1 }}>{markdownBlocks(item.tokens)}</Box>
+          <Box style={{ width: "100%", minWidth: 0, flexShrink: 1 }}>{markdownBlocks(item.tokens, listItemGap)}</Box>
         </MarkdownBlock>;
       })}
     </MarkdownBlock>];
@@ -864,6 +866,7 @@ type PreparedMarkdownEntry = Readonly<{
   source: string;
   id: string | undefined;
   style: CellLayoutStyle | undefined;
+  listItemGap: number | undefined;
   recipeVariant: CellUiRecipe["defaultControlVariant"];
   presentation: CellUiPresentation;
   inScrollArea: boolean;
@@ -928,6 +931,7 @@ export class MarkdownDescriptorCache {
     inScrollArea: boolean): WidgetDescriptor | null {
     const index = this.#entries.findIndex((entry) => entry.source === props.source
       && entry.id === props.id && sameMarkdownStyle(entry.style, props.style)
+      && entry.listItemGap === props.listItemGap
       && entry.recipeVariant === recipe.defaultControlVariant
       && entry.presentation === presentation && entry.inScrollArea === inScrollArea);
     if (index < 0) return null;
@@ -949,7 +953,7 @@ export class MarkdownDescriptorCache {
       this.#sourceLength -= evicted.source.length;
     }
     this.#entries.push({ source: props.source, id: props.id, style: props.style ? { ...props.style } : undefined,
-      recipeVariant: recipe.defaultControlVariant, presentation, inScrollArea, descriptor, nodes });
+      listItemGap: props.listItemGap, recipeVariant: recipe.defaultControlVariant, presentation, inScrollArea, descriptor, nodes });
     reusableDescriptors.add(descriptor);
     this.#nodes += nodes;
     this.#sourceLength += props.source.length;
@@ -997,7 +1001,7 @@ const describe = (element: ReactElement, recipe: CellUiRecipe, inheritedPresenta
     const fixedWidth = markdownFixedWidth(tokens, !!props.renderCodeBlock, sharedScrollGuard);
     const descriptors = describe(<Box id={props.id} style={{ width: "100%", minWidth: fixedWidth || undefined,
       gap: 1, ...props.style }}>
-      {markdownBlocks(tokens, codeBlocks, props.renderCodeBlock, props.highlightCodeLine, sharedScrollGuard)}
+      {markdownBlocks(tokens, props.listItemGap, codeBlocks, props.renderCodeBlock, props.highlightCodeLine, sharedScrollGuard)}
     </Box>, recipe, presentation, inScrollArea, cache);
     const result = sharedScrollGuard ? descriptors.map((node) => ({ ...node, sharedScrollGuard })) : descriptors;
     if (cacheable && result.length === 1) cache.put(props, recipe, presentation, inScrollArea, result[0]!);

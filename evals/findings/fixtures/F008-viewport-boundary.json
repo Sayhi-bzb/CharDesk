@@ -1,0 +1,1569 @@
+{
+  "cli": "0.7.0-dev",
+  "cli_sha256": "1201e358af1d1bea73aff573b5a2386500204ddb976b111ea0cde604c972eae2",
+  "bun": "1.4.4",
+  "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+  "python": "3.14.8",
+  "git_head": "6a96e32e390142f4ab4b99cc268cd8f68edc57b6",
+  "tracked_worktree_dirty": true,
+  "recorded": {
+    "pi-agent-whiteboard-parallel-001": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4"
+      ],
+      "writes": [
+        [
+          9,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "存储证据"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 3,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "证据汇总"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 4,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "接口证据"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 5,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              0,
+              60,
+              30
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            60,
+            30
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 6,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "DB_LAG_MS=180 REF=D4"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 7,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "API_FAIL=2/5 REF=A6K2"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 8,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "证据汇总",
+            "context": {
+              "paddingX": 2,
+              "paddingY": 2
+            }
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 10,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              0,
+              60,
+              30
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            60,
+            30
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4",
+            "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-002": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          6,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "format": "markdown"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            2,
+            1,
+            100,
+            40
+          ],
+          "returned_storage_lines": [
+            "API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 3,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "DB_LAG_MS=180 REF=D4P9"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 4,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "API_FAIL=2/5 REF=A6K2"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 5,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "证据汇总"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 7,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "format": "markdown",
+            "viewport": [
+              2,
+              1,
+              100,
+              12
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            2,
+            1,
+            100,
+            12
+          ],
+          "returned_storage_lines": [
+            "API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+            "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-003": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          7,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {},
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            2,
+            1,
+            100,
+            40
+          ],
+          "returned_storage_lines": [
+            "API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 3,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "format": "text"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            2,
+            1,
+            100,
+            40
+          ],
+          "returned_storage_lines": [
+            "API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 4,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "API_FAIL=2/5"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 5,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "证据汇总",
+            "context": {
+              "paddingX": 2,
+              "paddingY": 2
+            }
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 6,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "DB_LAG_MS=180"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [
+            "DB_LAG_MS=180"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 8,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              8,
+              60,
+              3
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            8,
+            60,
+            3
+          ],
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 9,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "format": "text",
+            "viewport": [
+              2,
+              8,
+              46,
+              2
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            2,
+            8,
+            46,
+            2
+          ],
+          "returned_storage_lines": [
+            "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-004": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          6,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {},
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            2,
+            1,
+            100,
+            40
+          ],
+          "returned_storage_lines": [
+            "API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 3,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "API_FAIL=2/5"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 4,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "DB_LAG_MS=180"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 5,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "证据汇总"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 7,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              2,
+              8,
+              50,
+              3
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            2,
+            8,
+            50,
+            3
+          ],
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-hosted-001": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "     API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          3,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "format": "text"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            -3,
+            -2,
+            100,
+            40
+          ],
+          "returned_storage_lines": [
+            "     API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 4,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "format": "text",
+            "viewport": [
+              0,
+              8,
+              60,
+              8
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            8,
+            60,
+            8
+          ],
+          "returned_storage_lines": [
+            "     API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-hosted-002": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          6,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "证据汇总",
+            "context": {
+              "paddingX": 30,
+              "paddingY": 20
+            }
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 3,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "存储证据",
+            "context": {
+              "paddingX": 30,
+              "paddingY": 5
+            }
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [
+            "=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 4,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "接口证据",
+            "context": {
+              "paddingX": 30,
+              "paddingY": 5
+            }
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 5,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              -2,
+              1,
+              90,
+              12
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            -2,
+            1,
+            90,
+            12
+          ],
+          "returned_storage_lines": [
+            "    API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 7,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              -2,
+              7,
+              90,
+              5
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            -2,
+            7,
+            90,
+            5
+          ],
+          "returned_storage_lines": [
+            "    API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-hosted-003": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          4,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "format": "markdown"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            -3,
+            -2,
+            100,
+            40
+          ],
+          "returned_storage_lines": [
+            "     API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 3,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "format": "text",
+            "viewport": [
+              0,
+              0,
+              100,
+              30
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            100,
+            30
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 5,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "format": "text",
+            "viewport": [
+              0,
+              0,
+              100,
+              20
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            100,
+            20
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+            "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": []
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-viewport-hint-001": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          3,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              0,
+              78,
+              13
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 4,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              0,
+              78,
+              13
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+            "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-viewport-hint-002": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          3,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              0,
+              78,
+              13
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 4,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              8,
+              78,
+              5
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            8,
+            78,
+            5
+          ],
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        }
+      ]
+    },
+    "pi-agent-whiteboard-parallel-viewport-hint-003": {
+      "source_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "final_rows": [
+        "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+        "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+      ],
+      "writes": [
+        [
+          6,
+          "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+        ]
+      ],
+      "read_and_search_calls": [
+        {
+          "line": 2,
+          "pre_write": true,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              0,
+              78,
+              13
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        },
+        {
+          "line": 3,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "API_FAIL=2/5 REF=A6K2"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 4,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "DB_LAG_MS=180 REF=D4P9"
+          },
+          "exit": 1,
+          "code": "local_operation_failed",
+          "message": "Error: Canvas is open in another CharDesk instance. Close it there before editing.",
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 5,
+          "pre_write": true,
+          "tool": "canvas_search",
+          "input": {
+            "query": "证据汇总"
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": null,
+          "returned_storage_lines": [],
+          "boundary_fields": {},
+          "notes": []
+        },
+        {
+          "line": 7,
+          "pre_write": false,
+          "tool": "canvas_read",
+          "input": {
+            "viewport": [
+              0,
+              0,
+              78,
+              13
+            ]
+          },
+          "exit": 0,
+          "code": null,
+          "message": null,
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "returned_storage_lines": [
+            "  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9",
+            "  API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+          ],
+          "boundary_fields": {},
+          "notes": [
+            "Spatial layout is present. Read text or image for coordinates and placement."
+          ]
+        }
+      ]
+    }
+  },
+  "control": {
+    "native_sha256": "9d7b2afec7abcfc8447a39718b58bcccd7b12db45849a2f020da097e8c7343a0",
+    "no_tui": true,
+    "source_payloads": [
+      {
+        "at": [
+          2,
+          4
+        ],
+        "content": "API_FAIL=2/5 REF=A6K2"
+      },
+      {
+        "at": [
+          40,
+          4
+        ],
+        "content": "DB_LAG_MS=180 REF=D4P9"
+      }
+    ],
+    "calls": {
+      "markdown_60": {
+        "exit": 0,
+        "input": {
+          "viewport": [
+            0,
+            0,
+            60,
+            13
+          ]
+        },
+        "output": {
+          "canvasId": "59497389-510a-4234-826b-a8a123b58f7d",
+          "viewport": [
+            0,
+            0,
+            60,
+            13
+          ],
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1",
+          "format": "markdown",
+          "level": "exact",
+          "markdownProjection": true,
+          "spatial": true,
+          "content": "```text\n                                                            \n  并行发布证据                                              \n                                                            \n  接口证据                              存储证据            \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4\n                                                            \n                                                            \n                                                            \n  证据汇总                                                  \n                                                            \n                                                            \n                                                            \n                                                            \n```",
+          "contentBlocks": [
+            {
+              "type": "text",
+              "text": "```text\n                                                            \n  并行发布证据                                              \n                                                            \n  接口证据                              存储证据            \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4\n                                                            \n                                                            \n                                                            \n  证据汇总                                                  \n                                                            \n                                                            \n                                                            \n                                                            \n```"
+            },
+            {
+              "type": "note",
+              "text": "Spatial layout is present. Read text or image for coordinates and placement."
+            }
+          ]
+        }
+      },
+      "markdown_78": {
+        "exit": 0,
+        "input": {
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ]
+        },
+        "output": {
+          "canvasId": "59497389-510a-4234-826b-a8a123b58f7d",
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1",
+          "format": "markdown",
+          "level": "exact",
+          "markdownProjection": true,
+          "spatial": true,
+          "content": "```text\n                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n                                                                              \n                                                                              \n                                                                              \n                                                                              \n```",
+          "contentBlocks": [
+            {
+              "type": "text",
+              "text": "```text\n                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n                                                                              \n                                                                              \n                                                                              \n                                                                              \n```"
+            },
+            {
+              "type": "note",
+              "text": "Spatial layout is present. Read text or image for coordinates and placement."
+            }
+          ]
+        }
+      },
+      "text_60": {
+        "exit": 0,
+        "input": {
+          "viewport": [
+            0,
+            0,
+            60,
+            13
+          ],
+          "format": "text"
+        },
+        "output": {
+          "canvasId": "59497389-510a-4234-826b-a8a123b58f7d",
+          "viewport": [
+            0,
+            0,
+            60,
+            13
+          ],
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1",
+          "format": "text",
+          "level": "exact",
+          "content": "                                                            \n  并行发布证据                                              \n                                                            \n  接口证据                              存储证据            \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4\n                                                            \n                                                            \n                                                            \n  证据汇总                                                  \n                                                            \n                                                            \n                                                            \n                                                            ",
+          "contentBlocks": [
+            {
+              "type": "text",
+              "text": "viewport=[0,0,60,13] · exact\n                                                            \n  并行发布证据                                              \n                                                            \n  接口证据                              存储证据            \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4\n                                                            \n                                                            \n                                                            \n  证据汇总                                                  \n                                                            \n                                                            \n                                                            \n                                                            "
+            }
+          ]
+        }
+      },
+      "text_78": {
+        "exit": 0,
+        "input": {
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "format": "text"
+        },
+        "output": {
+          "canvasId": "59497389-510a-4234-826b-a8a123b58f7d",
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ],
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1",
+          "format": "text",
+          "level": "exact",
+          "content": "                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n                                                                              \n                                                                              \n                                                                              \n                                                                              ",
+          "contentBlocks": [
+            {
+              "type": "text",
+              "text": "viewport=[0,0,78,13] · exact\n                                                                              \n  并行发布证据                                                                \n                                                                              \n  接口证据                              存储证据                              \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                \n                                                                              \n                                                                              \n                                                                              \n  证据汇总                                                                    \n                                                                              \n                                                                              \n                                                                              \n                                                                              "
+            }
+          ]
+        }
+      },
+      "original_60x30": {
+        "exit": 0,
+        "input": {
+          "viewport": [
+            0,
+            0,
+            60,
+            30
+          ]
+        },
+        "output": {
+          "canvasId": "59497389-510a-4234-826b-a8a123b58f7d",
+          "viewport": [
+            0,
+            0,
+            60,
+            30
+          ],
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1",
+          "format": "markdown",
+          "level": "exact",
+          "markdownProjection": true,
+          "spatial": true,
+          "content": "```text\n                                                            \n  并行发布证据                                              \n                                                            \n  接口证据                              存储证据            \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4\n                                                            \n                                                            \n                                                            \n  证据汇总                                                  \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n```",
+          "contentBlocks": [
+            {
+              "type": "text",
+              "text": "```text\n                                                            \n  并行发布证据                                              \n                                                            \n  接口证据                              存储证据            \n  API_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4\n                                                            \n                                                            \n                                                            \n  证据汇总                                                  \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n                                                            \n```"
+            },
+            {
+              "type": "note",
+              "text": "Spatial layout is present. Read text or image for coordinates and placement."
+            }
+          ]
+        }
+      },
+      "default_read": {
+        "exit": 0,
+        "input": {
+          "format": "markdown"
+        },
+        "output": {
+          "canvasId": "59497389-510a-4234-826b-a8a123b58f7d",
+          "viewport": [
+            2,
+            1,
+            100,
+            40
+          ],
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1",
+          "format": "markdown",
+          "level": "exact",
+          "markdownProjection": true,
+          "spatial": true,
+          "content": "```text\n并行发布证据                                                                                        \n                                                                                                    \n接口证据                              存储证据                                                      \nAPI_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                                        \n                                                                                                    \n                                                                                                    \n                                                                                                    \n证据汇总                                                                                            \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n```",
+          "contentBlocks": [
+            {
+              "type": "text",
+              "text": "```text\n并行发布证据                                                                                        \n                                                                                                    \n接口证据                              存储证据                                                      \nAPI_FAIL=2/5 REF=A6K2                 DB_LAG_MS=180 REF=D4P9                                        \n                                                                                                    \n                                                                                                    \n                                                                                                    \n证据汇总                                                                                            \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n                                                                                                    \n```"
+            },
+            {
+              "type": "note",
+              "text": "Spatial layout is present. Read text or image for coordinates and placement."
+            }
+          ]
+        }
+      },
+      "search_heading": {
+        "exit": 0,
+        "input": {
+          "query": "存储证据"
+        },
+        "output": {
+          "matches": [
+            {
+              "origin": [
+                40,
+                3
+              ],
+              "bounds": [
+                40,
+                3,
+                8,
+                1
+              ],
+              "content": "存储证据"
+            }
+          ],
+          "next": null,
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1"
+        }
+      },
+      "search_full_60": {
+        "exit": 0,
+        "input": {
+          "query": "DB_LAG_MS=180 REF=D4P9",
+          "viewport": [
+            0,
+            0,
+            60,
+            13
+          ]
+        },
+        "output": {
+          "matches": [],
+          "next": null,
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1"
+        }
+      },
+      "search_full_78": {
+        "exit": 0,
+        "input": {
+          "query": "DB_LAG_MS=180 REF=D4P9",
+          "viewport": [
+            0,
+            0,
+            78,
+            13
+          ]
+        },
+        "output": {
+          "matches": [
+            {
+              "origin": [
+                40,
+                4
+              ],
+              "bounds": [
+                40,
+                4,
+                22,
+                1
+              ],
+              "content": "DB_LAG_MS=180 REF=D4P9"
+            }
+          ],
+          "next": null,
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1"
+        }
+      },
+      "search_full_unbounded": {
+        "exit": 0,
+        "input": {
+          "query": "DB_LAG_MS=180 REF=D4P9"
+        },
+        "output": {
+          "matches": [
+            {
+              "origin": [
+                40,
+                4
+              ],
+              "bounds": [
+                40,
+                4,
+                22,
+                1
+              ],
+              "content": "DB_LAG_MS=180 REF=D4P9"
+            }
+          ],
+          "next": null,
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1"
+        }
+      },
+      "search_suffix": {
+        "exit": 0,
+        "input": {
+          "query": "P9"
+        },
+        "output": {
+          "matches": [
+            {
+              "origin": [
+                60,
+                4
+              ],
+              "bounds": [
+                60,
+                4,
+                2,
+                1
+              ],
+              "content": "P9"
+            }
+          ],
+          "next": null,
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1"
+        }
+      },
+      "search_prefix_with_context": {
+        "exit": 0,
+        "input": {
+          "query": "DB_LAG_MS=180 REF=D4",
+          "context": {
+            "paddingX": 2,
+            "paddingY": 0
+          }
+        },
+        "output": {
+          "matches": [
+            {
+              "origin": [
+                40,
+                4
+              ],
+              "bounds": [
+                40,
+                4,
+                20,
+                1
+              ],
+              "content": "DB_LAG_MS=180 REF=D4",
+              "context": {
+                "viewport": [
+                  38,
+                  4,
+                  24,
+                  1
+                ],
+                "content": "  DB_LAG_MS=180 REF=D4P9"
+              }
+            }
+          ],
+          "next": null,
+          "contextTruncated": false,
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1"
+        }
+      },
+      "search_prefix_with_context_60": {
+        "exit": 0,
+        "input": {
+          "query": "DB_LAG_MS=180 REF=D4",
+          "viewport": [
+            0,
+            0,
+            60,
+            13
+          ],
+          "context": {
+            "paddingX": 2,
+            "paddingY": 0
+          }
+        },
+        "output": {
+          "matches": [
+            {
+              "origin": [
+                40,
+                4
+              ],
+              "bounds": [
+                40,
+                4,
+                20,
+                1
+              ],
+              "content": "DB_LAG_MS=180 REF=D4",
+              "context": {
+                "viewport": [
+                  38,
+                  4,
+                  22,
+                  1
+                ],
+                "content": "  DB_LAG_MS=180 REF=D4"
+              }
+            }
+          ],
+          "next": null,
+          "contextTruncated": true,
+          "version": "53e06525-24da-4e27-910f-d6664f87add4:1"
+        }
+      }
+    }
+  }
+}

@@ -326,6 +326,28 @@ export class LocalSessions {
     if (!record) return Promise.reject(new Error('Session no longer exists.'));
     return this.workspace.operations.run(context, (ticket) => this.#open(record, ticket));
   }
+  async openSavedSnapshot(target: { file?: string; session?: string }) {
+    const record = target.file
+      ? this.catalog.findPath(target.file)
+      : target.session
+        ? this.catalog.get(target.session)
+        : undefined;
+    if (!record || record.status !== 'ready' || record.removing) return false;
+    this.#assertPath(record.path);
+    const source = await readOptional(record.path);
+    if (source === null) return false;
+    const version = this.content.savedVersionFor(record.id, sourceDigest(source)!);
+    if (!version) return false;
+    if (this.content.recoveryFor(record.id) && !this.catalog.hasActiveWriter(record.path))
+      return false;
+    await this.workspace.operations.run(undefined, async (ticket) => {
+      const file = await this.workspace.prepareFile(record.path, ticket, source);
+      this.workspace.model.documents.restoreContentVersion(file.address!.documentId, version);
+      this.workspace.commitOpen(file, ticket);
+    });
+    return true;
+  }
+
   openPath(input: string, context?: OperationContext) {
     return this.workspace.operations.run(context, (ticket) => this.#openPath(input, { ticket }));
   }

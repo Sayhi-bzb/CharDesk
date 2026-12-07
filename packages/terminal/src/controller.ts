@@ -291,6 +291,7 @@ export function attachControls(
   });
   action('edit', () => surface.setTool('edit'));
   action('hand', () => surface.setTool('hand'));
+  action('shape', () => surface.shape.toggle(), () => !surface.placement);
   action(
     'inspector',
     () => inspector.toggle(),
@@ -681,7 +682,7 @@ export function attachControls(
       consume();
       return;
     }
-    if (inspector.key(key, binding?.id.replace(/^terminal\./, ''))) {
+    if (inspector.key(key, binding?.id.replace(/^terminal\./, '')) || surface.shape.key(key)) {
       consume();
       return;
     }

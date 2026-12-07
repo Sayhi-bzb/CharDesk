@@ -1,0 +1,236 @@
+id: agent-whiteboard-repeats-001
+architecture_attribution: agent-whiteboard-architecture-attribution.md
+question: Which unattended whiteboard failures recur, and how do an active host or a wider read affect
+  parallel handoffs?
+method: Fresh isolated Canvas per run, separate Pi process per role, same CLI bundle and model
+  configuration. Hosted trials use a background TUI without keyboard or mouse input. Viewport-hint trials
+  add one line to the summarizer prompt. Direct trace observations and independent scoring are recorded
+  alongside each run.
+cli_bundle_sha256: cdf13e27438de73027a8dd0b25bd11ed6a6ec92b6a5a1dd901fea3da16bf6195
+new_complete_runs: 18
+direct_observations:
+  offline_runs_with_edit_lock_errors: 6
+  hosted_runs_with_edit_lock_errors: 0
+  parallel_runs_with_full_refs_in_last_summary_write: 9
+  parallel_runs_with_full_refs_at_expected_row: 7
+groups:
+  solo_resume:
+    case: ../cases/agent-whiteboard-resume.yaml
+    planned: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-resume-002/run.yaml
+        direct: {}
+        tool_calls: 27
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-resume-003/run.yaml
+        direct: {}
+        tool_calls: 6
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-resume-004/run.yaml
+        direct: {}
+        tool_calls: 10
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: fail
+  sequential_handoff:
+    case: ../cases/agent-whiteboard-collaboration.yaml
+    planned: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-collaboration-002/run.yaml
+        direct: {}
+        tool_calls: 9
+        cli_errors: 1
+        edit_lock_errors: 1
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-collaboration-003/run.yaml
+        direct: {}
+        tool_calls: 8
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-collaboration-004/run.yaml
+        direct: {}
+        tool_calls: 8
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: pass
+  parallel_offline:
+    case: ../cases/agent-whiteboard-parallel.yaml
+    planned: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-parallel-002/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: true
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: true
+          last_summary_write_has_complete_refs: true
+        tool_calls: 12
+        cli_errors: 1
+        edit_lock_errors: 1
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-003/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: true
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: true
+          last_summary_write_has_complete_refs: true
+        tool_calls: 15
+        cli_errors: 1
+        edit_lock_errors: 1
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-004/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: true
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: true
+          last_summary_write_has_complete_refs: true
+        tool_calls: 12
+        cli_errors: 2
+        edit_lock_errors: 2
+        independent_result: pass
+  reconcile:
+    case: ../cases/agent-whiteboard-reconcile.yaml
+    planned: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-reconcile-002/run.yaml
+        direct:
+          expected_rows_match:
+            sample: true
+            recheck: false
+            reconcile: true
+        tool_calls: 39
+        cli_errors: 5
+        edit_lock_errors: 5
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-reconcile-003/run.yaml
+        direct:
+          expected_rows_match:
+            sample: false
+            recheck: false
+            reconcile: false
+        tool_calls: 12
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-reconcile-004/run.yaml
+        direct:
+          expected_rows_match:
+            sample: false
+            recheck: true
+            reconcile: false
+        tool_calls: 17
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: fail
+  parallel_hosted:
+    case: ../cases/agent-whiteboard-parallel.yaml
+    planned: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-parallel-hosted-001/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: false
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: false
+          last_summary_write_has_complete_refs: true
+        tool_calls: 10
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-parallel-hosted-002/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: true
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: true
+          last_summary_write_has_complete_refs: true
+        tool_calls: 13
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-hosted-003/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: true
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: true
+          last_summary_write_has_complete_refs: true
+        tool_calls: 10
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: pass
+  parallel_viewport_hint:
+    case: ../cases/agent-whiteboard-parallel-viewport-hint.yaml
+    planned: 3
+    runs:
+      - run: ../runs/pi-agent-whiteboard-parallel-viewport-hint-001/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: true
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: true
+          last_summary_write_has_complete_refs: true
+        tool_calls: 9
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: pass
+      - run: ../runs/pi-agent-whiteboard-parallel-viewport-hint-002/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: false
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: false
+          last_summary_write_has_complete_refs: true
+        tool_calls: 10
+        cli_errors: 0
+        edit_lock_errors: 0
+        independent_result: fail
+      - run: ../runs/pi-agent-whiteboard-parallel-viewport-hint-003/run.yaml
+        direct:
+          expected_rows_match:
+            api: true
+            storage: true
+            summarize: true
+          contributor_write_overlap: false
+          summary_target_has_complete_refs: true
+          last_summary_write_has_complete_refs: true
+        tool_calls: 13
+        cli_errors: 2
+        edit_lock_errors: 2
+        independent_result: pass
+independent_reviews:
+  - agent-whiteboard-repeats-001-review.yaml
+  - agent-whiteboard-parallel-controls-review.yaml
+findings:
+  - ../findings/F007-headless-parallel-search-lock.yaml
+  - ../findings/F008-whiteboard-clipped-citation.yaml
+  - ../findings/F009-whiteboard-evidence-field-mismatch.yaml
+  - ../findings/F010-whiteboard-handoff-fact-mismatch.yaml
+limits: Three new runs per group use four fixed tasks and one model configuration. The controls do not
+  establish general failure rates. Hosted trials also change the common notice about UI availability to
+  state that no human is active. For a backend-only admission comparison, use the deterministic
+  concurrency probe.
+deterministic_concurrency_probe: ../runs/unattended-whiteboard-concurrency-001/run.yaml

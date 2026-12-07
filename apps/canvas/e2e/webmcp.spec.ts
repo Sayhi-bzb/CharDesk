@@ -50,9 +50,12 @@ test.describe("WebMCP native Canvas", () => {
     const moved = await execute(page, "canvas_read", { viewport: [10, -10, 80, 24] });
     expect(moved.viewport[0]).toBe(text.viewport[0] + 30);
     expect(await execute(page, "canvas_read", { viewport: [-20, -10, 160, 48] }))
-      .toMatchObject({ level: "projection" });
-    const density = await execute(page, "canvas_read", { viewport: [-20, -10, 800, 240] });
-    expect(density).toMatchObject({ level: "density", nextViewport: [-20, -10, 100, 40] });
+      .toMatchObject({ level: "overview", sampleSize: 2 });
+    await execute(page, "canvas_write", { at: [680, 240], content: "角落🦀" });
+    const overview = await execute(page, "canvas_read", { scope: "canvas" });
+    expect(overview).toMatchObject({ level: "overview", scope: "canvas", regions: expect.arrayContaining([[586, 201, 100, 40]]) });
+    const corner = await execute(page, "canvas_read", { viewport: overview.regions.at(-1), level: "exact", format: "text" });
+    expect(corner.content).toContain("角落🦀");
     await expect(page.getByTestId("zoom-reset")).toHaveText(zoom!);
   });
 

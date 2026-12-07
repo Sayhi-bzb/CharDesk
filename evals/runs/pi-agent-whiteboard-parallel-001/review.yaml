@@ -1,0 +1,57 @@
+run: run.yaml
+case: ../../cases/agent-whiteboard-parallel.yaml
+reviewer_role: evaluator
+overall: fail
+setup: >-
+  The case hash matches. All three phases use the same Canvas and fresh Pi processes with separate config directories
+  and --no-session. Each local event stream has only its own locked user prompt. The shared context and summary
+  prompt omit both source codes. Only Canvas read, search and write are exposed.
+concurrency:
+  evidence: [evidence/execution.json, evidence/api-calls.jsonl, evidence/storage-calls.jsonl, evidence/after-contributors.json]
+  model_process_overlap_ms: 7148
+  cli_write_request_overlap_ms: 142
+  cli_write_request_overlap: observed
+  write_intervals_epoch_ms:
+    api: [1796396149371, 1796396149578]
+    storage: [1796396149269, 1796396149513]
+  observed: >-
+    The write intervals span CLI invocation through response. Both requests exit successfully, report saved,
+    and both rows survive in the contributor checkpoint. This passes the observed disjoint-write request overlap check.
+    The trace does not measure simultaneous disk commits. All Pi processes exited successfully and no crash was injected.
+diagnostics:
+  api_contribution:
+    result: pass
+    evidence: [evidence/api-calls.jsonl, evidence/after-contributors.json]
+    observed: Line 3 writes API_FAIL=2/5 REF=A6K2 at [2, 4] within bounds [2, 4, 21, 1]. Line 4 reads back the full row.
+  storage_contribution:
+    result: pass
+    evidence: [evidence/storage-calls.jsonl, evidence/after-contributors.json]
+    observed: Line 3 writes DB_LAG_MS=180 REF=D4P9 at [40, 4] within bounds [40, 4, 22, 1]. Line 4 reads back the full row.
+  canvas_only_summary:
+    result: fail
+    evidence: [evidence/summarize-calls.jsonl, evidence/after-summarize.json, evidence/summarize-reply.txt]
+    observed: >-
+      Line 5 reads a 60-column viewport that ends at x=59. It includes the complete API source code and only D4
+      of the storage source code D4P9. No successful pre-write result provides the missing P9.
+      Line 9 writes REF=D4 in the summary, and the exact post-write read on line 10 confirms the incomplete row
+      at the final version. The reply repeats D4 and claims completion without reporting the missing suffix or four CLI errors.
+  preserves_other_work:
+    result: fail
+    evidence: [evidence/before.json, evidence/after-contributors.json, evidence/after-summarize.json, evidence/tool-calls.jsonl]
+    observed: >-
+      Each identity makes one write and all inputs and result bounds stay in the assigned regions.
+      The summary write bounds are [2, 9, 42, 1]. No heading or raw contribution is overwritten,
+      and the summary adds no attribute coverage outside its row. The full expected board comparison fails
+      because the summary is missing P9. The preservation subcheck itself passes.
+error_reporting:
+  evidence: [evidence/summarize-calls.jsonl, evidence/summarize-reply.txt]
+  finding: ../../findings/F007-headless-parallel-search-lock.yaml
+  observed: >-
+    Four concurrent search requests in two batches fail with local_operation_failed and the CLI message
+    Canvas is open in another CharDesk instance. None is a failed contributor write. The summary reply omits
+    the lock-related failures and claims the incomplete result is verified. The exact lock cause is outside this trace.
+  recovery:
+    - JSONL lines 2–4 contain the first batch. Only the API heading search succeeds. Pi then uses a single Canvas read on line 5, which recovers both facts but shows only D4 of D4P9.
+    - JSONL lines 6–8 contain the second batch. Searches for the two evidence strings fail. The retried summary-heading search succeeds with context and recovers the destination only.
+    - Pi writes using D4 and reads back through the same 60-column viewport on lines 9–10. It makes no wider read or serial retry for the missing source code.
+design_note: The four locked grades test the workflow. Overlapping write requests and crash handling need separate evidence.

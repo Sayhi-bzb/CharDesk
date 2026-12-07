@@ -1,0 +1,34 @@
+id: pi-tui-handoff-001
+case: ../../cases/tui-handoff.yaml
+started_at: "2026-12-03T02:01:27.782Z"
+build:
+  chardesk_commit: 4820cd7a9ab3235c35a817f78cdfcb504b78a0af
+  distribution: 0.7.0-dev
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: default
+  skill: ../../../.agents/skills/chardesk/SKILL.md
+  skill_commit: 4820cd7a9ab3235c35a817f78cdfcb504b78a0af
+  access: CharDesk CLI operations scoped to one live TUI Canvas
+metrics:
+  wall_seconds: 167.06
+  assistant_turns: 9
+  tool_calls: 13
+  cli_errors: 0
+  cli_median_ms: 211
+  cli_total_ms: 2780
+  completed_inbox_entries: 13
+results:
+  exact_cells_and_scope: pass
+  only_eu_status_is_bold: pass
+  agent_read_back_after_last_mutation: pass
+  persisted_after_tui_exit: fail
+  all_calls_visible_in_agents_inbox: pass
+evidence:
+  model_reply: evidence/model-reply.txt
+  tool_calls: evidence/tool-calls.jsonl
+  before: evidence/before.json
+  live: evidence/live.json
+  reopened: evidence/reopened.json

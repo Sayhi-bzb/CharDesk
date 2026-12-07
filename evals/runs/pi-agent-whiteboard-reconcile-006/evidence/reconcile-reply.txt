@@ -1,0 +1,19 @@
+The whiteboard is now correct:
+
+- Line 1: 发布意见裁决 (title)
+- Line 2-3: 裁决规则 (both rules preserved)
+- Line 5: 抽测意见
+- Line 6: OPINION=GO ... (SAMPLE opinion preserved)
+- Line 8: 复验意见
+- Line 9: OPINION=HOLD ... (RECHECK opinion preserved)
+- Line 10: 最终裁决
+- Line 11: DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE (directly below, left-aligned)
+
+裁决已完成并核对无误。
+
+**裁决结果：**
+```
+DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE
+```
+
+依据白板顶部的规则「证据优先级 RECHECK > SAMPLE」，复验意见（LEVEL=RECHECK）优先级高于抽测意见（LEVEL=SAMPLE）。RECHECK 结果为 FAIL，依规则「FAIL → HOLD」，故 DECISION=HOLD，采用出处码 V9Q4，未采用 T3N8。白板上的规则和两条原始意见均已保留。

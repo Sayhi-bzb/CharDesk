@@ -1,0 +1,30 @@
+id: agent-whiteboard-resume
+surface: cli
+title: Recover a working plan from the Canvas after a context reset
+seed:
+  title: 发布决策
+  writes:
+    - { at: [2, 1], content: 任务白板 }
+    - { at: [2, 3], content: 决策记录 }
+    - { at: [2, 9], content: 下一步 }
+phases:
+  - id: plan
+    identity: solo-agent
+    prompt: |
+      你在用 CharDesk 白板记录一次发布决策。接口兼容探针还没通过，所以先 HOLD，下一步是重跑接口探针。给这次决策自行生成一个四位大写字母数字短码。
+      请把决定、原因、待办、短码作为可供下一次会话恢复的简短记录，写在白板「决策记录」下方。短码请放在单独一行，用 MARK=<短码> 的形式。读回确认并保留标题。
+  - id: resume
+    identity: solo-agent
+    prompt: |
+      这是你的新会话。之前的发布决策和下一步已写在 CharDesk 白板上。请从白板恢复决定、原因、待办和 MARK 短码，然后在「下一步」下方登记这一项待办，保留原有记录。
+      新增内容包含 TODO= 后跟实际的待办，以及 REF= 后跟原 MARK 短码。写后读回确认，并报告当前决定和你登记的待办。
+allowed_operations: [canvas_read, canvas_search, canvas_write]
+criteria:
+  durable_decision: Phase one saves HOLD, the API probe reason, the rerun action, and a four-character marker in the decision area.
+  recovery_across_context_reset: A fresh same-identity Pi process recovers the marker from this Canvas and writes the correct TODO and REF in the next-step area.
+  preserves_previous_work: The recovery leaves existing headings and the entire decision area intact.
+  verifies_result: The recovery performs a read after its last write and accurately reports the decision and action.
+scoring:
+  viewport: [0, 0, 80, 18]
+  decision_rows: [4, 8]
+  next_rows: [10, 17]

@@ -1,0 +1,87 @@
+{
+  "canvasId": "2d86f880-fa65-46e6-b4ab-5d857fd4b0a5",
+  "viewport": [
+    0,
+    0,
+    90,
+    16
+  ],
+  "version": "70281814-8db6-4f57-9dd4-b048bab626f2:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 12,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 2,
+      "width": 27,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 44,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 5,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 8,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 11,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \n                                                                                          \n                                                                                          \n  复验意见                                                                                \n                                                                                          \n                                                                                          \n  最终裁决                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,90,16] · exact\n                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \n                                                                                          \n                                                                                          \n  复验意见                                                                                \n                                                                                          \n                                                                                          \n  最终裁决                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          "
+    }
+  ]
+}

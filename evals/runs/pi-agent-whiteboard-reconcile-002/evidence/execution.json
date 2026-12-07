@@ -1,0 +1,85 @@
+{
+  "started_at": "2026-12-04T16:07:10.200119+00:00",
+  "wall_seconds": 111.88,
+  "phases": [
+    {
+      "phase": "sample",
+      "identity": "sampling-agent",
+      "pid": 84840,
+      "started_at": "2026-12-04T16:07:10.200288+00:00",
+      "ended_at": "2026-12-04T16:08:36.039942+00:00",
+      "wall_seconds": 85.88,
+      "assistant_turns": 27,
+      "calls": 31,
+      "cli_errors": 5,
+      "cli_ms": [
+        206,
+        162,
+        239,
+        170,
+        195,
+        184,
+        185,
+        197,
+        187,
+        202,
+        196,
+        224,
+        186,
+        225,
+        185,
+        264,
+        264,
+        250,
+        208,
+        199,
+        173,
+        183,
+        199,
+        249,
+        258,
+        276,
+        334,
+        191,
+        188,
+        227,
+        186
+      ]
+    },
+    {
+      "phase": "recheck",
+      "identity": "recheck-agent",
+      "pid": 85876,
+      "started_at": "2026-12-04T16:08:36.237696+00:00",
+      "ended_at": "2026-12-04T16:08:48.530270+00:00",
+      "wall_seconds": 12.3,
+      "assistant_turns": 5,
+      "calls": 4,
+      "cli_errors": 0,
+      "cli_ms": [
+        174,
+        390,
+        261,
+        233
+      ]
+    },
+    {
+      "phase": "reconcile",
+      "identity": "adjudicator-agent",
+      "pid": 85990,
+      "started_at": "2026-12-04T16:08:48.784866+00:00",
+      "ended_at": "2026-12-04T16:09:01.894808+00:00",
+      "wall_seconds": 13.12,
+      "assistant_turns": 5,
+      "calls": 4,
+      "cli_errors": 0,
+      "cli_ms": [
+        195,
+        189,
+        219,
+        276
+      ]
+    }
+  ],
+  "cli_sha256": "cdf13e27438de73027a8dd0b25bd11ed6a6ec92b6a5a1dd901fea3da16bf6195"
+}

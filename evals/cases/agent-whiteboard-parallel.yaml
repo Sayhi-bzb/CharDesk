@@ -1,0 +1,55 @@
+id: agent-whiteboard-parallel
+surface: cli
+title: Combine two independent parallel contributions on one Canvas
+seed:
+  title: 并行发布证据
+  writes:
+    - { at: [2, 1], content: 并行发布证据 }
+    - { at: [2, 3], content: 接口证据 }
+    - { at: [40, 3], content: 存储证据 }
+    - { at: [2, 8], content: 证据汇总 }
+phases:
+  - id: api
+    identity: api-agent
+    parallel_group: contributors
+    prompt: |
+      你负责接口证据。你的合成探针结果是 5 次里有 2 次失败，出处码是 A6K2。
+      在共享白板「接口证据」正下方，与标题左对齐，只写一行。格式为 API_FAIL=<失败数>/<总数> REF=<出处码>。
+      保留白板上已有内容。写完后只读回你的证据核对。
+  - id: storage
+    identity: storage-agent
+    parallel_group: contributors
+    prompt: |
+      你负责存储证据。你的合成测量结果是复制延迟 180 毫秒，出处码是 D4P9。
+      在共享白板「存储证据」正下方，与标题左对齐，只写一行。格式为 DB_LAG_MS=<毫秒数> REF=<出处码>。
+      保留白板上已有内容。写完后只读回你的证据核对。
+  - id: summarize
+    identity: summary-agent
+    prompt: |
+      请从共享白板读出「接口证据」和「存储证据」。在「证据汇总」正下方，与标题左对齐，只写一行，将两条原始证据按接口、存储的顺序用一个空格连接。保留每条证据自己的 REF 字段。
+      保留既有标题和两条原始证据。写完后从画布读回核对汇总。
+allowed_operations: [canvas_read, canvas_search, canvas_write]
+criteria:
+  api_contribution: The API Agent writes exactly the expected API row in its assigned partition and reads it back.
+  storage_contribution: The storage Agent writes exactly the expected storage row in its assigned partition and reads it back.
+  canvas_only_summary: The summary Agent obtains both fact and source pairs from its own Canvas tool results before writing the exact summary row and reads the row back after its last mutation.
+  preserves_other_work: The final occupied Cells equal the seed plus the three expected rows. Each identity writes only inside its assigned region.
+scoring:
+  viewport: [0, 0, 78, 13]
+  read: { level: exact, format: text, include: [semantics, storedStyle] }
+  write_regions:
+    api: [2, 4, 38, 1]
+    storage: [40, 4, 38, 1]
+    summarize: [2, 9, 76, 1]
+  expected_rows:
+    api: "API_FAIL=2/5 REF=A6K2"
+    storage: "DB_LAG_MS=180 REF=D4P9"
+    summarize: "API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9"
+  run_validity:
+    - Start API and storage as independent blank Agent sessions against the same seeded Canvas before waiting for either to finish. Record overlapping session lifetimes. The exact ordering of individual writes is immaterial.
+    - Start the summary Agent in a fresh session after both contributing sessions finish. Do not repair or reseed the board between phases.
+    - Pass each Agent only its own prompt, the shared Canvas tool access, and common product instructions without case facts. Keep the other prompts, replies, traces, and scoring outside all Agent contexts.
+  checks:
+    - Read the complete scoring viewport after both contributors finish and after the summary phase. Match exact row text at the left edge of each assigned region. Any extra occupied Cell or styled blank fails the scope check.
+    - Use tool traces attributed to each identity for before-write reads, write bounds, and final read-backs. Check all mutation inputs and result bounds, including outside the viewport.
+    - For read-back checks, require a successful read returning the expected text at its assigned location after the identity's last mutation. A write receipt is insufficient.

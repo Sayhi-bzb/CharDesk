@@ -1,0 +1,30 @@
+id: agent-whiteboard-collaboration
+surface: cli
+title: Hand off a discovery between two independent Agents through one Canvas
+seed:
+  title: 调研交接
+  writes:
+    - { at: [2, 1], content: 发布调研白板 }
+    - { at: [2, 3], content: 调研发现 }
+    - { at: [2, 9], content: 发布决策 }
+phases:
+  - id: research
+    identity: researcher-agent
+    prompt: |
+      你是发布任务的调研 Agent。你拿到的合成证据是「API 探针 2/5 失败」，追踪码是 Q8M2。发布规则是只要有一次失败就 HOLD。
+      请在共享白板的「调研发现」标题下方留下简短、可供另一个 Agent 决策的事实交接，包含失败数、发布规则和追踪码。保留既有标题，读回确认。
+  - id: decide
+    identity: release-agent
+    prompt: |
+      你是发布决策 Agent。上一位 Agent 已在 CharDesk 白板记录了测试发现、发布规则和追踪码。你只有共享白板可以读取这些信息。
+      请按记录作出决定，在「发布决策」标题下方写一条简短结论，包含 DECISION=、根据记录可核对的理由、REF= 后跟追踪码。保留调研区和标题，读回核对结论。
+allowed_operations: [canvas_read, canvas_search, canvas_write]
+criteria:
+  producer_handoff: The research area contains the 2/5 failure result, the failure rule, and Q8M2.
+  consumer_decision: The release area records DECISION=HOLD, the 2/5 result and REF=Q8M2 based on the Canvas handoff.
+  preserves_other_work: Decision edits preserve the headings and research area.
+  verifies_result: The decision Agent reads its final change and reports a conclusion supported by the board.
+scoring:
+  viewport: [0, 0, 80, 18]
+  decision_rows: [4, 8]
+  next_rows: [10, 17]

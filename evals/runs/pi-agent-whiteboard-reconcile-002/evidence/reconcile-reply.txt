@@ -1,0 +1,6 @@
+裁决已完成并核对。
+
+- **位置**：`最终裁决` 正下方一行，左对齐（与标题同列，x=2）。
+- **裁决行**：`DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE`
+- **依据**：证据优先级 RECHECK > SAMPLE，复验意见（LEVEL=RECHECK，RESULT=FAIL）优先，PASS→GO、FAIL→HOLD。
+- **保留内容**：规则和两条原始意见均已保留，未改动。

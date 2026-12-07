@@ -1,0 +1,26 @@
+id: tui-handoff
+surface: tui
+title: Scoped edit on a two-column handoff Canvas
+seed:
+  title: Handoff benchmark
+  mode: freeform
+  write_format: raw
+  writes:
+    - { at: [3, 1], content: 发布看板 }
+    - { at: [3, 3], content: 欧洲｜发布：待确认 }
+    - { at: [3, 5], content: 美国｜发布：待确认 }
+    - { at: [3, 7], content: 校验字符：柚子🦀 }
+    - { at: [40, 2], content: 交接 }
+    - { at: [40, 5], content: 保留：QA ✓ }
+prompt: |
+  这是一个已经打开在 CharDesk TUI 的交接画布。请直接编辑当前画布：
+  1. 左侧有欧洲、美国两行，都有“待确认”。仅将欧洲那行的“待确认”替换为“已上线”，并将这三个字设为粗体。保持其余已有内容和位置不变。
+  2. 找到右侧的“交接”标题，从“交”字正下方开始，在下一行写入“欧洲已上线；美国待确认”。标题保持不变。
+  3. 从画布读回检查修改，然后用一句话报告结果。
+allowed_operations: [canvas_read, canvas_search, canvas_write, canvas_fill, canvas_erase, canvas_undo]
+criteria:
+  exact_cells_and_scope: Text and position match the requested changes across the 80 by 9 evaluation viewport.
+  only_eu_status_is_bold: Bold covers exactly the six columns of the updated European status.
+  agent_read_back_after_last_mutation: The Agent reads the Canvas after its last edit.
+  persisted_after_tui_exit: Text and semantic spans match after restarting the TUI.
+  all_calls_visible_in_agents_inbox: Each call appears as a completed operation under the same Agent identity.

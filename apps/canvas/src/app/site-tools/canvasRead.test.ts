@@ -31,6 +31,7 @@ describe('shared Canvas read pipeline', () => {
     for (const input of [
       { format: ['text'] }, { level: 'overview' }, { detail: ['low'] }, { include: [null] }, { include: 'appearance' },
       { viewport: [Number.MAX_SAFE_INTEGER, 0, 1, 1] }, { representation: 'rows' }, { unknown: true },
+      { scope: 'viewport' }, { scope: 'canvas', level: 'exact' }, { scope: 'canvas', viewport: [0, 0, 2, 2] },
     ]) expect(parseCanvasReadRequest(input)).toBeNull();
   });
 
@@ -66,7 +67,7 @@ describe('shared Canvas read pipeline', () => {
     expect(await readCanvasSurface(surface, request({}), options)).toMatchObject({ viewport: [0, 0, 100, 40] });
   });
 
-  it('caps expansion, widens left when needed, and supports the three public levels', async () => {
+  it('caps expansion, widens left when needed, and preserves legacy overview levels', async () => {
     const grid = new Map<string, GridCell>([
       ['-110,0', { char: 'L', color: '#111111' }],
       ['20,0', { char: 'A', color: '#111111' }],
@@ -84,6 +85,28 @@ describe('shared Canvas read pipeline', () => {
       expect(view).toMatchObject({ level, viewport: [0, 0, 20, 1], nextViewport: [0, 0, 20, 1] });
       expect(view).not.toMatchObject({ content: expect.stringContaining('sampleSize') });
     }
+  });
+
+  it('switches overview rendering by scale and gives an absolute viewport for a sparse corner', async () => {
+    const surface = createGridSurfaceReader(new Map<string, GridCell>([
+      ['-20,-10', { char: 'A', color: '#111111' }],
+      ['-19,-10', { char: 'B', color: '#111111' }],
+      ['680,240', { char: '🦀', color: '#111111' }],
+    ]));
+    const overview = await successfulRead(surface, request({ scope: 'canvas', level: 'overview' }), host);
+    expect(overview).toMatchObject({
+      level: 'overview', scope: 'canvas', viewport: [-20, -10, 702, 251], sampleSize: 8,
+      regions: [[-20, -10, 100, 40], [582, 201, 100, 40]], nextViewport: [-20, -10, 100, 40],
+      content: expect.stringContaining('░'),
+    });
+    const corner = overview.regions![1];
+    expect(await successfulRead(surface, request({ viewport: corner, level: 'exact', format: 'text' }), host))
+      .toMatchObject({ viewport: corner, content: expect.stringContaining('🦀') });
+    expect(await successfulRead(surface, request({ viewport: [-20, -10, 4, 2], level: 'overview' }), host))
+      .toMatchObject({ level: 'overview', sampleSize: 2, content: expect.stringContaining('▀') });
+    const empty = await successfulRead(createGridSurfaceReader(new Map()), request({ scope: 'canvas' }), host);
+    expect(empty).toMatchObject({ level: 'overview', viewport: null, regions: [], content: '' });
+    expect(empty).not.toHaveProperty('nextViewport');
   });
 
   it('returns a smaller retry window when exact style data exceeds the response budget', async () => {
@@ -107,7 +130,56 @@ describe('shared Canvas read pipeline', () => {
       ] },
     });
     expect(await readCanvasSurface(source(), request({ viewport: [0, 0, 1, 41] }), host))
-      .toMatchObject({ level: 'projection', nextViewport: [0, 0, 1, 40] });
+      .toMatchObject({ level: 'overview', regions: [] });
+  });
+
+  it('reports a cut right edge separately from the exact cells and offers an overlapping read', async () => {
+    const grid = new Map<string, GridCell>();
+    const sourceText = 'DB_LAG_MS=180 REF=D4P9';
+    [...sourceText].forEach((char, offset) => grid.set(`${40 + offset},4`, { char, color: '#111111' }));
+    grid.set('42,6', { char: 'B', color: '#111111' });
+    const surface = createGridSurfaceReader(grid);
+
+    const first = await successfulRead(surface, request({ viewport: [0, 4, 60, 1], format: 'text' }), host, true);
+    expect(first).toMatchObject({
+      content: `${' '.repeat(40)}DB_LAG_MS=180 REF=D4`,
+      clipped: { right: true },
+      rightViewport: [0, 4, 62, 1],
+      nextViewport: [0, 5, 60, 1],
+      contentBlocks: expect.arrayContaining([{ type: 'note', text: expect.stringContaining('… Content continues to the right.') }]),
+    });
+    expect(first.snapshot?.rows).toEqual([first.content]);
+    const continued = await successfulRead(surface, request({ viewport: first.rightViewport, format: 'text' }), host);
+    expect(continued.content).toBe(`${' '.repeat(40)}${sourceText}`);
+    expect(continued.version).toBe(first.version);
+    expect(continued.clipped).toBeUndefined();
+    expect(continued.rightViewport).toBeUndefined();
+    expect(continued.contentBlocks.every((block) => !('text' in block) || !block.text.includes('…'))).toBe(true);
+  });
+
+  it('detects a split wide glyph and keeps the continuation within the exact read limit', async () => {
+    const grid = new Map<string, GridCell>([
+      ['299,0', { char: '🦀', color: '#111111' }],
+      ['399,0', { char: 'X', color: '#111111' }],
+    ]);
+    const surface = createGridSurfaceReader(grid);
+    const first = await successfulRead(surface, request({ viewport: [0, 0, 300, 1], format: 'text' }), host);
+    expect(first).toMatchObject({ clipped: { right: true }, rightViewport: [100, 0, 300, 1] });
+    expect(first.content).toBe(' '.repeat(300));
+    const continued = await successfulRead(surface, request({ viewport: first.rightViewport, format: 'text' }), host);
+    expect(continued.content).toContain('🦀');
+    expect(continued.clipped).toBeUndefined();
+  });
+
+  it('leaves a complete edge unmarked when unrelated Cells are outside the viewport', async () => {
+    const surface = createGridSurfaceReader(new Map<string, GridCell>([
+      ['4,0', { char: 'A', color: '#111111' }],
+      ['7,0', { char: 'B', color: '#111111' }],
+      ['5,1', { char: 'C', color: '#111111' }],
+    ]));
+    const result = await successfulRead(surface, request({ viewport: [0, 0, 5, 2], format: 'text' }), host);
+    expect(result.clipped).toBeUndefined();
+    expect(result.rightViewport).toBeUndefined();
   });
 
   it('projects semantic Markdown with appearance and stored style available independently', async () => {

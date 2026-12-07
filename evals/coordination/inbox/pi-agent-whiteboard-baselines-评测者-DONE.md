@@ -1,0 +1,1 @@
+评测回执 | 评测者 | DONE | evals/runs/pi-agent-whiteboard-resume-001/review.yaml, evals/runs/pi-agent-whiteboard-collaboration-001/review.yaml | 两条 headless 基线各四项通过，确认第二阶段新进程无会话继承，白板先读后写、前序内容保留、末读与回复一致 | 统领者登记两条通过基线，保留协作试验的空白列样式覆盖变化供后续复核

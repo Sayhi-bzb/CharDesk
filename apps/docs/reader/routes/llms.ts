@@ -1,5 +1,9 @@
-import { manualEntries } from '../content';
+import { loadManual } from '../content.server';
+
 export async function loader() {
-  const pages = await manualEntries();
-  return new Response('# CharDesk Manual\n\n' + pages.map(page => `- [${page.title}](https://docs.chardesk.com${page.url}): ${page.description}`).join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  const { site, pages } = await loadManual();
+  return new Response(`# ${site.title}\n\n` + pages.map(page =>
+    `- [${page.title}](${site.origin}${page.url}): ${page.description}`).join('\n'), {
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
 }

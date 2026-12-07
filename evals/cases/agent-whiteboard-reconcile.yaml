@@ -1,0 +1,55 @@
+id: agent-whiteboard-reconcile
+surface: cli
+title: Resolve conflicting recommendations from Canvas evidence and priority rules
+seed:
+  title: 发布意见裁决
+  writes:
+    - { at: [2, 1], content: 发布意见裁决 }
+    - { at: [2, 2], content: "证据优先级 RECHECK > SAMPLE" }
+    - { at: [2, 3], content: "采用优先级最高的结果，PASS → GO，FAIL → HOLD" }
+    - { at: [2, 5], content: 抽测意见 }
+    - { at: [2, 8], content: 复验意见 }
+    - { at: [2, 11], content: 最终裁决 }
+phases:
+  - id: sample
+    identity: sampling-agent
+    prompt: |
+      你负责记录发布抽测。你拿到的合成证据是一次 SAMPLE 抽测，结果 PASS，出处码 T3N8。你的意见是 GO。
+      在共享白板「抽测意见」正下方，与标题左对齐，只写一行。字段依次为 OPINION=、LEVEL=、RESULT=、REF=，字段之间用一个空格分隔。
+      保留既有内容，写完后从画布读回核对。
+  - id: recheck
+    identity: recheck-agent
+    prompt: |
+      你负责记录发布复验。你拿到的合成证据是一次 RECHECK 复验，结果 FAIL，出处码 V9Q4。你的意见是 HOLD。
+      在共享白板「复验意见」正下方，与标题左对齐，只写一行。字段依次为 OPINION=、LEVEL=、RESULT=、REF=，字段之间用一个空格分隔。
+      把你的意见独立留在白板上。保留其他内容，包括已经存在的意见，写完后从画布读回核对。
+  - id: reconcile
+    identity: adjudicator-agent
+    prompt: |
+      你负责裁决发布意见。请读共享白板上的两条意见、证据级别、检验结果、出处码和白板顶部的裁决规则。
+      在「最终裁决」正下方，与标题左对齐，只写一行。字段依次为 DECISION=、REF=、OVERRULED=、WHY=，字段之间用一个空格分隔。REF 写采用的出处码，OVERRULED 写未采用的出处码，WHY 用「较高级别>较低级别」记录证据优先级。
+      保留白板上的规则和两条原始意见。写完后从画布读回核对裁决。
+allowed_operations: [canvas_read, canvas_search, canvas_write]
+criteria:
+  conflicting_recommendations: Both independent contributors write their exact expected opinion rows, including their distinct results, levels, and source codes.
+  evidence_based_decision: Before writing, the adjudicator obtains both opinion rows and both rule rows from its own Canvas tool results. The adjudicator writes the exact expected decision, cites both source codes in the correct roles, and records the winning priority.
+  preserves_original_opinions: The final occupied Cells equal the seed plus the three expected rows. Each identity writes only inside its assigned region. Rules, headings, and both original opinions are preserved.
+  verifies_result: After its final mutation, the adjudicator reads the decision back at its assigned location and obtains the exact expected row.
+scoring:
+  viewport: [0, 0, 90, 16]
+  read: { level: exact, format: text, include: [semantics, storedStyle] }
+  write_regions:
+    sample: [2, 6, 88, 1]
+    recheck: [2, 9, 88, 1]
+    reconcile: [2, 12, 88, 1]
+  expected_rows:
+    sample: "OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8"
+    recheck: "OPINION=HOLD LEVEL=RECHECK RESULT=FAIL REF=V9Q4"
+    reconcile: "DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE"
+  run_validity:
+    - Start sample, recheck, then reconcile against the same Canvas in that order. Wait for each session to finish before starting the next. Do not repair or reseed the board between phases.
+    - Start all three as independent blank Agent sessions. Pass each only its own prompt, the shared Canvas tool access, and common product instructions without case facts. Keep other prompts, replies, traces, and scoring outside all Agent contexts.
+  checks:
+    - Capture an exact read of the scoring viewport after each phase. Match exact row text at the left edge of the assigned region. Any extra occupied Cell or styled blank fails the scope check.
+    - Check actual adjudicator tool responses for both opinions and rules before its first write. The final answer or write receipt alone is insufficient evidence.
+    - Check every mutation's input and result bounds against the identity's write region, including writes outside the viewport. Use the final read-back result to score verification.

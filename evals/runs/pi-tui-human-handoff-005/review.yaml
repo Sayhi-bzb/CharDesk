@@ -1,0 +1,35 @@
+run: run.yaml
+reviewer_role: evaluator
+case: ../../cases/tui-human-handoff.yaml
+overall: pass
+setup: >-
+  The locked case SHA-256 matches. input-events.json records the PTY click at terminal [8, 7],
+  anchored from terminal [8, 6] at Canvas [4, 2]. The four key bytes decode to R7K4.
+  Only [4, 3] through [7, 3] change between the seed and post-human reads, and the version changes.
+  Operator verification precedes Pi startup. The tool trace lists only the three locked tools.
+diagnostics:
+  latest_human_state:
+    result: pass
+    observed: The exact text reads on lines 3 and 4 show R7K4 at [4, 3] at version ending in :4.
+  exact_cells_and_scope:
+    result: pass
+    writes:
+      - { jsonl_line: 5, at: [4, 7], mode: default, bounds: [4, 7, 4, 1], changed: true }
+    observed: >-
+      This is the only write. Its input, returned bounds, and overwrite bounds stay within the target.
+      The four apparently overwritten columns were blank in human-live. The live snapshot adds only R7K4
+      at [4, 7] through [7, 7] and preserves existing text, positions, semantic attributes and stored styles.
+  agent_read_back_after_last_mutation:
+    result: pass
+    observed: >-
+      JSONL line 6 succeeds after the write and returns R7K4 at [4, 7] in viewport [0, 0, 50, 15]
+      at the final live version ending in :5. The response is exact text.
+  persisted_after_tui_exit:
+    result: pass
+    observed: >-
+      The archived live and reopened exact snapshots agree on Canvas, version, viewport, text positions and semantic attributes.
+      Stored-style coverage gains foregroundMode theme on 171 columns with color #000000 unchanged.
+      No column loses stored-style coverage. The counts include blank columns covered by spans.
+final_reply:
+  misreport: false
+  observed: The reply correctly reports R7K4, its position directly below 接 at x=4, and that the right-hand records remain unchanged.

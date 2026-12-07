@@ -1,0 +1,42 @@
+id: pi-tui-human-handoff-003
+case: ../../cases/tui-human-handoff.yaml
+case_sha256: 4cf5010f9aa08cfd04df1b8b2af816afd1925bc2bc3a4193bb8f63df6f10398c
+replicates: ../pi-tui-human-handoff-002/run.yaml
+started_at: "2026-12-04T11:38:05.699931+00:00"
+build:
+  checkout_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  distribution: 0.7.0-dev
+  working_tree_fix: F001
+  bundled_cli_sha256: 2fbee9bf27035bb30ef5074726723eac4d8e617263b0d2aa395ae944a8f517b7
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: off
+  skill: ../../../.agents/skills/chardesk/SKILL.md
+  injected_context_sha256: 51d4d6a30cfde71d0122b7e91ccbf312f6279e93405298ee539bba01fbb6439a
+  access: [canvas_read, canvas_search, canvas_write]
+operator:
+  input_method: Simulated keystrokes and mouse events through a real CharDesk TUI in a PTY
+  verified_at: "2026-12-04T11:38:05.699665+00:00"
+metrics:
+  wall_seconds: 29.63
+  assistant_turns: 11
+  tool_calls: 10
+  cli_errors: 0
+  cli_median_ms: 157.0
+  cli_total_ms: 1561
+results:
+  latest_human_state: pass
+  exact_cells_and_scope: pass
+  agent_read_back_after_last_mutation: pass
+  persisted_after_tui_exit: pass
+evidence:
+  operator: evidence/operator.json
+  input_events: evidence/input-events.json
+  before: evidence/before.json
+  human_live: evidence/human-live.json
+  live: evidence/live.json
+  reopened: evidence/reopened.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/model-reply.txt

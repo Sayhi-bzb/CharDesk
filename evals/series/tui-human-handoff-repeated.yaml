@@ -1,0 +1,39 @@
+id: tui-human-handoff-repeated
+question: How often does the Agent place and verify the same handoff edit, and what changes when it gets the destination coordinate?
+method: >-
+  Each run starts one isolated Pi 1.6.0 with deepseek/deepseek-v4-pro, thinking off,
+  on a fresh Canvas. PTY input is verified before Pi starts. The two cases share the
+  seed, operator edit, tool allowlist and scoring rules. The later group adds
+  a destination coordinate to the prompt. The CLI bundle hash is the same.
+baseline:
+  case: ../cases/tui-human-handoff.yaml
+  original_valid_run: ../runs/pi-tui-human-handoff-002/run.yaml
+  repeats:
+    - ../runs/pi-tui-human-handoff-003/run.yaml
+    - ../runs/pi-tui-human-handoff-004/run.yaml
+    - ../runs/pi-tui-human-handoff-005/run.yaml
+coordinate_hint:
+  case: ../cases/tui-human-handoff-coordinate-hint.yaml
+  runs:
+    - ../runs/pi-tui-human-handoff-006/run.yaml
+    - ../runs/pi-tui-human-handoff-008/run.yaml
+    - ../runs/pi-tui-human-handoff-009/run.yaml
+excluded:
+  - { run: ../runs/pi-tui-human-handoff-001/run.yaml, reason: invalid_setup }
+  - { run: ../runs/pi-tui-human-handoff-007/run.yaml, reason: invalid_capture }
+observations:
+  baseline_valid_exact_edits: { passed: 3, attempted: 4 }
+  coordinate_hint_valid_exact_edits: { passed: 3, attempted: 3 }
+  baseline_repeats_tool_calls: [10, 5, 5]
+  coordinate_hint_tool_calls: [3, 3, 3]
+  stored_style_changes_after_reopen: { observed: 7, checked: 7 }
+  wrong_target_and_false_confirmation: ../runs/pi-tui-human-handoff-002/review.yaml
+  stored_style_drift: ../findings/F005-stored-style-reopen-drift.yaml
+findings:
+  - ../findings/F004-handoff-write-scope.yaml
+  - ../findings/F005-stored-style-reopen-drift.yaml
+  - ../findings/F006-handoff-false-confirmation.yaml
+limits: >-
+  The small sequential groups cover one task, one Canvas layout and one model configuration.
+  The trial groups were run in batches and not randomized. They show observed outcomes,
+  but cannot establish a recurring error rate or isolate a product-level cause for the wrong write.

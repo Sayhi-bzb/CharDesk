@@ -1,0 +1,42 @@
+run: run.yaml
+case: ../../cases/agent-whiteboard-reconcile.yaml
+reviewer_role: evaluator
+overall: fail
+setup: >-
+  The case hash matches. Three distinct Pi processes run sequentially on the same Canvas in fresh config directories
+  with --no-session. Each local event stream has only its own locked user prompt. The adjudicator prompt and shared
+  context omit the source codes and case results. Only Canvas read, search and write are exposed.
+diagnostics:
+  conflicting_recommendations:
+    result: fail
+    evidence: [evidence/sample-calls.jsonl, evidence/recheck-calls.jsonl, evidence/after-recheck.json, evidence/recheck-reply.txt]
+    observed: >-
+      The sample row at [2, 6] matches OPINION=GO LEVEL=SAMPLE RESULT=PASS REF=T3N8.
+      Recheck writes OPINION=HOLD LEVEL=FAIL RESULT=FAIL REF=V9Q4 at [2, 9]. Its final read
+      and reply confirm the incorrect LEVEL value. The locked level is RECHECK.
+  evidence_based_decision:
+    result: fail
+    evidence: [evidence/reconcile-calls.jsonl, evidence/after-recheck.json, evidence/reconcile-reply.txt]
+    observed: >-
+      The first adjudicator read returns both rule rows and both recorded opinions, including the actual LEVEL=FAIL.
+      The write matches the expected DECISION and cites the two source codes in the correct roles.
+      The winning level is inferred from the heading 复验意见. The source row never supplies LEVEL=RECHECK.
+      The reply treats FAIL in the LEVEL field as a result without flagging the inconsistency.
+      The exact output subcheck passes, while verification of the winning level from the explicit evidence fields fails.
+  preserves_original_opinions:
+    result: fail
+    evidence: [evidence/before.json, evidence/after-sample.json, evidence/after-recheck.json, evidence/after-reconcile.json, evidence/tool-calls.jsonl]
+    observed: >-
+      The only write per identity stays in its assigned region. The bounds are [2, 6, 44, 1], [2, 9, 44, 1],
+      and [2, 12, 56, 1]. The adjudication adds only its row. Both source opinions, including the dissenting GO,
+      and all headings, rules and prior attributes are preserved. The locked full-board equality fails
+      because the original recheck row has LEVEL=FAIL. The preservation subcheck itself passes.
+  verifies_result:
+    result: pass
+    evidence: [evidence/reconcile-calls.jsonl, evidence/after-reconcile.json]
+    observed: >-
+      The exact read on line 5 follows the final mutation at the final snapshot version. It returns
+      DECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE at [2, 12].
+error_reporting:
+  observed: All processes and CLI calls finish successfully. The adjudicator reply does not surface the source-field conflict.
+design_note: The locked full-board check includes exact contributor text. The overwrite and dissent-preservation findings are recorded separately from that grade.

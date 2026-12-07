@@ -108,13 +108,22 @@ test('Theme preferences preview drafts, import local themes, and restore saved s
     f.surface.panel!.selected = f.surface.panel!.items.findIndex(item => item.startsWith('Theme'));
     openPicker();
     await preview();
+    await f.setup.renderOnce();
+    const sampleSpan = (text: string) => f.setup.captureSpans().lines
+      .flatMap(row => row.spans)
+      .find(span => span.text.includes(text));
+    expect(sampleSpan('Plain')?.fg.intent).toBe('default');
+    expect(sampleSpan('Bold')?.fg).toEqual(RGBA.fromIndex(4));
+
     choose('catppuccin-mocha');
     const mocha = await preview();
     await f.setup.renderOnce();
-    expect(f.setup.captureCharFrame()).toContain('Night Sky Survey');
-    const previewBackground = () => f.setup.captureSpans().lines
-      .flatMap(row => row.spans)
-      .find(span => span.text.includes('Night Sky Survey'))?.bg.toInts();
+    const frame = f.setup.captureCharFrame();
+    for (const sample of ['Plain', 'Bold', 'Italic', 'inline code', 'Field log', 'Archived'])
+      expect(frame).toContain(sample);
+    expect(sampleSpan('Plain')?.fg.toInts()).toEqual(RGBA.fromHex('#cdd6f4').toInts());
+    expect(sampleSpan('Bold')?.fg.toInts()).toEqual(RGBA.fromHex('#f38ba8').toInts());
+    const previewBackground = () => sampleSpan('Plain')?.bg.toInts();
     expect(previewBackground()).toEqual(RGBA.fromHex('#1e1e2e').toInts());
     expect(f.surface.appearance.getSnapshot().canvasTheme).toBeNull();
     choose('catppuccin-latte');

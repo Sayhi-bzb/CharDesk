@@ -41,6 +41,9 @@ const operations = [
   async () => (await canvas.read({ bounds: [0, 0, 301, 1] })).rows(),
   () => canvas.read({ bounds: [0, 0, 1, 0] }),
   () => canvas.read({ representation: "rows" }),
+  () => canvas.withOrigin([0, 0.5]),
+  () => canvas.withOrigin([Number.MAX_SAFE_INTEGER, 0]).write({ at: [1, 0], content: 'X' }),
+  () => canvas.withOrigin([-4, 2]).read({ bounds: [0, 0, 1, 0] }),
 ];
 const codes = [];
 for (const operation of operations) {
@@ -52,5 +55,37 @@ return codes;
 
 export const canvasCodeRegionErrors = [
   'invalid_input', 'invalid_input', 'invalid_input', 'invalid_input',
-  'read_limit', 'invalid_input', 'invalid_input',
+  'read_limit', 'invalid_input', 'invalid_input', 'invalid_input', 'invalid_input', 'invalid_input',
 ];
+
+export const canvasCodeOriginScript = (x: number, y: number) => `
+const origin = [${x}, ${y}];
+const block = canvas.withOrigin(origin);
+const other = canvas.withOrigin([${x} + 10, ${y}]);
+origin[0] = 0;
+const { bounds } = await block.write({ at: [0, 0], content: '界🦀🦀' });
+await other.write({ at: [0, 0], content: '🦀' });
+const { matches } = await block.search({ query: '🦀', bounds: [0, 0, 6, 1] });
+const resumed = await block.search({ query: '🦀', viewport: [0, 0, 6, 1], after: matches[0].origin });
+await block.fill({ bounds: [0, 0, 2, 1], style: { color: '#ff0000' } });
+await block.erase({ at: [5, 0], size: [1, 1] });
+const local = await block.read({ bounds: [0, 0, 6, 1], include: ['storedStyle'] });
+const absolute = await canvas.read({ bounds });
+return {
+  viewport: local.viewport,
+  rows: local.rows(),
+  absoluteRows: absolute.rows(),
+  color: local.cells()[0].storedStyle.color,
+  matchingOrigins: matches.map(match => match.origin),
+  resumedOrigins: resumed.matches.map(match => match.origin),
+};
+`;
+
+export const canvasCodeOriginResult = (x: number, y: number) => ({
+  viewport: [x, y, 6, 1],
+  rows: ['界🦀  '],
+  absoluteRows: ['界🦀  '],
+  color: '#ff0000',
+  matchingOrigins: [[x + 2, y], [x + 4, y]],
+  resumedOrigins: [[x + 4, y]],
+});

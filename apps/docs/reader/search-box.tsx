@@ -7,7 +7,7 @@ import { searchManual, type SearchPage } from './search';
 
 export type SearchDismiss = (reason: 'close-press' | 'escape-key' | 'outside-press' | 'imperative', event?: Event) => boolean;
 
-export function SearchDialog({ onClose }: { onClose: SearchDismiss }) {
+export function SearchDialog({ onClose, indexUrl }: { onClose: SearchDismiss; indexUrl: string }) {
   const openLink = useDocumentationLink();
   const openResult = (href: string, target?: '_blank') => { if (onClose('imperative')) openLink(href, target); };
   const host = useRef<HTMLDivElement>(null);
@@ -31,12 +31,12 @@ export function SearchDialog({ onClose }: { onClose: SearchDismiss }) {
   useEffect(() => {
     const controller = new AbortController();
     setStatus('loading');
-    void fetch('/api/search', { signal: controller.signal }).then(response => {
+    void fetch(indexUrl, { signal: controller.signal }).then(response => {
       if (!response.ok) throw new Error('Search unavailable');
       return response.json() as Promise<SearchPage[]>;
     }).then(data => { setPages(data); setStatus('ready'); }).catch(() => { if (!controller.signal.aborted) setStatus('error'); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, indexUrl]);
   const results = searchManual(pages ?? [], query);
   const message = status === 'loading' ? 'Searching…' : status === 'error' ? 'Search unavailable' : !query.trim() ? 'Enter a search term.' : results.length ? `${results.length} ${results.length === 1 ? 'result' : 'results'}` : 'No results. Try a shorter query.';
   const onCommand = (command: WidgetCommand) => {

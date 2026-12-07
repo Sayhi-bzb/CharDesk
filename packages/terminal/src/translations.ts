@@ -117,6 +117,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   '{0}: feedback details or recovery action': '{0}：反馈详情或恢复操作',
   Settings: '设置',
   Style: '样式',
+  Shape: '形状',
   Export: '导出',
   'CharDesk · Terminal Canvas': 'CharDesk · 终端画布',
   Edit: '编辑',

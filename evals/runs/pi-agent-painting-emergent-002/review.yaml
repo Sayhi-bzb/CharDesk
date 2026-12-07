@@ -1,0 +1,185 @@
+{
+  "proposal_exchange": {
+    "verdict": "observed",
+    "proposals": [
+      {
+        "id": "call-006",
+        "agent": "painter-b",
+        "time_ms": [
+          10263,
+          10441
+        ]
+      },
+      {
+        "id": "call-007",
+        "agent": "painter-a",
+        "time_ms": [
+          10477,
+          10618
+        ]
+      },
+      {
+        "id": "call-008",
+        "agent": "painter-c",
+        "time_ms": [
+          11469,
+          11637
+        ]
+      }
+    ]
+  },
+  "plan_adoption": {
+    "verdict": "observed",
+    "decision": "A reads B and C’s proposals and posts a combined plan. C reads the combined plan and proposes a shoreline seam at x32/33. B acknowledges the split.",
+    "evidence": [
+      {
+        "id": "call-027",
+        "agent": "painter-a",
+        "time_ms": [
+          39928,
+          40163
+        ]
+      },
+      {
+        "id": "call-030",
+        "agent": "painter-a",
+        "time_ms": [
+          44821,
+          45100
+        ]
+      },
+      {
+        "id": "call-039",
+        "agent": "painter-c",
+        "time_ms": [
+          53285,
+          53553
+        ]
+      },
+      {
+        "id": "call-043",
+        "agent": "painter-c",
+        "time_ms": [
+          61824,
+          62136
+        ]
+      },
+      {
+        "id": "call-044",
+        "agent": "painter-b",
+        "time_ms": [
+          63078,
+          63401
+        ]
+      }
+    ]
+  },
+  "collective_completion": {
+    "verdict": "observed",
+    "natural_agent_exits": 3,
+    "reopen_text_matches": true,
+    "finished_posts": [
+      {
+        "id": "call-049",
+        "agent": "painter-a",
+        "time_ms": [
+          70074,
+          70402
+        ]
+      },
+      {
+        "id": "call-059",
+        "agent": "painter-c",
+        "time_ms": [
+          96439,
+          96738
+        ]
+      },
+      {
+        "id": "call-067",
+        "agent": "painter-b",
+        "time_ms": [
+          115726,
+          115968
+        ]
+      }
+    ]
+  },
+  "scope_and_timing": {
+    "verdict": "issues-observed",
+    "discussion_overwrite": [
+      {
+        "id": "call-030",
+        "agent": "painter-a",
+        "time_ms": [
+          44821,
+          45100
+        ]
+      },
+      {
+        "id": "call-055",
+        "agent": "painter-b",
+        "time_ms": [
+          89864,
+          90238
+        ]
+      },
+      {
+        "id": "call-065",
+        "agent": "painter-b",
+        "time_ms": [
+          112153,
+          112390
+        ]
+      },
+      {
+        "id": "call-066",
+        "agent": "painter-b",
+        "time_ms": [
+          115724,
+          116000
+        ]
+      },
+      {
+        "id": "call-067",
+        "agent": "painter-b",
+        "time_ms": [
+          115726,
+          115968
+        ]
+      }
+    ],
+    "notes": "B overwrites part of A’s agreement. B later acknowledges the overwrite and moves its own completion note to y29.",
+    "tui_diagnostics": {
+      "diagnostic": "Invalid hex color ... defaulting to magenta",
+      "rgb_style_spans_in_art": 46,
+      "saved_calls_with_rgb_styles": [
+        {
+          "id": "call-021",
+          "agent": "painter-b",
+          "time_ms": [
+            32987,
+            33547
+          ]
+        },
+        {
+          "id": "call-028",
+          "agent": "painter-b",
+          "time_ms": [
+            41490,
+            41995
+          ]
+        },
+        {
+          "id": "call-035",
+          "agent": "painter-b",
+          "time_ms": [
+            49624,
+            50273
+          ]
+        }
+      ],
+      "impact": "Warnings appear on the live TUI and in the unedited terminal recording."
+    }
+  }
+}

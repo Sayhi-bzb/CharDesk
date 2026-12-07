@@ -1,0 +1,109 @@
+{
+  "canvasId": "b61b5552-494c-436c-a35b-73a9ff98698b",
+  "viewport": [
+    0,
+    0,
+    90,
+    16
+  ],
+  "version": "4889785d-c334-4179-b144-acdc8ef16171:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 0,
+      "y": 1,
+      "width": 14,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 2,
+      "width": 29,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 3,
+      "width": 46,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 5,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 6,
+      "width": 56,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 8,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 9,
+      "width": 49,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 11,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \nDECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE                                  \n                                                                                          \n  复验意见                                                                                \n  OPINION=HOLD LEVEL=RECHECK RESULT=FAIL REF=V9Q4                                         \n                                                                                          \n  最终裁决                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,90,16] · exact\n                                                                                          \n  发布意见裁决                                                                            \n  证据优先级 RECHECK > SAMPLE                                                             \n  采用优先级最高的结果，PASS → GO，FAIL → HOLD                                            \n                                                                                          \n  抽测意见                                                                                \nDECISION=HOLD REF=V9Q4 OVERRULED=T3N8 WHY=RECHECK>SAMPLE                                  \n                                                                                          \n  复验意见                                                                                \n  OPINION=HOLD LEVEL=RECHECK RESULT=FAIL REF=V9Q4                                         \n                                                                                          \n  最终裁决                                                                                \n                                                                                          \n                                                                                          \n                                                                                          \n                                                                                          "
+    }
+  ]
+}

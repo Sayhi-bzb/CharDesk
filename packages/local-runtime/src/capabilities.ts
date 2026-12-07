@@ -14,7 +14,14 @@ import {
 import { CHARDESK_CONTENT_THEMES } from '@chardesk/rendering/theme';
 import { COLOR_PRIMARY_TEXT } from '@chardesk/cell-plane/constants';
 import { createCanvasCodeTool } from '../../canvas-capabilities/src/code.ts';
-import { createTextProfileMarkdownOptions, DEFAULT_TEXT_RENDER_PROFILE } from '@chardesk/chargraph/profile';
+import {
+  createTextProfileMarkdownOptions,
+  DEFAULT_TEXT_RENDER_PROFILE,
+  resolveCanvasTheme,
+  getCanvasColorOverrides,
+  type CanvasThemeColors,
+  type CharDeskTextRenderProfile,
+} from '@chardesk/chargraph/profile';
 import { compileCharDeskText } from '@chardesk/chargraph';
 import { randomUUID } from 'node:crypto';
 import {
@@ -30,7 +37,8 @@ import {
 } from '@chardesk/editor-core/writeText';
 import type { LocalCanvasHost, LocalCodeDraft } from './host.ts';
 import type { LocalSessions } from './sessions.ts';
-import type { CanvasSurfaceReader, CellPlaneOperation } from '@chardesk/cell-plane';
+import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
+import { observeCanvasMutation } from './agents.ts';
 import { WelcomeAppearance } from '@chardesk/canvas-templates/welcome-appearance';
 import { normalizeContentRgb } from '@chardesk/rendering/theme';
 import { contentFailure, requestFingerprint, type LocalRequestContext } from './request.ts';
@@ -41,6 +49,32 @@ type Material = ReturnType<typeof parseCanvasWriteMaterial>;
 type WriteRows = Parameters<typeof styleCanvasWriteRows>[0];
 export type LocalMaterialCompiler = (content: string, format: Exclude<Material['format'], 'raw'>, foreground?: string) => Promise<WriteRows>;
 
+export function createLocalMaterialCompiler(
+  profile: CharDeskTextRenderProfile = DEFAULT_TEXT_RENDER_PROFILE
+): LocalMaterialCompiler {
+  const themeMode = 'light';
+  const theme = CHARDESK_CONTENT_THEMES[themeMode];
+  const selection = profile.canvasTheme;
+  const overrides = getCanvasColorOverrides(profile, themeMode);
+  let palette: Promise<CanvasThemeColors> | undefined;
+  return async (content, format, foreground) => {
+    const canvasColors = format !== 'ansi' && selection && selection.kind !== 'auto'
+      ? await (palette ??= resolveCanvasTheme(selection, theme, overrides).catch(() => theme))
+      : undefined;
+    const result = await compileCharDeskText(content, {
+      format,
+      defaultStyle: { color: foreground },
+      pipelineDefaultStyles: { markdown: { color: canvasColors?.foreground } },
+      markdown: createTextProfileMarkdownOptions(profile, {
+        themeMode, canvasColors, forced: format === 'markdown', codexLayout: true, trackCanvasStyles: true,
+      }),
+    });
+    return result.rows;
+  };
+}
+
+const defaultMaterialCompiler = createLocalMaterialCompiler();
+
 function prepareLocalWrite(input: Record<string, unknown>, compile?: LocalMaterialCompiler) {
   const at = input.at;
   if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isSafeInteger))
@@ -50,15 +84,7 @@ function prepareLocalWrite(input: Record<string, unknown>, compile?: LocalMateri
   const position = { x: at[0], y: at[1] };
   if (format === 'raw')
     return prepareCanvasRowsWrite(position, literalRows(content, style ?? {}, COLOR_PRIMARY_TEXT), writeMode);
-  const rows = compile
-    ? compile(content, format, style?.color)
-    : compileCharDeskText(content, {
-        format,
-        defaultStyle: { color: style?.color },
-        markdown: createTextProfileMarkdownOptions(DEFAULT_TEXT_RENDER_PROFILE, {
-          forced: format === 'markdown', codexLayout: true, trackCanvasStyles: true,
-        }),
-      }).then(result => result.rows);
+  const rows = (compile ?? defaultMaterialCompiler)(content, format, style?.color);
   return rows.then(rows => prepareCanvasRowsWrite(
     position,
     styleCanvasWriteRows(rows, style, COLOR_PRIMARY_TEXT),
@@ -209,13 +235,24 @@ function buildLocalCapabilities(
               };
             const plane = model.documents.getContentReader(address.documentId, address.pageId)!;
             if (contract.name === 'canvas_search') {
-              const context = isCanvasSearchContext(input.context) ? input.context : undefined;
+              const searchContext = isCanvasSearchContext(input.context) ? input.context : undefined;
               const snapshot = model.documents.captureContentAt(address);
               try {
-                return {
-                  ...searchCanvasWithContext(snapshot.reader, input.query as string, { ...input, context }),
-                  version: snapshot.version,
-                };
+                const result = searchCanvasWithContext(snapshot.reader, input.query as string, { ...input, context: searchContext });
+                const match = result.matches[0];
+                const canvasId = sessions.forFile(file)?.id;
+                if (!draft && context?.agent && canvasId && match) {
+                  const [x, y, width, height] = match.bounds;
+                  sessions.agents.publishActivity({
+                    kind: 'search',
+                    canvasId,
+                    ...address,
+                    version: snapshot.version,
+                    agent: { ...context.agent },
+                    bounds: { x, y, width, height },
+                  });
+                }
+                return { ...result, version: snapshot.version };
               } finally {
                 snapshot.dispose();
               }
@@ -378,34 +415,19 @@ function buildLocalCapabilities(
               };
             file.writeGuard?.();
             const operationId = persistentHistory && !batch ? `op-${randomUUID()}` : undefined;
-            let receipt;
-            let transition: { before: CellPlaneOperation; after: CellPlaneOperation } | undefined;
-            const observe =
-              !draft && !batch && context?.agent && sessions.agents.hasActivityListeners;
-            const stop = observe
-              ? model.documents.subscribeMutations((event, inverse) => {
-                  if (
-                    (event.kind === 'cell-plane' || event.kind === 'anchors') &&
-                    event.operation &&
-                    inverse &&
-                    event.documentId === address.documentId &&
-                    event.pageId === address.pageId
-                  )
-                    transition = { before: inverse, after: event.operation };
-                })
-              : () => {};
-            try {
-              if (batch) {
+            const { receipt, transition } = observeCanvasMutation(
+              model.documents, address,
+              !draft && !batch && !!context?.agent && sessions.agents.hasActivityListeners,
+              () => {
+                if (!batch)
+                  return model.documents.commitContentPatchAt(address, prepared.patch, {
+                    baseVersion,
+                    operationId,
+                  });
                 model.documents.assertContentVersion(address.documentId, baseVersion);
                 model.documents.applyCellPlanePatchAt(address, prepared.patch);
-              } else
-                receipt = model.documents.commitContentPatchAt(address, prepared.patch, {
-                  baseVersion,
-                  operationId,
-                });
-            } finally {
-              stop();
-            }
+              }
+            );
             const canvasId = sessions.forFile(file)?.id;
             if (transition && receipt && context?.agent && canvasId)
               sessions.agents.publishActivity({

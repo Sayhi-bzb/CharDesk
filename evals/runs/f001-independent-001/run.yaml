@@ -1,0 +1,36 @@
+id: f001-independent-001
+case: ../../cases/tui-handoff.yaml
+finding: ../../findings/F001-sparse-style-persistence.yaml
+started_at: "2026-12-04T08:26:03.645477+00:00"
+build:
+  chardesk_commit: 6a96e32e390142f4ab4b99cc268cd8f68edc57b6
+  distribution: 0.7.0-dev
+  source: Current working tree with the F001 fix, bundled into a temporary output directory
+agent:
+  harness: PTY action replay
+  mode: recorded_action_replay
+  access: CharDesk CLI directed at an isolated live TUI
+  original_run: ../pi-tui-handoff-001/run.yaml
+  rationale: Replay the exact mutations from the failing run without depending on external model access or a new model choosing equivalent actions.
+metrics: {}
+results:
+  sparse_padding_plain: pass
+  intentional_bold_spaces_survive: pass
+  sparse_roundtrip: pass
+  handoff_roundtrip: pass
+  europe_bold_exact: pass
+  handoff_matches_original_live_text: pass
+observations:
+  - In the two-row sparse control, the implicit gap stays plain. Two intentionally bold spaces at x=2, y=1 retain their semantics.
+  - Each trial opened and reopened in a distinct registered TUI process and exited through Ctrl+Q with exit code 0.
+  - On the handoff Canvas, all text and semantic spans in [0, 0, 80, 9] match before close and after reopen. The single bold span is x=15, y=3, width=6.
+evidence:
+  build: evidence/build.json
+  before: evidence/before.json
+  live: evidence/live.json
+  reopened: evidence/reopened.json
+  sparse_live: evidence/minimal-live.json
+  sparse_reopened: evidence/minimal-reopened.json
+  sparse_native: evidence/sparse-control.chardesk
+  actions_and_lifecycle: evidence/replay.json
+  assertions: evidence/checks.json

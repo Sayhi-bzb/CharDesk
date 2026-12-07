@@ -38,6 +38,12 @@ const isAlive = (pid: number) => {
   }
 };
 
+export class CanvasOwnershipBusy extends Error {
+  constructor(readonly path: string) {
+    super('Canvas is open in another CharDesk instance. Close it there before editing.');
+  }
+}
+
 export class LocalSessionCatalog {
   #db: Database;
   #owner = randomUUID();
@@ -275,6 +281,13 @@ export class LocalSessionCatalog {
       .query('DELETE FROM session_deletions WHERE sessionId = ? AND state = ?')
       .run(id, state);
   }
+  hasActiveWriter(path: string) {
+    const owner = this.#db
+      .query<{ pid: number }, [string]>('SELECT pid FROM write_owners WHERE path = ?')
+      .get(path);
+    return owner !== null && isAlive(owner.pid);
+  }
+
   claim(path: string) {
     const token = `${this.#owner}:${randomUUID()}`;
     this.#db
@@ -285,9 +298,7 @@ export class LocalSessionCatalog {
           )
           .get(path);
         if (existing && !existing.owner.startsWith(`${this.#owner}:`) && isAlive(existing.pid))
-          throw new Error(
-            'Canvas is open in another CharDesk instance. Close it there before editing.'
-          );
+          throw new CanvasOwnershipBusy(path);
         this.#db
           .query(
             'INSERT INTO write_owners (path,owner,pid) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET owner=excluded.owner,pid=excluded.pid'

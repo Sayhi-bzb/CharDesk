@@ -64,6 +64,7 @@ export type MarkdownTextStyleRole =
   | "heading-4"
   | "inline-code"
   | "blockquote-marker"
+  | "blockquote"
   | "list-marker"
   | "ordered-list-marker"
   | "task-unchecked"
@@ -92,6 +93,10 @@ export type MarkdownRenderOptions = {
     selection?: CodexThemeSelection;
     foregroundOverride?: string;
     styleOverrides?: Record<string, CharDeskTextStyle>;
+    namedStyle?: () => Promise<{
+      foreground?: string;
+      roleFallbacks?: Readonly<Record<string, CharDeskTextStyle>>;
+    }>;
     syntaxOverrides?: CodexSyntaxTheme["scopes"];
   };
 };
@@ -701,7 +706,7 @@ const renderBlock = async (
           context.styles["blockquote-marker"],
           markerRanges[index] ?? markerRanges.at(-1) ?? range
         ),
-        ...line,
+        ...line.map(fragment => ({ ...fragment, ...mergeStyle(context.styles.blockquote ?? {}, fragment) })),
       ]);
       return renderedBlock(joinLines(lines, range), "start", "blockquote");
     }
@@ -896,11 +901,8 @@ export const renderMarkdownWithExtensions = async (
   const codexLayout = options.codexLayout;
   if (recognized && codexLayout && canUseCodexLayout(tokens, parser, extensions, context.auto)) {
     try {
-      const { renderCodexLayout } = await import("./codex-layout.js");
-      const layout = await renderCodexLayout(normalized.text, {
-        width: options.proseWrapWidth,
-        linkLabelsOnly: true,
-        trackStyles: codexLayout.trackStyles,
+      const { createCodexStyleResolver, renderCodexLayout } = await import("./codex-layout.js");
+      const layoutTheme = {
         theme: codexLayout.theme,
         selection: codexLayout.selection,
         foreground: codexLayout.foregroundOverride,
@@ -908,18 +910,35 @@ export const renderMarkdownWithExtensions = async (
         syntaxOverrides: codexLayout.syntaxOverrides,
         syntaxTheme: codexLayout.useProfileColors
           ? codexSyntaxTheme(context.codeTheme, codexLayout.foreground) : undefined,
+      };
+      const named = codexLayout.selection && codexLayout.selection.kind !== "auto";
+      const layout = await renderCodexLayout(normalized.text, {
+        ...layoutTheme,
+        width: options.proseWrapWidth,
+        linkLabelsOnly: true,
+        trackStyles: codexLayout.trackStyles || named,
       });
+      const namedStyle = named ? await codexLayout.namedStyle?.() : undefined;
+      const resolve = named ? await createCodexStyleResolver({
+        ...layoutTheme,
+        namedRoleFallbacks: namedStyle?.roleFallbacks ?? context.styles,
+      }, namedStyle?.foreground ?? codexLayout.foreground) : undefined;
       return {
         ...layout,
-        fragments: layout.fragments.map(fragment => ({
-          ...fragment,
-          ...(codexLayout.trackStyles && fragment.text !== "\n" ? {
-            foregroundRef: fragment.href ? "role:link" : fragment.foregroundRef ?? "role:foreground",
-          } : {}),
-          color: (fragment.href ? codexLayout.styleOverrides?.link?.color ??
-            (codexLayout.useProfileColors ? context.styles.link?.color : undefined) : undefined)
-            ?? fragment.color ?? codexLayout.foreground,
-        })),
+        fragments: layout.fragments.map(fragment => {
+          if (fragment.text === "\n") return fragment;
+          const { foregroundRef, backgroundRef, ...content } = fragment;
+          const foreground = fragment.href ? "role:link" : foregroundRef ?? "role:foreground";
+          const linkColor = fragment.href ? codexLayout.styleOverrides?.link?.color ??
+            (codexLayout.useProfileColors ? context.styles.link?.color : undefined) : undefined;
+          const bgColor = backgroundRef ? resolve?.(backgroundRef, "background") : undefined;
+          return {
+            ...content,
+            ...(codexLayout.trackStyles ? { foregroundRef: foreground, backgroundRef } : {}),
+            color: resolve?.(foreground, "foreground") ?? linkColor ?? fragment.color ?? codexLayout.foreground,
+            bgColor: bgColor === undefined ? fragment.bgColor : bgColor ?? undefined,
+          };
+        }),
       };
     } catch {
       context.diagnostics.push({

@@ -143,6 +143,17 @@ describe("Markdown reading projection", () => {
     runtime.dispose();
   });
 
+  it("adds whole Cell rows between sibling list items when requested", () => {
+    const source = "- a\n  1. first\n  2. second\n- b";
+    const runtime = new CellUiRuntime({ viewport: { width: 30, height: 9 } });
+    const render = (gap?: number) => runtime.render(<Root><Markdown source={source} listItemGap={gap} /></Root>)
+      .buffer.toText({ trimEnd: true }).trimEnd().split("\n").map(line => line.trim());
+    expect(render()).toEqual(["• a", "1. first", "2. second", "• b"]);
+    expect(render(1)).toEqual(["• a", "1. first", "", "2. second", "", "• b"]);
+    expect(render()).toEqual(["• a", "1. first", "2. second", "• b"]);
+    runtime.dispose();
+  });
+
   it("constrains wrapped and two-digit Markdown list items to the viewport", () => {
     const source = "9. First item wraps after these words\n10. Second item wraps after these words\n11. Third item wraps after these words";
     const runtime = new CellUiRuntime({ viewport: { width: 20, height: 12 } });

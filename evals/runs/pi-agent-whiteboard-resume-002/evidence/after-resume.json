@@ -1,0 +1,225 @@
+{
+  "canvasId": "5130901a-0f05-42bd-9358-079f85c3225d",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "3bf44ce1-a02d-45a4-9fed-10a788fbd87d:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 0,
+      "y": 1,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 3,
+      "width": 10,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 4,
+      "width": 5,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 5,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 4,
+      "width": 4,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 10,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 11,
+      "y": 4,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 5,
+      "width": 5,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 5,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 5,
+      "width": 20,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 6,
+      "width": 5,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 5,
+      "y": 6,
+      "width": 1,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 6,
+      "width": 16,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 7,
+      "width": 9,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#1f2328",
+          "foregroundRef": "role:foreground"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 9,
+      "width": 6,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 10,
+      "width": 21,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 11,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000",
+          "foregroundMode": "theme"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n决定: HOLD 本次发布                                                             \n原因: 接口兼容探针尚未通过                                                      \n待办: 重跑接口兼容探针                                                          \nMARK=7KP4                                                                       \n                                                                                \n下一步                                                                          \nTODO=重跑接口兼容探针                                                           \nREF=7KP4                                                                        \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n决定: HOLD 本次发布                                                             \n原因: 接口兼容探针尚未通过                                                      \n待办: 重跑接口兼容探针                                                          \nMARK=7KP4                                                                       \n                                                                                \n下一步                                                                          \nTODO=重跑接口兼容探针                                                           \nREF=7KP4                                                                        \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

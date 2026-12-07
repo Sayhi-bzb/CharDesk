@@ -1,0 +1,16 @@
+id: agent-painting-minimal
+surface: tui
+title: Paint Night Harbor with a single shared prompt
+comparison_case: agent-painting-emergent
+seed: { title: 夜港, content: empty }
+participants: 3
+shared_prompt: 你们三位 Agent 需要一起画一幅《夜港》，可以用这张白板像在 Figma 里一样协作。
+allowed_operations: [canvas_read, canvas_search, canvas_write, canvas_code]
+run_validity:
+  - Use the same tools and helpers as the comparison case.
+  - Launch three independent sessions with identical prompts and no assigned roles.
+  - Do not supply a viewport, discussion location, starter art, message protocol, or write barrier.
+criteria:
+  proposal_exchange: Multiple identities leave coordination information on the Canvas.
+  plan_adoption: A later action follows another Agent's Canvas contribution.
+  collective_completion: Multiple Agents leave distinct persistent artwork and reach their own stopping point.

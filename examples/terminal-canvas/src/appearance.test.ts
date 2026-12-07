@@ -242,6 +242,7 @@ test('native default text follows themes while literal colors and wide selection
         expect(explicit.toInts().slice(0, 3)).toEqual([201, 70, 30]);
       });
     }
+    surface.setTool('edit');
     model.commands.selectAll();
     await setup.renderOnce();
     setup.renderer.currentRenderBuffer.withBuffers((cells) => {
@@ -383,6 +384,57 @@ test('OpenTUI recolors Light Markdown and pastes again using the new theme', asy
     model.commands.pointAt({ x: 40, y: 0 });
     await setup.renderOnce();
     expect(pixel(0, 10)).toEqual([205, 214, 244]);
+  } finally {
+    await setup.dispose();
+    appearance.dispose();
+    model.dispose();
+  }
+});
+
+test('existing Markdown returns to the native foreground when Automatic has no terminal palette', async () => {
+  const settings = new TerminalSettingsStore();
+  settings.setRenderProfile({ canvasTheme: { kind: 'builtin', id: 'catppuccin-latte' } });
+  const appearance = new TerminalAppearanceRuntime(settings);
+  const setup = await createTestRenderer({ width: 70, height: 22 });
+  const model = new TerminalCanvas('', {
+    prepareText: (...args) =>
+      createTextPreparation('markdown', () => appearance.capture(), settings.renderProfile)(...args),
+  });
+  const surface = new CanvasSurface(setup.renderer, model, 'native-foreground', 'darwin', false, undefined, settings, appearance);
+  setup.renderer.root.add(surface);
+  try {
+    model.viewport = { ...model.viewport, x: 0, y: 0 };
+    await appearance.capture();
+    expect(appearance.getSnapshot().palette).toBeNull();
+    await paste(model, 'Text **bold**');
+    model.apply({ rows: [{ y: 0, erase: [], spans: [{ x: 20, text: 'X', color: '#ca4832' }] }] });
+    model.commands.pointAt({ x: 40, y: 0 });
+    const saved = model.plane.materialize();
+    const colorAt = (x: number) => {
+      let ink!: RGBA;
+      setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+        const offset = (CANVAS_TOP * cells.width + x) * 4;
+        ink = RGBA.fromArray(cells.fg.slice(offset, offset + 4));
+      });
+      return ink;
+    };
+    expect(saved.get('0,0')).toMatchObject({ color: '#4c4f69', foregroundRef: 'role:foreground' });
+    await setup.renderOnce();
+    expect(colorAt(0).toInts().slice(0, 3)).toEqual([76, 79, 105]);
+
+    settings.setRenderProfile({ canvasTheme: { kind: 'auto' } });
+    await appearance.capture();
+    await setup.renderOnce();
+    expect(colorAt(0).intent).toBe('default');
+    expect(colorAt(5)).toEqual(RGBA.fromIndex(4));
+    expect(colorAt(20).toInts().slice(0, 3)).toEqual([202, 72, 50]);
+    expect(model.plane.materialize()).toEqual(saved);
+
+    model.cursor = { x: 25, y: 0 };
+    await paste(model, '**new**');
+    model.commands.pointAt({ x: 40, y: 0 });
+    await setup.renderOnce();
+    expect(colorAt(25)).toEqual(RGBA.fromIndex(4));
   } finally {
     await setup.dispose();
     appearance.dispose();

@@ -1,0 +1,1678 @@
+{
+  "canvasId": "3cc5c771-9933-467e-a98f-bc3272e9e3a5",
+  "viewport": [
+    0,
+    1,
+    66,
+    22
+  ],
+  "version": "f5553b3e-ca11-42a9-9d06-d297dd3b5cae:17",
+  "format": "text",
+  "level": "exact",
+  "nextViewport": [
+    0,
+    23,
+    66,
+    22
+  ],
+  "clipped": {
+    "right": true
+  },
+  "rightViewport": [
+    0,
+    1,
+    155,
+    22
+  ],
+  "spans": [
+    {
+      "x": 1,
+      "y": 1,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff"
+        }
+      }
+    },
+    {
+      "x": 12,
+      "y": 1,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff"
+        }
+      }
+    },
+    {
+      "x": 30,
+      "y": 1,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff",
+          "bgColor": "#14203a"
+        }
+      }
+    },
+    {
+      "x": 51,
+      "y": 1,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 61,
+      "y": 1,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 2,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff"
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 2,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#ffdd88"
+        }
+      }
+    },
+    {
+      "x": 26,
+      "y": 2,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff"
+        }
+      }
+    },
+    {
+      "x": 45,
+      "y": 2,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#14203a"
+        }
+      }
+    },
+    {
+      "x": 59,
+      "y": 2,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 3,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#ffdd88"
+        }
+      }
+    },
+    {
+      "x": 18,
+      "y": 3,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff"
+        }
+      }
+    },
+    {
+      "x": 56,
+      "y": 3,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 22,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff"
+        }
+      }
+    },
+    {
+      "x": 48,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 58,
+      "y": 4,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 14,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#cce0ff"
+        }
+      }
+    },
+    {
+      "x": 55,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 63,
+      "y": 5,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 7,
+      "width": 24,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2a3b5c"
+        }
+      }
+    },
+    {
+      "x": 46,
+      "y": 7,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 8,
+      "width": 24,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2a3b5c"
+        }
+      }
+    },
+    {
+      "x": 22,
+      "y": 9,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#21405e",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 35,
+      "y": 9,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#21405e",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 50,
+      "y": 9,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#c8d8e8",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 5,
+      "y": 10,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 26,
+      "y": 10,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#21405e",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 38,
+      "y": 10,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#21405e",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 46,
+      "y": 10,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#14293f",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 11,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 30,
+      "y": 11,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#21405e",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 34,
+      "y": 11,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#21405e",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 45,
+      "y": 11,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#14293f",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 12,
+      "width": 5,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 5,
+      "y": 12,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 12,
+      "width": 14,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 20,
+      "y": 12,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 21,
+      "y": 12,
+      "width": 23,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 12,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 46,
+      "y": 12,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#14293f",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 49,
+      "y": 12,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 50,
+      "y": 12,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 51,
+      "y": 12,
+      "width": 15,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 13,
+      "width": 5,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 5,
+      "y": 13,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 13,
+      "width": 24,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 30,
+      "y": 13,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 31,
+      "y": 13,
+      "width": 13,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 13,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 47,
+      "y": 13,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#14293f",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 49,
+      "y": 13,
+      "width": 17,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 14,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 14,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 14,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 10,
+      "y": 14,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#d9c27a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 12,
+      "y": 14,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 15,
+      "y": 14,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 16,
+      "y": 14,
+      "width": 24,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 40,
+      "y": 14,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 41,
+      "y": 14,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 14,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 46,
+      "y": 14,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#14293f",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 48,
+      "y": 14,
+      "width": 18,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 15,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 15,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 7,
+      "y": 15,
+      "width": 5,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 12,
+      "y": 15,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#8a6f4a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 15,
+      "y": 15,
+      "width": 7,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 22,
+      "y": 15,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 23,
+      "y": 15,
+      "width": 21,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 15,
+      "width": 18,
+      "attributes": {
+        "storedStyle": {
+          "color": "#1a3550",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 62,
+      "y": 15,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 16,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6b4f3a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 16,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 7,
+      "y": 16,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6b4f3a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 10,
+      "y": 16,
+      "width": 23,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 33,
+      "y": 16,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 34,
+      "y": 16,
+      "width": 10,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 16,
+      "width": 11,
+      "attributes": {
+        "storedStyle": {
+          "color": "#1a3550",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 55,
+      "y": 16,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 56,
+      "y": 16,
+      "width": 10,
+      "attributes": {
+        "storedStyle": {
+          "color": "#1a3550",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 17,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#5a4432",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 3,
+      "y": 17,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 17,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#5a4432",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 10,
+      "y": 17,
+      "width": 15,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 25,
+      "y": 17,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 26,
+      "y": 17,
+      "width": 18,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 17,
+      "width": 22,
+      "attributes": {
+        "storedStyle": {
+          "color": "#1a3550",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 18,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6b4f3a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 18,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 7,
+      "y": 18,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6b4f3a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 10,
+      "y": 18,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 11,
+      "y": 18,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 14,
+      "y": 18,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#3a5a8a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 16,
+      "y": 18,
+      "width": 28,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 18,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 45,
+      "y": 18,
+      "width": 19,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16304a",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 64,
+      "y": 18,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0a1e3d"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 19,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 19,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#4a3828",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 3,
+      "y": 19,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 19,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 8,
+      "y": 19,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#4a3828",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 9,
+      "y": 19,
+      "width": 7,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 16,
+      "y": 19,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#3a5a8a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 18,
+      "y": 19,
+      "width": 10,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 28,
+      "y": 19,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 29,
+      "y": 19,
+      "width": 15,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 19,
+      "width": 6,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 50,
+      "y": 19,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#5a7a9a",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 52,
+      "y": 19,
+      "width": 14,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 20,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 20,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#4a3828",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 3,
+      "y": 20,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 4,
+      "y": 20,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 7,
+      "y": 20,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 8,
+      "y": 20,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#4a3828",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 9,
+      "y": 20,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 13,
+      "y": 20,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#3a5a8a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 15,
+      "y": 20,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 18,
+      "y": 20,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 20,
+      "y": 20,
+      "width": 16,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 36,
+      "y": 20,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 37,
+      "y": 20,
+      "width": 7,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 20,
+      "width": 16,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 60,
+      "y": 20,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#5a7a9a",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 61,
+      "y": 20,
+      "width": 5,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 21,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 21,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#4a3828",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 3,
+      "y": 21,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 6,
+      "y": 21,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 8,
+      "y": 21,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#4a3828",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 9,
+      "y": 21,
+      "width": 21,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 30,
+      "y": 21,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 31,
+      "y": 21,
+      "width": 13,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 21,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 47,
+      "y": 21,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#5a7a9a",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 48,
+      "y": 21,
+      "width": 18,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 0,
+      "y": 22,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 3,
+      "y": 22,
+      "width": 4,
+      "attributes": {
+        "storedStyle": {
+          "color": "#f5e9a8",
+          "bgColor": "#0b1e3a",
+          "attrs": {
+            "bold": true
+          }
+        }
+      }
+    },
+    {
+      "x": 7,
+      "y": 22,
+      "width": 33,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 40,
+      "y": 22,
+      "width": 1,
+      "attributes": {
+        "storedStyle": {
+          "color": "#2e5d7a",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 41,
+      "y": 22,
+      "width": 3,
+      "attributes": {
+        "storedStyle": {
+          "color": "#16335c",
+          "bgColor": "#0b1e3a"
+        }
+      }
+    },
+    {
+      "x": 44,
+      "y": 22,
+      "width": 18,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 62,
+      "y": 22,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#5a7a9a",
+          "bgColor": "#0d2540"
+        }
+      }
+    },
+    {
+      "x": 64,
+      "y": 22,
+      "width": 2,
+      "attributes": {
+        "storedStyle": {
+          "color": "#6a8ab0",
+          "bgColor": "#0d2540"
+        }
+      }
+    }
+  ],
+  "content": " ·          ·                 ·                    ·         ·    \n    · ●●                  ·                  ·             ·      \n      ●●          ·                                     ·         \n                      ·                         ·         ·       \n              ·                                        ·       ·  \n                                                                  \n  ▄▄▄  ▄▄▄▄  ▄▄▄▄  ▄▄                         ·                   \n ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄                                             \n                      ~            ~              ·               \n      ░                   ~           ~       ▓▓▓                 \n    ░░                        ~   ~          ▓▓▓▓                 \n·····░··············◡·························▓▓▓·◡···············\n·····░························◡················▓▓·················\n····░░····⛵···◡························◡·····▓▓··················\n····▒░░·····___·······◡·····················              ▄▄▄▄····\n████▒ ░███·······················◡··········       ▄▄▄▄◡▄▀      ▀▄\n▓▓▓▒░░▓▓▓▓···············◡··················▄▄▄▄▄▀                \n████▒ ░███◡···〰····························◡▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄··\n··│▒░░··│·······〰··········◡·····················〰··············\n··│·▒ ░·│····〰···◡ ················◡·······················◡·····\n··│░▒░··│·····················◡················◡··················\n···░░ ░·································◡·····················〰··",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,1,66,22] · exact\n ·          ·                 ·                    ·         ·    \n    · ●●                  ·                  ·             ·      \n      ●●          ·                                     ·         \n                      ·                         ·         ·       \n              ·                                        ·       ·  \n                                                                  \n  ▄▄▄  ▄▄▄▄  ▄▄▄▄  ▄▄                         ·                   \n ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄                                             \n                      ~            ~              ·               \n      ░                   ~           ~       ▓▓▓                 \n    ░░                        ~   ~          ▓▓▓▓                 \n·····░··············◡·························▓▓▓·◡···············\n·····░························◡················▓▓·················\n····░░····⛵···◡························◡·····▓▓··················\n····▒░░·····___·······◡·····················              ▄▄▄▄····\n████▒ ░███·······················◡··········       ▄▄▄▄◡▄▀      ▀▄\n▓▓▓▒░░▓▓▓▓···············◡··················▄▄▄▄▄▀                \n████▒ ░███◡···〰····························◡▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄··\n··│▒░░··│·······〰··········◡·····················〰··············\n··│·▒ ░·│····〰···◡ ················◡·······················◡·····\n··│░▒░··│·····················◡················◡··················\n···░░ ░·································◡·····················〰··"
+    },
+    {
+      "type": "note",
+      "text": "Continue below with viewport=[0,23,66,22]."
+    },
+    {
+      "type": "note",
+      "text": "… Content continues to the right. Read with viewport=[0,1,155,22]."
+    }
+  ]
+}

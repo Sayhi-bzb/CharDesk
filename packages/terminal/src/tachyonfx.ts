@@ -2,19 +2,15 @@ import { readFileSync } from 'node:fs';
 
 type EffectsExports = {
   tachyonfx_version(): number;
-  read_new(): number;
-  read_tick(id: number, milliseconds: number): number;
   effect_drop(id: number): void;
   effect_count(): number;
   write_new(units: number, milliseconds: number): number;
   write_tick(id: number, milliseconds: number): number;
   write_tail(id: number, index: number): number;
 };
-export interface ReadPulse {
+export interface WriteSweep {
   advance(milliseconds: number): number | null;
   dispose(): void;
-}
-export interface WriteSweep extends ReadPulse {
   tail(index: number): number;
 }
 export const MAX_WRITE_UNITS = 4096;
@@ -30,27 +26,6 @@ export class TachyonEffects {
   }
   get size() {
     return this.#exports.effect_count();
-  }
-  read(): ReadPulse {
-    let id = this.#exports.read_new();
-    if (!id) throw new Error('TachyonFX effect capacity reached.');
-    return {
-      advance: (milliseconds) => {
-        if (!id) return null;
-        if (!Number.isFinite(milliseconds) || milliseconds < 0)
-          throw new RangeError('Invalid effect delta.');
-        const alpha = this.#exports.read_tick(id, Math.min(60_000, Math.round(milliseconds)));
-        if (alpha < 0) {
-          id = 0;
-          return null;
-        }
-        return alpha;
-      },
-      dispose: () => {
-        if (id) this.#exports.effect_drop(id);
-        id = 0;
-      },
-    };
   }
   write(units: number, milliseconds: number): WriteSweep {
     if (

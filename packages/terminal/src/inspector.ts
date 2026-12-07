@@ -1,3 +1,4 @@
+import { drawToolPanelBox, type ToolPanelLine } from './toolPanels.ts';
 import { getTextCellWidth } from '@chardesk/protocol';
 import { cellRectContainsPoint, type CellRect } from '@chardesk/cell-core';
 import { textAttributeNames } from '@chardesk/editor-core/selection/style';
@@ -12,15 +13,6 @@ import {
 import type { CanvasSurface } from './surface.ts';
 import { resolveColorPickerPalettes } from '@chardesk/ui/color-presets';
 
-type Line = (
-  text: string,
-  x: number,
-  y: number,
-  fg: RGBA,
-  bg: RGBA,
-  width: number,
-  attributes?: number
-) => void;
 type ColorInput = {
   kind: 'foreground' | 'background';
   input: string;
@@ -33,7 +25,6 @@ type ColorInput = {
 const clipboardActions = new Set(['copy', 'cut', 'paste', 'select-all']);
 
 export class TerminalInspector {
-  #open = true;
   get #focused() { return this.surface.input.focusOwner === this; }
   set #focused(value: boolean) {
     if (value) { this.surface.input.focusOwner = this; this.surface.input.dockFocus = null; }
@@ -66,19 +57,10 @@ export class TerminalInspector {
     });
   }
   get isOpen() {
-    return this.#open;
+    return this.surface.toolPanels.has('inspector');
   }
   get isVisible() {
-    const s = this.surface;
-    return (
-      this.#open &&
-      s.hasDocument &&
-      !s.panel &&
-      !s.help &&
-      !s.contextMenu?.isOpen &&
-      !s.placement &&
-      !s.closing
-    );
+    return this.isOpen && this.surface.toolPanelsVisible && this.layout.height > 0;
   }
   get focused() {
     return this.isVisible && this.#focused;
@@ -86,19 +68,7 @@ export class TerminalInspector {
   get colorInput() {
     return this.isVisible && this.#color?.mode === 'hex' ? this.#color : null;
   }
-  get layout(): CellRect & { compact: boolean } {
-    const area = this.surface.canvasBounds;
-    const compact = area.width < 25 || area.height < 6;
-    const width = Math.min(area.width, compact ? 16 : 23),
-      height = compact ? 1 : 4;
-    return {
-      x: Math.max(0, area.width - width - (compact ? 0 : 1)),
-      y: area.y + (compact ? 0 : 1),
-      width,
-      height,
-      compact,
-    };
-  }
+  get layout() { return this.surface.toolPanelLayout('inspector'); }
   get colorLayout(): CellRect {
     const l = this.layout,
       area = this.surface.canvasBounds;
@@ -108,9 +78,11 @@ export class TerminalInspector {
       this.#color?.mode === 'palette'
         ? Math.min(area.height, Math.ceil(this.#paletteColors().length / columns) + 4)
         : 4;
+    const shape = this.surface.shape.layout;
+    const bottom = this.surface.shape.isOpen ? Math.max(l.y + l.height, shape.y + shape.height) : l.y + l.height;
     return {
       x: Math.max(0, l.x + l.width - width),
-      y: Math.max(area.y, Math.min(l.y + l.height, area.y + area.height - height)),
+      y: Math.max(area.y, Math.min(bottom, area.y + area.height - height)),
       width,
       height,
     };
@@ -264,12 +236,12 @@ export class TerminalInspector {
     this.surface.clearDockFocus();
     this.surface.cancelGesture();
 
-    this.#open = true;
+    this.surface.setToolPanelOpen('inspector', true);
     this.#focused = true;
     this.surface.requestRender();
   }
   toggle() {
-    if (this.#open) this.close();
+    if (this.isOpen) this.close();
     else this.show();
   }
   blur() {
@@ -279,7 +251,7 @@ export class TerminalInspector {
     this.surface.requestRender();
   }
   close() {
-    this.#open = false;
+    this.surface.setToolPanelOpen('inspector', false);
     this.blur();
   }
   validate() {
@@ -570,7 +542,7 @@ export class TerminalInspector {
       background: this.#color.all ? this.surface.colors.selection : this.surface.colors.chrome,
     };
   }
-  render(buffer: OptimizedBuffer, line: Line) {
+  render(buffer: OptimizedBuffer, line: ToolPanelLine) {
     this.validate();
     if (!this.isVisible) return;
     const { foreground, chrome: background, muted, selection, selectionForeground } = this.surface.colors;
@@ -580,33 +552,7 @@ export class TerminalInspector {
       line(`[${this.surface.messages.inspector}]`, l.x, l.y, muted, background, l.width);
       return;
     }
-    const box = (rect: CellRect, title: string) => {
-      buffer.fillRect(rect.x, rect.y, rect.width, rect.height, background);
-      line('┌' + '─'.repeat(rect.width - 2) + '┐', rect.x, rect.y, muted, background, rect.width);
-      if (title)
-        line(
-          ` ${title} `,
-          rect.x + 1,
-          rect.y,
-          foreground,
-          background,
-          rect.width - 2,
-          createTextAttributes({ bold: true })
-        );
-      line(
-        '└' + '─'.repeat(rect.width - 2) + '┘',
-        rect.x,
-        rect.y + rect.height - 1,
-        muted,
-        background,
-        rect.width
-      );
-      for (let y = rect.y + 1; y < rect.y + rect.height - 1; y++) {
-        line('│', rect.x, y, muted, background, 1);
-        line('│', rect.x + rect.width - 1, y, muted, background, 1);
-      }
-    };
-    box(l, this.surface.messages.inspector);
+    drawToolPanelBox(buffer, line, l, this.surface.messages.inspector, this.surface.colors);
     for (const control of this.controls) {
       const focused = this.#focused && control.index === this.#selected;
       const bg = focused ? selection : control.pressed ? this.surface.colors.chrome : background;
@@ -630,7 +576,7 @@ export class TerminalInspector {
     }
     if (this.#color) {
       const p = this.colorLayout;
-      box(p, this.#color.kind === 'foreground' ? this.surface.t('Text') : this.surface.t('Fill'));
+      drawToolPanelBox(buffer, line, p, this.#color.kind === 'foreground' ? this.surface.t('Text') : this.surface.t('Fill'), this.surface.colors);
       if (this.#color.mode === 'palette') {
         for (const control of this.paletteControls) {
           const selected = control.id === this.#paletteTab;

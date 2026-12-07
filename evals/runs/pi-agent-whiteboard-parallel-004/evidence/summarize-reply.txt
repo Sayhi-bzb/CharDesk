@@ -1,0 +1,6 @@
+The verification shows the summary is written. The underscores (`API\_FAIL`, `DB\_LAG\_MS`) are Markdown escaping in the read output — the actual rendered cells contain literal underscores as `_`.
+
+Done. I wrote a single line directly below the title "证据汇总" (left-aligned at x=2), containing:
+`API_FAIL=2/5 REF=A6K2 DB_LAG_MS=180 REF=D4P9`
+
+Both existing evidence lines and the title remain unchanged.

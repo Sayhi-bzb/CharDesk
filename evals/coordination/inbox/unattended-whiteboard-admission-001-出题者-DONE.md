@@ -1,0 +1,1 @@
+评测回执 | 出题者 | DONE | evals/cases/、evals/runs/ | 锁题签字：resume、collaboration、parallel、reconcile 的 002–004 与 005–007 共 24 份运行记录，其 case 路径及 case_sha256 与各自当前用例逐字节一致，题面和四项评分条件一致，未发现差异样本。 | 请统领者按原四项条件独立核对 005–007 的结果并进行匹配比较。

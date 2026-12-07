@@ -320,15 +320,19 @@ test.describe('App menu', () => {
     const choices = page.getByLabel('Canvas theme', { exact: true }).filter({ has: page.locator('option') });
     await expect(choices.locator('option[value="catppuccin-mocha"]')).toHaveCount(1);
     await choices.selectOption('catppuccin-mocha');
-    await expect(page.getByLabel('Markdown preview')).toContainText('Night Sky Survey');
-    await expect(page.getByLabel('Markdown preview')).toContainText('targets.items()');
-    await expect(page.getByLabel('Markdown preview')).toHaveCSS('background-color', 'rgb(30, 30, 46)');
+    const preview = page.getByLabel('Markdown preview');
+    await expect(preview).toContainText('Plain · Bold · Italic · inline code');
+    await expect(preview.getByText('Bold', { exact: true })).toHaveCSS('color', 'rgb(243, 139, 168)');
+    await expect(preview.getByText('Bold', { exact: true })).toHaveCSS('font-weight', '700');
+    await expect(preview.getByText('Italic', { exact: true })).toHaveCSS('font-style', 'italic');
+    await expect(preview).toContainText('capture(target, exposure)');
+    await expect(preview).toHaveCSS('background-color', 'rgb(30, 30, 46)');
     expect(await readCanvasBackground()).toBe(originalBackground);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(trigger).toHaveText('Automatic');
     await trigger.click();
     await choices.selectOption('catppuccin-latte');
-    await expect(page.getByLabel('Markdown preview')).toContainText('targets.items()');
+    await expect(preview.getByText('Bold', { exact: true })).toHaveCSS('color', 'rgb(210, 15, 57)');
     await expect(page.getByLabel('Markdown preview')).toHaveCSS('background-color', 'rgb(239, 241, 245)');
     await page.getByLabel('Import .tmTheme').setInputFiles({
       name: 'invalid.tmTheme', mimeType: 'text/xml', buffer: Buffer.from('not a plist'),

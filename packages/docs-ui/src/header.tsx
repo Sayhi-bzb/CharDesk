@@ -12,9 +12,10 @@ const subscribeNarrow = (callback: () => void) => {
   return () => narrowQuery?.removeEventListener("change", callback);
 };
 
-export function DocumentationHeader({ brandHref = "#/guides/introduction", brandLabel = "Cell UI", repository, extraControls, onExtraCommand }: Readonly<{
+export function DocumentationHeader({ brandHref = "#/guides/introduction", brandLabel = "Cell UI", brand = { label: "CharDesk", url: "https://chardesk.com/" }, repository, extraControls, onExtraCommand }: Readonly<{
   brandHref?: string | null; brandLabel?: string;
-  repository?: { url: string; label: string; count: string };
+  brand?: { url: string; label: string } | null;
+  repository?: { url: string; label: string; count: string } | null;
   extraControls?: ReactNode; onExtraCommand?: (command: WidgetCommand) => void;
 }>) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -24,7 +25,7 @@ export function DocumentationHeader({ brandHref = "#/guides/introduction", brand
   const narrow = useSyncExternalStore(subscribeNarrow, () => narrowQuery?.matches ?? false, () => false);
   const { mode, toggleTheme, theme } = useDocumentationAppearance();
   const font = useDocumentationFontControl();
-  const stars = repository ?? { url: "https://github.com/Sayhi-bzb/CharDesk", label: "CharDesk on GitHub", count: "" };
+  const stars = repository === undefined ? { url: "https://github.com/Sayhi-bzb/CharDesk", label: "CharDesk on GitHub", count: "" } : repository;
   const rows = narrow ? 2 : 1;
   const themeLabel = mode === "light" ? "Dark" : "Light";
   const effectiveFocusedId = font.open ? font.select.focusedId
@@ -51,17 +52,17 @@ export function DocumentationHeader({ brandHref = "#/guides/introduction", brand
     if (command.type === "activate" && command.targetId === "gallery-header-theme") toggleTheme();
     if (command.type === "open-link") openLink(command.href, command.target);
   };
-  const brand = <Box id="gallery-header-brand-links" style={{ direction: "row", gap: 0 }}>
-    <Link id="gallery-header-brand" href="https://chardesk.com/" label="CharDesk"
-      textStyle={{ color: theme.foreground, bold: true }}>{"   CharDesk"}</Link>
-    <Text id="gallery-header-brand-separator" textStyle={{ bold: true }}> / </Text>
+  const brandLinks = <Box id="gallery-header-brand-links" style={{ direction: "row", gap: 0 }}>
+    {brand && <><Link id="gallery-header-brand" href={brand.url} label={brand.label}
+      textStyle={{ color: theme.foreground, bold: true }}>{brand.url === "https://chardesk.com/" ? `   ${brand.label}` : brand.label}</Link>
+    <Text id="gallery-header-brand-separator" textStyle={{ bold: true }}> / </Text></>}
     {brandHref
       ? <Link id="gallery-header-cell-ui" href={brandHref} textStyle={{ color: theme.foreground, bold: true }}>{brandLabel}</Link>
       : <Text id="gallery-header-cell-ui" textStyle={{ bold: true }}>{brandLabel}</Text>}
   </Box>;
   const controls = <Box id="gallery-header-controls" style={{ direction: "row", width: narrow ? "100%" : undefined, gap: 1 }}>
-    <Link id="gallery-header-github" href={stars.url} target="_blank" label={stars.label}
-      textStyle={theme.secondaryStyle}>{`   ${stars.count}`}</Link>
+    {stars && <Link id="gallery-header-github" href={stars.url} target="_blank" label={stars.label}
+      textStyle={theme.secondaryStyle}>{`   ${stars.count}`}</Link>}
     {narrow ? <Box style={{ flexGrow: 1 }} /> : null}
     {extraControls}
     {renderGallerySelect({ label: "Font", select: font.select, focusedId: effectiveFocusedId,
@@ -76,13 +77,13 @@ export function DocumentationHeader({ brandHref = "#/guides/introduction", brand
   return <header className="gallery-header">
     <div className="gallery-shell gallery-header__inner" ref={hostRef}>
       <DocumentationSurface className="gallery-header__surface" label={`${brandLabel} header`} probeId="gallery-header"
-        svgIcons={galleryHeaderPixelIcons(mode)}
+        svgIcons={galleryHeaderPixelIcons(mode, brand?.url === "https://chardesk.com/")}
         renderSemanticNode={font.select.renderSemanticNode}
         viewport={{ width, height: rows }}
         overlayViewport={{ width, height: rows + (font.open ? 3 : 1) }}
         focusedId={effectiveFocusedId} onCommand={onCommand}>
         <Root id="gallery-header-root" style={{ direction: narrow ? "column" : "row", width: "100%", height: rows }}>
-          {brand}
+          {brandLinks}
           {narrow ? null : <Box style={{ flexGrow: 1 }} />}
           {controls}
           <Tooltip id="gallery-header-theme-tooltip" targetId="gallery-header-theme" text={themeLabel} />
@@ -90,6 +91,6 @@ export function DocumentationHeader({ brandHref = "#/guides/introduction", brand
       </DocumentationSurface>
     </div>
     {font.fontMessage ? <span className="gallery-visually-hidden" role="status" aria-live="polite">{font.fontMessage}</span> : null}
-    <span className="gallery-visually-hidden" role="status" aria-live="polite">{stars.label}</span>
+    <span className="gallery-visually-hidden" role="status" aria-live="polite">{stars?.label}</span>
   </header>;
 }

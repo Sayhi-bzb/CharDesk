@@ -18,16 +18,31 @@ at 40 rows. Empty pages return a null viewport when no rectangle was requested.
 
 The response carries the actual `viewport`, document `version` when available,
 and `level`. `markdownBlock` gives the selected block's bounds and clipped edges.
-`nextViewport` continues downward at the same width or suggests an exact read
-inside an overview. Pass it as the next request's viewport.
+`nextViewport` continues downward at the same width or suggests the first region
+in an overview. Pass it as the next request's viewport.
+
+When adjacent visible Cells or a wide glyph cross the right edge of an exact
+read, `clipped.right` is true. Pass `rightViewport` to reread that edge with
+overlap, and compare the returned `version` when combining reads. The `…`
+message is a response note. Cell text, whitespace and coordinates stay intact.
 
 | `level` | Scope |
 | --- | --- |
 | `exact` | Precise Cells, up to 300×40. Oversized explicit exact requests return `read_limit` and a suggested viewport. |
-| `projection` | Outline of spatial content. Omit viewport for the content bounds. |
-| `density` | Content density across a large area. Omit viewport for the content bounds. |
+| `overview` | Sample the specified viewport or the whole page's occupied bounds. Rendering switches from quadrant outlines to density glyphs as tiles grow. |
 
-When level is omitted, the tool selects it from the requested rectangle.
+Use `scope: "canvas"` for a whole-page overview, or `viewport` for a region.
+An explicit `overview` requires one of those inputs. With `level` omitted, the
+tool chooses `overview` for canvas scope or rectangles above the exact limit.
+
+Overview returns `sampleSize`, the side length of one tile in Cells, and `regions`,
+up to nine absolute viewports with content for exact follow-up reads. For a
+zero-indexed map column and row, add `column × sampleSize` and `row × sampleSize`
+to the returned viewport origin. The last tiles can be smaller at the edges.
+An empty Canvas returns `viewport: null` and `regions: []`.
+
+Explicit `projection` and `density` requests retain their original rendering and
+return their requested level for compatibility.
 
 | `format` | Result |
 | --- | --- |
@@ -37,8 +52,8 @@ When level is omitted, the tool selects it from the requested rectangle.
 
 Markdown is a projection of rendered Cells. Formatting survives when the Cells
 retain the relevant attributes or semantic references. Read `text` for exact
-placement and `image` for visual comparison. Use `projection` and `density` for
-navigation. Exact results that exceed the response budget return `read_limit`
+placement, `image` for visual comparison, and `overview` for navigation.
+Exact results that exceed the response budget return `read_limit`
 with a smaller suggested viewport.
 
 Use `include` to request coordinate-indexed `spans` in an exact viewport. Omitted

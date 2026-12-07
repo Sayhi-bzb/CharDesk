@@ -1,0 +1,58 @@
+id: F007
+title: Parallel headless searches contend for the Canvas edit lock
+status: verified
+expected: Concurrent searches on the same saved Canvas should either read the same state or return a read-specific failure.
+observed: >-
+  In the summary phase, Pi launched two batches of three concurrent searches against the same saved Canvas.
+  Each batch returned one result and two local_operation_failed errors telling the caller to close another
+  CharDesk instance before editing. The contributor sessions had already ended and the run used no TUI.
+  Pi recovered both facts with a single 60-column read after the first batch. After the second batch, the
+  successful search with context recovered the summary destination. Neither step recovered the complete
+  storage source code. Pi wrote and verified a summary containing REF=D4 and omitted the four search failures
+  from its reply. The incomplete citation is tracked in F008.
+  A later batch records ownership failures in 6 of 15 offline Agent runs and in none of three background-TUI Agent runs.
+runs: [../runs/pi-agent-whiteboard-parallel-001/run.yaml]
+evidence:
+  trace: ../runs/pi-agent-whiteboard-parallel-001/evidence/summarize-calls.jsonl
+  phases: ../runs/pi-agent-whiteboard-parallel-001/evidence/execution.json
+  review: ../runs/pi-agent-whiteboard-parallel-001/review.yaml
+  repeated_trials: ../series/agent-whiteboard-repeats-001.yaml
+  admission_regression: ../series/agent-whiteboard-admission-regression-001.yaml
+  model_reply: ../runs/pi-agent-whiteboard-parallel-001/evidence/summarize-reply.txt
+  clipped_citation: F008-whiteboard-clipped-citation.yaml
+  search_probe: ../runs/unattended-whiteboard-concurrency-001/probe.py
+  scheduling_gate: ../runs/unattended-whiteboard-concurrency-001/hold-search-claim.mjs
+  search_processes: ../runs/unattended-whiteboard-concurrency-001/evidence/search-lock.jsonl
+attribution:
+  status: confirmed
+  component: Offline session admission in the local CLI runtime
+  evidence: >-
+    canvas_search is declared read-only and its handler queries a detached snapshot. Without a matching TUI endpoint,
+    executeLocal opens a temporary LocalSessions workspace before dispatch. Both the file and session routes invoke
+    LocalSessions.#claim. LocalSessionCatalog.claim inserts the CLI PID in write_owners and rejects a competing live
+    PID. CLI reports that exception as exit 1 and local_operation_failed. The contention occurs before search dispatch.
+    With a matching TUI endpoint, the CLI processes send their requests to the workspace that already owns the file.
+  sources:
+    - ../../packages/canvas-capabilities/src/contracts.mjs
+    - ../../packages/local-runtime/src/command.ts
+    - ../../packages/local-runtime/src/sessions.ts
+    - ../../packages/local-runtime/src/sessionCatalog.ts
+    - ../../packages/local-runtime/src/capabilities.ts
+    - ../../packages/local-runtime/src/ipc.ts
+    - ../../packages/cli/src/cli.ts
+verification:
+  command: python3 evals/runs/unattended-whiteboard-concurrency-001/probe.py --probe search --repeat 8
+  environment: macOS arm64, Bun 1.4.4, current-worktree CLI 0.7.0-dev, fresh file and shared isolated CHARDESK_HOME per trial.
+  uninstrumented_headless: >-
+    Six of eight batches had one success and two ownership errors. Two had two successes and one ownership error.
+    All three CLI processes were started before stdin was closed. Scheduler timing determines how many overlap at admission.
+  gated_headless: >-
+    In each of eight trials, a preload pauses one real CLI search after the ownership INSERT transaction commits.
+    A read-only SQLite query confirms write_owners.pid equals that CLI PID before and after two uninstrumented search
+    contenders run. Both contenders exit 1 with the ownership error in all eight trials. After release, the holder
+    returns its match and the ownership row clears. The preload changes timing only.
+  unattended_tui: All 24 uninstrumented searches succeed across eight PTY-hosted batches, with the same Canvas version and their expected matches.
+  state: All 16 trials preserve native file bytes, Canvas text and Read version through offline reopen.
+  rerun_after_fix: Run the uninstrumented headless batches and require all searches to return the saved snapshot, including during overlap. Check whether the read-only path acquires write ownership before choosing a scheduling gate for regression coverage.
+fix_commit: null
+verification_run: ../runs/unattended-whiteboard-admission-001/run.yaml

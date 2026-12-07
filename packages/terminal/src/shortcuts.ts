@@ -17,6 +17,7 @@ export type TerminalAction =
   | 'export'
   | 'sources'
   | 'inspector'
+  | 'shape'
   | 'navigation'
   | 'select-row'
   | 'select-column'
@@ -94,6 +95,7 @@ export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: Term
     'dock-activate': key(['Enter', 'Space']),
     edit: key(['i']),
     tools: key(['Shift+F2']),
+    shape: key([]),
     templates: key(['Shift+F4']),
     characters: key(['Shift+F3']),
     'confirm-placement': key([], 'Enter'),

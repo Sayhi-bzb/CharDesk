@@ -1,0 +1,7 @@
+---
+chardesk: document/v2
+mode: freeform
+title: Sparse Style Repro
+canvas: {"version":1,"documentId":"9d02e7e4-23f1-4aed-8b8c-d587c1a8a1fb","activePageId":"terminal-main:page:main","pages":[{"id":"terminal-main:page:main","anchors":[],"origin":{"x":0,"y":0}}]}
+---
+[1mA    [0mB

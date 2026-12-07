@@ -1,0 +1,14 @@
+id: F003
+title: Handoff edit takes 167 seconds end to end
+status: observed
+expected: Establish a repeatable latency baseline for the handoff case.
+observed: One run took 167.06 seconds overall. The 13 CLI calls took 2.78 cumulative seconds, with a median of 211 milliseconds.
+runs: [../runs/pi-tui-handoff-001/run.yaml]
+evidence:
+  tool_calls: ../runs/pi-tui-handoff-001/evidence/tool-calls.jsonl
+attribution:
+  status: bounded
+  component: Time outside the measured CLI calls
+  evidence: CLI timings cover child processes. The run does not isolate reasoning, provider transport, or Agent orchestration.
+fix_commit: null
+verification_run: null

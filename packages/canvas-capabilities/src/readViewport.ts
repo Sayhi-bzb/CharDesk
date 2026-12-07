@@ -16,11 +16,12 @@ export type CanvasReadProjection = Readonly<{
   mode: 'text' | 'projection' | 'density';
   overviewOnly: boolean;
   content: string;
+  regions?: readonly CanvasReadViewport[];
 }>;
 export type CanvasReadOptions = Readonly<{
   defaultForeground?: string;
   includeStyles?: boolean;
-  overviewMode?: 'projection' | 'density';
+  overviewMode?: 'overview' | 'projection' | 'density';
   includeSamplingDetails?: boolean;
 }>;
 
@@ -183,11 +184,18 @@ export const readCanvasViewport = (
   );
   const columns = Math.ceil(width / sampleSize);
   const rows = Math.ceil(height / sampleSize);
-  const mode = options.overviewMode ?? (sampleSize === 1 ? 'text' : sampleSize <= 4 ? 'projection' : 'density');
+  const forcedMode = options.overviewMode === 'overview' ? undefined : options.overviewMode;
+  const sampledMode = forcedMode ?? (sampleSize <= 4 ? 'projection' : 'density');
+  const mode = sampleSize === 1 ? 'text' : sampledMode;
   const exact = mode === 'text' ? readCanvasTextRegion(surface, bounds) : null;
   const text = exact?.text ?? Array.from({ length: rows }, () => Array<string>(columns).fill(' '));
   const counts = new Float64Array(rows * columns);
   const masks = new Uint8Array(rows * columns);
+  const regions = options.overviewMode === 'overview' ? new Map<number, CanvasReadViewport>() : undefined;
+  const sectorWidth = Math.ceil(width / 3);
+  const sectorHeight = Math.ceil(height / 3);
+  const regionWidth = Math.min(width, CANVAS_READ_CAMERA.width);
+  const regionHeight = Math.min(height, CANVAS_READ_CAMERA.height);
   const left = Math.max(Number.MIN_SAFE_INTEGER, x - 1);
   const query = { x: left, y, width: width + (x - left), height };
   if (storedBounds && mode !== 'text')
@@ -201,6 +209,14 @@ export const readCanvasViewport = (
             for (let offset = 0; offset < cellWidth; offset++) {
               const localX = cellX + offset - x;
               if (localX < 0 || localX >= width) continue;
+              if (regions) {
+                const sector = Math.floor(localY / sectorHeight) * 3 + Math.floor(localX / sectorWidth);
+                if (!regions.has(sector)) {
+                  const left = Math.max(0, Math.min(width - regionWidth, localX - Math.floor(regionWidth / 2)));
+                  const top = Math.max(0, Math.min(height - regionHeight, localY - Math.floor(regionHeight / 2)));
+                  regions.set(sector, [x + left, y + top, regionWidth, regionHeight]);
+                }
+              }
               const column = Math.floor(localX / sampleSize);
               const outputRow = Math.floor(localY / sampleSize);
               const index = outputRow * columns + column;
@@ -288,11 +304,17 @@ export const readCanvasViewport = (
     }),
     ...(notes === 'styles:none' ? [] : ['', notes]),
   ].join('\n');
+  const suggested = regions && [...regions.entries()].sort(([a], [b]) => a - b).map(([, region]) => region);
   return {
     viewport: [x, y, width, height],
     sampleSize,
     mode,
     overviewOnly: mode !== 'text',
     content,
+    ...(suggested ? {
+      regions: suggested.filter((region, index) => suggested.findIndex(other =>
+        other[0] === region[0] && other[1] === region[1]
+      ) === index),
+    } : {}),
   };
 };

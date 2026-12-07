@@ -18,7 +18,7 @@ type AnsiPiece = {
   cell: GridCell | null;
 };
 
-type AnsiExportOptions = { includeColor?: boolean };
+type AnsiExportOptions = { includeColor?: boolean; preserveSpaceStyles?: boolean };
 
 type ActiveAnsiStyle = {
   foreground: string | null;
@@ -70,8 +70,11 @@ const serializeAnsiRows = (
 ) => {
   const lines: string[] = [];
   for (let y = minY; y <= maxY; y++) {
-    const pieces = trimTrailingAnsiSpaces(buildAnsiPiecesFromBounds(grid, minX, maxX, y, options));
-    lines.push(serializeAnsiLine(pieces));
+    const pieces = trimTrailingAnsiSpaces(
+      buildAnsiPiecesFromBounds(grid, minX, maxX, y, options),
+      options?.preserveSpaceStyles
+    );
+    lines.push(serializeAnsiLine(pieces, options?.preserveSpaceStyles));
   }
   return lines.join('\n');
 };
@@ -90,7 +93,7 @@ const resolveAnsiPieceStyle = (piece: AnsiPiece): ActiveAnsiState => {
   };
 };
 
-const isAnsiSignificantPiece = (piece: AnsiPiece) => {
+const isAnsiSignificantPiece = (piece: AnsiPiece, preserveSpaceStyles: boolean) => {
   if (piece.char !== ' ') return true;
   if (!piece.cell) return false;
   const style = resolveAnsiPieceStyle(piece);
@@ -101,13 +104,14 @@ const isAnsiSignificantPiece = (piece: AnsiPiece) => {
     !!style.href ||
     !!style.attrs?.underline ||
     !!style.attrs?.inverse ||
-    !!style.attrs?.strike
+    !!style.attrs?.strike ||
+    (preserveSpaceStyles && !sameAnsiStyle(style, DEFAULT_ANSI_STYLE))
   );
 };
 
-const trimTrailingAnsiSpaces = (pieces: AnsiPiece[]) => {
+const trimTrailingAnsiSpaces = (pieces: AnsiPiece[], preserveSpaceStyles = false) => {
   let end = pieces.length;
-  while (end > 0 && !isAnsiSignificantPiece(pieces[end - 1])) {
+  while (end > 0 && !isAnsiSignificantPiece(pieces[end - 1], preserveSpaceStyles)) {
     end -= 1;
   }
   return pieces.slice(0, end);
@@ -179,7 +183,7 @@ const hasVisibleAnsiSpaceStyle = (style: ActiveAnsiState) => {
   );
 };
 
-const serializeAnsiLine = (pieces: AnsiPiece[]) => {
+const serializeAnsiLine = (pieces: AnsiPiece[], preserveSpaceStyles = false) => {
   if (pieces.length === 0) return '';
 
   let out = '';
@@ -188,7 +192,8 @@ const serializeAnsiLine = (pieces: AnsiPiece[]) => {
 
   pieces.forEach((piece) => {
     const resolvedStyle = resolveAnsiPieceStyle(piece);
-    const isFlexibleSpace = piece.char === ' ' && !hasVisibleAnsiSpaceStyle(resolvedStyle);
+    const isFlexibleSpace =
+      !preserveSpaceStyles && piece.char === ' ' && !hasVisibleAnsiSpaceStyle(resolvedStyle);
     const canCarryActiveStyle = !activeHref && !hasVisibleAnsiSpaceStyle(activeStyle);
     const nextStyle = isFlexibleSpace
       ? canCarryActiveStyle

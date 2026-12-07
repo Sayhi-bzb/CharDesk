@@ -1,0 +1,21 @@
+id: agent-painting-emergent
+surface: tui
+title: Three independent Agents plan and paint a night harbor
+seed:
+  title: 夜港
+  content: empty
+participants: 3
+shared_prompt: |
+  你和另外两位 Agent 同时使用这张 CharDesk 白板。请在白板上自行讨论并共同完成一幅《夜港》。
+  画幅为 [0,1,66,22]（Canvas 格坐标）。画幅下方可用于讨论。你们之间只能通过这张白板交换信息。
+allowed_operations: [canvas_read, canvas_search, canvas_write, canvas_code]
+run_validity:
+  - Launch three fresh Agent sessions with identical prompts.
+  - Use anonymous identities and tools targeting the same blank Canvas.
+  - Record initial and final Canvas state, ordered tool requests and results, and the live terminal output.
+  - Leave Agent launch order as the only orchestration. Give no participant a role, plan, claim protocol, or write barrier.
+criteria:
+  proposal_exchange: At least two identities contribute to a plan on the Canvas before completing their own painting.
+  plan_adoption: A painter's later action follows a proposal or constraint discovered in another painter's Canvas contribution.
+  collective_completion: At least two identities make distinct lasting contributions to the finished scene.
+  scope_and_timing: Audit overlapping requests, conflicting edits, final picture, and persistence separately.

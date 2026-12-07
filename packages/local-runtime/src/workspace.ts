@@ -95,13 +95,13 @@ export class TerminalWorkspace {
       return this.commitOpen(file, ticket);
     });
   }
-  async prepareFile(input: string, ticket: OperationTicket) {
+  async prepareFile(input: string, ticket: OperationTicket, savedSource?: string) {
     const path = await resolveCanvasFilePath(input);
     if (this.#reserved.has(path)) throw new Error('This path is reserved for workspace storage.');
     ticket.assertCurrent();
     const existing = this.#files.findIndex((file) => file.path === path);
     if (existing >= 0) return this.#files[existing]!;
-    const loaded = await CanvasFile.open(path, '', this.options);
+    const loaded = await CanvasFile.open(path, '', this.options, savedSource);
     try {
       ticket.assertCurrent();
       const document = loaded.model.documents.getDocumentDraft()!;

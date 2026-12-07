@@ -1,0 +1,67 @@
+{
+  "started_at": "2026-12-05T01:52:37.803233+00:00",
+  "wall_seconds": 45.14,
+  "phases": [
+    {
+      "phase": "sample",
+      "identity": "sampling-agent",
+      "pid": 3887,
+      "started_at": "2026-12-05T01:52:37.803392+00:00",
+      "ended_at": "2026-12-05T01:52:44.398361+00:00",
+      "wall_seconds": 6.6,
+      "assistant_turns": 4,
+      "calls": 3,
+      "cli_errors": 0,
+      "cli_ms": [
+        189,
+        234,
+        202
+      ]
+    },
+    {
+      "phase": "recheck",
+      "identity": "recheck-agent",
+      "pid": 3929,
+      "started_at": "2026-12-05T01:52:44.566635+00:00",
+      "ended_at": "2026-12-05T01:52:53.043882+00:00",
+      "wall_seconds": 8.49,
+      "assistant_turns": 6,
+      "calls": 5,
+      "cli_errors": 0,
+      "cli_ms": [
+        160,
+        187,
+        182,
+        207,
+        161
+      ]
+    },
+    {
+      "phase": "reconcile",
+      "identity": "adjudicator-agent",
+      "pid": 3960,
+      "started_at": "2026-12-05T01:52:53.228552+00:00",
+      "ended_at": "2026-12-05T01:53:22.754302+00:00",
+      "wall_seconds": 29.55,
+      "assistant_turns": 12,
+      "calls": 13,
+      "cli_errors": 0,
+      "cli_ms": [
+        177,
+        218,
+        156,
+        225,
+        213,
+        215,
+        190,
+        181,
+        263,
+        315,
+        369,
+        225,
+        186
+      ]
+    }
+  ],
+  "cli_sha256": "6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02"
+}

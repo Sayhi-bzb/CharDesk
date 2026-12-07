@@ -1,0 +1,1 @@
+评测回执 | 评测者 | DONE | evals/runs/pi-agent-whiteboard-parallel-001/review.yaml, evals/runs/pi-agent-whiteboard-reconcile-001/review.yaml | 并行 2/4，进程重叠约 7.15 秒、CLI 写请求重叠 142 毫秒且两笔保存，汇总截断出处并漏报四次搜索错误。裁决 1/4，两条意见原样保留，但复验级别错误且裁决未报告 | 统领者分别登记并行写入结果、汇总失败和复验字段冲突，保留分区与异议证据

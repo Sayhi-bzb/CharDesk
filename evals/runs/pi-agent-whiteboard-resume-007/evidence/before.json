@@ -1,0 +1,54 @@
+{
+  "canvasId": "6087843f-05b9-45b6-9bd2-abe3009ee8dd",
+  "viewport": [
+    0,
+    0,
+    80,
+    18
+  ],
+  "version": "3ccc756d-bd1d-4340-9e22-a339523d318d:1",
+  "format": "text",
+  "level": "exact",
+  "spans": [
+    {
+      "x": 2,
+      "y": 1,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 3,
+      "width": 8,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    },
+    {
+      "x": 2,
+      "y": 9,
+      "width": 6,
+      "attributes": {
+        "semantics": {},
+        "storedStyle": {
+          "color": "#000000"
+        }
+      }
+    }
+  ],
+  "content": "                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  下一步                                                                        \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                ",
+  "contentBlocks": [
+    {
+      "type": "text",
+      "text": "viewport=[0,0,80,18] · exact\n                                                                                \n  任务白板                                                                      \n                                                                                \n  决策记录                                                                      \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n  下一步                                                                        \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                \n                                                                                "
+    }
+  ]
+}

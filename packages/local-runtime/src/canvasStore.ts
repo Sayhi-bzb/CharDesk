@@ -82,6 +82,14 @@ export class LocalCanvasStore {
     }
   }
 
+  savedVersionFor(canvasId: string, digest: string): string | undefined {
+    const row = this.#db
+      .query<VersionRow, [string]>('SELECT * FROM content_versions WHERE canvasId = ?')
+      .get(canvasId);
+    if (row?.pendingDigest === digest && row.pendingVersion) return row.pendingVersion;
+    return row?.digest === digest ? row.version : undefined;
+  }
+
   versionFor(canvasId: string, digest: string): string {
     return this.#db
       .transaction(() => {

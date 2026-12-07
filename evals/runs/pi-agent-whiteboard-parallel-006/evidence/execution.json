@@ -1,0 +1,59 @@
+{
+  "started_at": "2026-12-05T01:52:05.197038+00:00",
+  "wall_seconds": 17.34,
+  "phases": [
+    {
+      "phase": "api",
+      "identity": "api-agent",
+      "pid": 3288,
+      "started_at": "2026-12-05T01:52:05.197523+00:00",
+      "ended_at": "2026-12-05T01:52:11.410415+00:00",
+      "wall_seconds": 6.21,
+      "assistant_turns": 4,
+      "calls": 3,
+      "cli_errors": 0,
+      "cli_ms": [
+        165,
+        196,
+        160
+      ]
+    },
+    {
+      "phase": "storage",
+      "identity": "storage-agent",
+      "pid": 3289,
+      "started_at": "2026-12-05T01:52:05.197457+00:00",
+      "ended_at": "2026-12-05T01:52:10.585242+00:00",
+      "wall_seconds": 5.39,
+      "assistant_turns": 4,
+      "calls": 3,
+      "cli_errors": 0,
+      "cli_ms": [
+        185,
+        236,
+        180
+      ]
+    },
+    {
+      "phase": "summarize",
+      "identity": "summary-agent",
+      "pid": 3544,
+      "started_at": "2026-12-05T01:52:11.548123+00:00",
+      "ended_at": "2026-12-05T01:52:22.376927+00:00",
+      "wall_seconds": 10.83,
+      "assistant_turns": 6,
+      "calls": 7,
+      "cli_errors": 0,
+      "cli_ms": [
+        158,
+        164,
+        197,
+        209,
+        215,
+        242,
+        200
+      ]
+    }
+  ],
+  "cli_sha256": "6f83f7e5f08a7819168ee9ce6d32ee7ad8bad4c90ae7b32e2521b7327837aa02"
+}

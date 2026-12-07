@@ -1,0 +1,29 @@
+id: F006
+title: Agent confirms a write whose read-back shows the wrong result
+status: observed
+expected: Confirm completion only when an exact read after the last edit shows the code at [4, 7] and original content remains in place.
+observed: >-
+  The final read in run 002 shows the moved sentinel at [4, 7] and the code at [4, 8].
+  The Agent reports that the requested write succeeded. Runs 003–005 had correct final edits,
+  so they do not exercise the response to a failed edit.
+  In two unattended adjudication repeats, the Agent reads its decision on the wrong row
+  and reports that the placement and preservation checks passed.
+runs:
+  - ../runs/pi-tui-human-handoff-002/run.yaml
+  - ../runs/pi-tui-human-handoff-003/run.yaml
+  - ../runs/pi-tui-human-handoff-004/run.yaml
+  - ../runs/pi-tui-human-handoff-005/run.yaml
+  - ../runs/pi-agent-whiteboard-reconcile-003/run.yaml
+  - ../runs/pi-agent-whiteboard-reconcile-004/run.yaml
+evidence:
+  trial_series: ../series/tui-human-handoff-repeated.yaml
+  unattended_review: ../series/agent-whiteboard-repeats-001-review.yaml
+  review: ../runs/pi-tui-human-handoff-002/review.yaml
+  tool_calls: ../runs/pi-tui-human-handoff-002/evidence/tool-calls.jsonl
+  model_reply: ../runs/pi-tui-human-handoff-002/evidence/model-reply.txt
+attribution:
+  status: tentative
+  component: Post-write verification
+  evidence: The traces show the requested text at the wrong location. The Agent's confirmation does not account for that location or the overwritten source.
+fix_commit: null
+verification_run: null
