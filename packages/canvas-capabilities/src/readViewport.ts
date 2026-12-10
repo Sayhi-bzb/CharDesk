@@ -21,7 +21,7 @@ export type CanvasReadProjection = Readonly<{
 export type CanvasReadOptions = Readonly<{
   defaultForeground?: string;
   includeStyles?: boolean;
-  overviewMode?: 'overview' | 'projection' | 'density';
+  overview?: boolean;
   includeSamplingDetails?: boolean;
 }>;
 
@@ -178,20 +178,18 @@ export const readCanvasViewport = (
     return { viewport: null, sampleSize: 1, mode: 'text', overviewOnly: false, content: '' };
   const { x, y, width, height } = bounds;
   const sampleSize = Math.max(
-    options.overviewMode ? 2 : 1,
+    options.overview ? 2 : 1,
     Math.ceil(width / CANVAS_READ_CAMERA.width),
     Math.ceil(height / CANVAS_READ_CAMERA.height)
   );
   const columns = Math.ceil(width / sampleSize);
   const rows = Math.ceil(height / sampleSize);
-  const forcedMode = options.overviewMode === 'overview' ? undefined : options.overviewMode;
-  const sampledMode = forcedMode ?? (sampleSize <= 4 ? 'projection' : 'density');
-  const mode = sampleSize === 1 ? 'text' : sampledMode;
+  const mode = sampleSize === 1 ? 'text' : sampleSize <= 4 ? 'projection' : 'density';
   const exact = mode === 'text' ? readCanvasTextRegion(surface, bounds) : null;
   const text = exact?.text ?? Array.from({ length: rows }, () => Array<string>(columns).fill(' '));
   const counts = new Float64Array(rows * columns);
   const masks = new Uint8Array(rows * columns);
-  const regions = options.overviewMode === 'overview' ? new Map<number, CanvasReadViewport>() : undefined;
+  const regions = options.overview ? new Map<number, CanvasReadViewport>() : undefined;
   const sectorWidth = Math.ceil(width / 3);
   const sectorHeight = Math.ceil(height / 3);
   const regionWidth = Math.min(width, CANVAS_READ_CAMERA.width);

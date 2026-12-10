@@ -312,6 +312,27 @@ test('Warp does not infer a reserved Shift-click from its keyboard fallback, but
   }
 });
 
+test('missing focus and key-release reports cannot keep appending cells after an idle period', async () => {
+  const f = await fixture(true, { TERM_PROGRAM: 'WarpTerminal' });
+  try {
+    await f.click(0);
+    f.setup.mockInput.pressKey('\x1b[57442;5:1u');
+    f.clock.advance(30_000);
+
+    for (const x of [3, 4, 1]) {
+      await f.click(x, 1);
+      expect(f.model.selection).toBeNull();
+      expect(f.model.cursor).toEqual({ x, y: 1 });
+    }
+
+    await f.click(4, 1, { ctrl: true });
+    expect(f.model.selectionCoverage.contains({ x: 1, y: 1 })).toBe(true);
+    expect(f.model.selectionCoverage.contains({ x: 4, y: 1 })).toBe(true);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('stale Ctrl cannot append an unintended old cell that Delete later erases', async () => {
   const f = await fixture(true, { TERM_PROGRAM: 'WarpTerminal' });
   try {

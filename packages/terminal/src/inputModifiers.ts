@@ -7,6 +7,7 @@ type ModifierKeyEvent = Pick<
   KeyEvent,
   'name' | 'source' | 'eventType' | 'ctrl' | 'shift' | 'meta' | 'option' | 'super'
 >;
+const CTRL_CLICK_FALLBACK_MS = 2_000;
 
 export function terminalKeyboardOptions(terminalProgram: string | undefined): KittyKeyboardOptions {
   return {
@@ -20,8 +21,12 @@ export function terminalKeyboardOptions(terminalProgram: string | undefined): Ki
 export class TerminalInputModifiers {
   #pressed = new Set<string>();
   #held: MouseModifiers = { shift: false, alt: false, ctrl: false };
+  #ctrlExpiresAt?: number;
+
+  constructor(private readonly now = Date.now) {}
 
   observeKey(key: ModifierKeyEvent, policy: TerminalInputPolicy) {
+    this.#expireCtrl();
     const snapshot = terminalKeyModifiers(key);
     if (key.source !== 'kitty') {
       if (key.name === 'escape' && !Object.values(snapshot).some(Boolean)) this.clear();
@@ -29,10 +34,11 @@ export class TerminalInputModifiers {
     }
     const physical = /^(left|right)(shift|alt|ctrl|super|hyper|meta)$/.exec(key.name);
     const own = physical?.[2];
+    const keyboardFallback = mouseModifierSource(policy) === 'keyboard-fallback';
     if (own === 'shift' || own === 'alt' || own === 'ctrl') {
       if (key.eventType === 'release') this.#pressed.delete(key.name);
       else this.#pressed.add(key.name);
-      if (mouseModifierSource(policy) === 'keyboard-fallback') {
+      if (keyboardFallback) {
         snapshot[own] =
           key.eventType !== 'release' ||
           this.#pressed.has(`left${own}`) ||
@@ -40,6 +46,7 @@ export class TerminalInputModifiers {
       }
     }
     this.#accept(snapshot);
+    this.#ctrlExpiresAt = keyboardFallback && snapshot.ctrl ? this.now() + CTRL_CLICK_FALLBACK_MS : undefined;
     return !!physical;
   }
 
@@ -56,21 +63,33 @@ export class TerminalInputModifiers {
   clear() {
     this.#pressed.clear();
     this.#held = { shift: false, alt: false, ctrl: false };
+    this.#ctrlExpiresAt = undefined;
+  }
+
+  #expireCtrl() {
+    if (this.#ctrlExpiresAt === undefined || this.now() < this.#ctrlExpiresAt) return;
+    this.#ctrlExpiresAt = undefined;
+    this.#held.ctrl = false;
+    this.#pressed.delete('leftctrl');
+    this.#pressed.delete('rightctrl');
   }
 
   get held(): MouseModifiers {
+    this.#expireCtrl();
     return { ...this.#held };
   }
 
   resolveMouse(mouse: MouseModifiers, policy: TerminalInputPolicy): MouseModifiers {
     if (mouseModifierSource(policy) === 'mouse') {
       this.#accept(mouse);
+      this.#ctrlExpiresAt = undefined;
       return { ...mouse };
     }
+    const held = this.held;
     return {
       shift: mouse.shift,
-      alt: mouse.alt || this.#held.alt,
-      ctrl: mouse.ctrl || this.#held.ctrl,
+      alt: mouse.alt || held.alt,
+      ctrl: mouse.ctrl || held.ctrl,
     };
   }
 }

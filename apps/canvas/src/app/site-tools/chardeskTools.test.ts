@@ -10,7 +10,7 @@ import {
   CANVAS_SEARCH_TOOL_NAME,
   CANVAS_ERASE_TOOL_NAME,
   CANVAS_FILL_TOOL_NAME,
-  CANVAS_UNDO_TOOL_NAME,
+  CANVAS_HISTORY_TOOL_NAME,
 
 } from './canvasTools';
 import { CANVAS_CODE_TOOL_NAME } from './canvasCode';
@@ -22,7 +22,7 @@ import {
   CANVAS_CODE_TOOL,
   CANVAS_ERASE_TOOL,
   CANVAS_FILL_TOOL,
-  CANVAS_UNDO_TOOL,
+  CANVAS_HISTORY_TOOL,
   CANVAS_MANAGE_TOOL,
   CANVAS_READ_TOOL,
 
@@ -80,7 +80,7 @@ describe('CharDesk agent tools', () => {
       CANVAS_CODE_TOOL,
       CANVAS_ERASE_TOOL,
       CANVAS_FILL_TOOL,
-      CANVAS_UNDO_TOOL,
+      CANVAS_HISTORY_TOOL,
       CANVAS_MANAGE_TOOL,
       CANVAS_READ_TOOL,
       CANVAS_SEARCH_TOOL,
@@ -123,7 +123,7 @@ describe('CharDesk agent tools', () => {
       CANVAS_ERASE_TOOL_NAME,
       CANVAS_FILL_TOOL_NAME,
 
-      CANVAS_UNDO_TOOL_NAME,
+      CANVAS_HISTORY_TOOL_NAME,
       CANVAS_CODE_TOOL_NAME,
     ]);
     const names = createChardeskAgentTools(dependencies).map(({ name }) => name);
@@ -136,7 +136,7 @@ describe('CharDesk agent tools', () => {
       CANVAS_ERASE_TOOL_NAME,
       CANVAS_FILL_TOOL_NAME,
 
-      CANVAS_UNDO_TOOL_NAME,
+      CANVAS_HISTORY_TOOL_NAME,
       CANVAS_CODE_TOOL_NAME,
     ]);
     expect(new Set(names).size).toBe(9);

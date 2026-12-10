@@ -6,29 +6,7 @@ export type ToolPanelLine = (
   text: string, x: number, y: number, fg: RGBA, bg: RGBA, width: number, attributes?: number
 ) => void;
 
-export type CanvasViewportLayout = {
-  canvas: CellRect;
-  minimap: CellRect | null;
-  timeline: CellRect | null;
-};
-
-export const TIMELINE_CHROME_ROWS = 2;
-
-export function layoutCanvasViewport(
-  area: CellRect,
-  minimap: CellRect | null,
-  timelineRows?: number
-): CanvasViewportLayout {
-  const bottom = area.y + area.height;
-  const timelineHeight = timelineRows === undefined || area.width < 24 ? 0 :
-    Math.min(timelineRows + TIMELINE_CHROME_ROWS, area.height - (minimap ? 5 : 1));
-  if (timelineHeight <= TIMELINE_CHROME_ROWS) return { canvas: area, minimap, timeline: null };
-  const timeline = { x: area.x, y: bottom - timelineHeight, width: area.width, height: timelineHeight };
-  const canvas = { ...area, height: area.height - timelineHeight };
-  const minimapHeight = Math.min(minimap?.height ?? 0, canvas.height);
-  return { canvas, timeline,
-    minimap: minimap && { ...minimap, y: timeline.y - minimapHeight, height: minimapHeight } };
-}
+export { layoutCanvasViewport, TIMELINE_CHROME_ROWS, type CanvasViewportLayout } from './viewportLayout.ts';
 
 const heights: Record<ToolPanelId, number> = { inspector: 4, shape: 6 };
 

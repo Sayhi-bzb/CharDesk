@@ -3,7 +3,7 @@ import { terminalActionLabels } from './actionLabels.ts';
 import type { TerminalAction, TerminalShortcuts } from './shortcuts.ts';
 import type { TerminalInputPolicy } from './terminalPolicy.ts';
 
-export type ShortcutGuideRow = { label: string; keys: string; detail?: string };
+export type ShortcutGuideRow = { label: string; keys: string; detail?: string; actionId?: TerminalAction };
 export type ShortcutGuideSection = { label: string; rows: ShortcutGuideRow[] };
 
 export function shortcutSections(
@@ -15,6 +15,7 @@ export function shortcutSections(
   canvasEditable = true
 ): ShortcutGuideSection[] {
   const action = (id: TerminalAction, detail?: string, fallback = '—'): ShortcutGuideRow => ({
+    actionId: id,
     label: t(terminalActionLabels[id] ?? id),
     keys: s[id].keys.length ? s[id].label : t(fallback),
     detail,
@@ -49,6 +50,7 @@ export function shortcutSections(
     rows: [
       action('timeline'),
       action('playback'),
+      action('replay-go-live'),
       action('replay-speed'),
       row('Seek or adjust zoom', keys('Left', 'Right')),
       row('Pan the ruler', keys('extend-Left', 'extend-Right')),

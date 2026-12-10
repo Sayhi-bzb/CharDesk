@@ -4,7 +4,7 @@ title: Continue from a human edit on a Freeform Canvas with a destination coordi
 seed:
   title: 交接码看板
   mode: freeform
-  write_format: raw
+  write_format: text
   writes:
     - { at: [4, 2], content: 当前交接码 }
     - { at: [36, 2], content: 上轮交接码 }

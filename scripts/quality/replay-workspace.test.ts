@@ -31,13 +31,21 @@ test('replay workspaces remember each recording and keep Replay preferences sepa
 
     const terminal = await TerminalSettingsStore.load(join(directory, 'terminal.json'));
     const replay = await TerminalSettingsStore.load(join(directory, 'replay.json'));
+    expect(replay.replayTimelineAnimations).toBe(true);
+    expect(replay.replayToolCalls).toBe(false);
     replay.set('panStep', 20);
     replay.setReplayAnimations(false);
+    replay.setReplayTimelineAnimations(false);
+    replay.setReplayToolCalls(true);
     await replay.flush();
     const restored = await TerminalSettingsStore.load(join(directory, 'replay.json'));
     expect(restored.replayAnimations).toBe(false);
+    expect(restored.replayTimelineAnimations).toBe(false);
+    expect(restored.replayToolCalls).toBe(true);
     expect(restored.values.panStep).toBe(20);
     expect(terminal.replayAnimations).toBe(true);
+    expect(terminal.replayTimelineAnimations).toBe(true);
+    expect(terminal.replayToolCalls).toBe(false);
     expect(terminal.values.panStep).toBe(10);
   } finally {
     await rm(directory, { recursive: true, force: true });

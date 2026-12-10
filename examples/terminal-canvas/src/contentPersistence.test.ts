@@ -14,6 +14,7 @@ import { resolveAppPaths } from '../../../packages/local-runtime/src/appPaths.ts
 import { openLocalWorkspace } from '../../../packages/local-runtime/src/localWorkspace.ts';
 import { parseOptions } from '../../../packages/local-runtime/src/options.ts';
 import { executeLocal } from '../../../packages/local-runtime/src/command.ts';
+import { startLocalEndpoint } from '../../../packages/local-runtime/src/ipc.ts';
 
 test('version storage recognizes either side of file replacement and invalidates external changes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'chardesk-versions-'));
@@ -97,7 +98,9 @@ test('offline reads share the saved snapshot while an editor owns the file', asy
     await sessions.attach(workspace);
     const opened = await sessions.openPath(file);
     const record = sessions.forFile(opened)!;
-    const version = workspace.model.documents.getContentVersion(opened.address!.documentId);
+    const version = sessions.content.toolReference(
+      record.id, 'v', workspace.model.documents.getContentVersion(opened.address!.documentId)
+    );
     sessions.content.prepareVersion(record.id, 'new-digest', 'new-version');
     sessions.content.retainRecovery(record.id, opened.baselineDigest, saved.replace('OLD', 'NEW'), 'new-version');
 
@@ -105,12 +108,83 @@ test('offline reads share the saved snapshot while an editor owns the file', asy
       executeLocal('canvas_read', { viewport: [0, 0, 10, 2] }, { file }),
       executeLocal('canvas_search', { query: 'OLD' }, { session: record.id }),
     ]);
-    expect(read).toMatchObject({ canvasId: record.id, version, content: expect.stringContaining('OLD') });
+    expect(read).toMatchObject({ canvasId: record.reference, version, content: expect.stringContaining('OLD') });
     expect(search).toMatchObject({ version, matches: [expect.objectContaining({ content: 'OLD' })] });
     expect(sessions.content.savedVersionFor(record.id, 'new-digest')).toBe('new-version');
     expect(sessions.content.recoveryFor(record.id)).toMatchObject({ version: 'new-version' });
     expect(await readFile(file, 'utf8')).toBe(saved);
   } finally {
+    await sessions.dispose();
+    workspace.dispose();
+    if (previous === undefined) delete process.env.CHARDESK_HOME;
+    else process.env.CHARDESK_HOME = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('CLI aliases and UUIDs share live routing, retry receipts, and headless history', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'chardesk-canvas-reference-'));
+  const previous = process.env.CHARDESK_HOME;
+  process.env.CHARDESK_HOME = directory;
+  const paths = resolveAppPaths();
+  const workspace = TerminalWorkspace.empty();
+  const sessions = await LocalSessions.open(paths);
+  let stop: Awaited<ReturnType<typeof startLocalEndpoint>> | undefined;
+  try {
+    await sessions.attach(workspace);
+    const file = await sessions.create('Shared target');
+    const record = sessions.forFile(file)!;
+    stop = await startLocalEndpoint(paths, workspace, sessions);
+
+    const read = await executeLocal('canvas_read', { bounds: [0, 0, 1, 1] }, { session: record.reference }) as { version: string };
+    const request = { at: [0, 0], content: 'A', requestId: 'write-once', baseVersion: read.version };
+    const written = await executeLocal('canvas_write', request, { session: record.reference }) as { version: string; operationId: string };
+    expect(written.version).toMatch(/^v-[0-9a-hjkmnp-tv-z]{8}$/);
+    expect(written.operationId).toMatch(/^op-[0-9a-hjkmnp-tv-z]{8}$/);
+    expect(written).toMatchObject({
+      canvasId: record.reference, persistence: 'saved', changed: true,
+    });
+    expect(written).not.toHaveProperty('persistedVersion');
+    expect(await executeLocal('canvas_write', {
+      ...request, baseVersion: sessions.content.resolveToolReference(record.id, 'v', read.version),
+    }, { session: record.id })).toEqual(written);
+    expect(await executeLocal('canvas_write', request, { session: record.id })).toEqual(written);
+    expect(await executeLocal('canvas_write', request, { session: 'cv-00000000' }))
+      .toMatchObject({ ok: false, code: 'canvas_not_found' });
+    expect(await executeLocal('canvas_manage', { action: 'list', canvasId: record.reference })).toMatchObject({
+      canvases: [{ canvasId: record.reference }],
+    });
+    const script = `return await canvas.read({canvasId:${JSON.stringify(record.reference)}, bounds:[0,0,1,1]});`;
+    expect(await executeLocal('canvas_code', { canvasId: record.id, script })).toMatchObject({
+      canvasId: record.reference, result: { canvasId: record.reference, content: expect.stringContaining('A') },
+    });
+    const applied = await executeLocal('canvas_code', {
+      canvasId: record.reference, baseVersion: written.version, requestId: 'code-once', mode: 'apply',
+      script: 'await canvas.write({at:[0,0],content:"B"});',
+    }) as { version: string; operationId: string };
+    expect(applied.operationId).toMatch(/^op-[0-9a-hjkmnp-tv-z]{8}$/);
+    expect(applied).toMatchObject({ changed: true });
+    expect(await executeLocal('canvas_code', {
+      canvasId: record.id, baseVersion: written.version, requestId: 'code-once', mode: 'apply', diagnostics: true,
+      script: 'await canvas.write({at:[0,0],content:"B"});',
+    })).toMatchObject({ ...applied, scriptHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const canonicalOperation = sessions.content.resolveToolReference(record.id, 'op', applied.operationId);
+    const undone = await executeLocal('canvas_history', { action: 'undo', operationId: canonicalOperation }, { session: record.reference }) as { version: string };
+    expect(undone).toMatchObject({ undone: true, operationId: applied.operationId });
+    expect(await executeLocal('canvas_history', { action: 'undo', operationId: applied.operationId }, { session: record.id }))
+      .toMatchObject({ ok: false, code: 'operation_not_undoable' });
+    await stop();
+    stop = undefined;
+    await sessions.dispose();
+    workspace.dispose();
+    expect(await executeLocal('canvas_read', { bounds: [0, 0, 1, 1] }, { session: record.reference }))
+      .toMatchObject({ canvasId: record.reference, content: expect.stringContaining('A'), version: undone.version });
+    expect(await executeLocal('canvas_manage', { action: 'archive', canvasId: record.reference }))
+      .toMatchObject({ canvasId: record.reference, archived: true });
+    expect(await executeLocal('canvas_manage', { action: 'list', includeArchived: true }, { session: record.id }))
+      .toMatchObject({ canvases: [{ canvasId: record.reference, archived: true }] });
+  } finally {
+    await stop?.();
     await sessions.dispose();
     workspace.dispose();
     if (previous === undefined) delete process.env.CHARDESK_HOME;
@@ -441,7 +515,8 @@ async function pendingContent(directory: string) {
         content: 'PENDING',
       })
     ).toMatchObject({ changed: true, persistence: 'failed' });
-    return { paths, file: file.path, canvasId: sessions.forFile(file)!.id };
+    const record = sessions.forFile(file)!;
+    return { paths, file: file.path, canvasId: record.id, reference: record.reference };
   } finally {
     await sessions.dispose();
     workspace.dispose();
@@ -468,7 +543,7 @@ test.each(['file', 'parent'])(
       expect(result).toMatchObject({
         ok: false,
         code: 'canvas_recovered',
-        canvasId: pending.canvasId,
+        canvasId: pending.reference,
       });
       expect(result.recoveredCanvasId).toBeString();
       expect(await Bun.file(pending.file).exists()).toBe(false);
@@ -603,18 +678,19 @@ test('SIGKILL after a real content commit but before recording the result never 
         { file }
       )
     ).toMatchObject({ ok: false, code: 'execution_unknown' });
-    expect(await executeLocal('canvas_read', { viewport: [0, 0, 12, 1] }, { file })).toMatchObject({
-      version: committed.version,
+    const saved = await executeLocal('canvas_read', { viewport: [0, 0, 12, 1] }, { file }) as { version: string };
+    expect(saved.version).toMatch(/^v-[0-9a-hjkmnp-tv-z]{8}$/);
+    expect(saved).toMatchObject({
       content: expect.stringContaining('COMMITTED'),
     });
     expect(await executeLocal('canvas_history', { action: 'list' }, { file })).toMatchObject({
       entries: [
-        { action: 'canvas_write', version: committed.version },
+        { action: 'canvas_write', version: saved.version },
         { action: 'baseline' },
       ],
     });
     expect(await executeLocal('canvas_read', { version: committed.version, viewport: [0, 0, 12, 1] }, { file }))
-      .toMatchObject({ version: committed.version, content: expect.stringContaining('COMMITTED') });
+      .toMatchObject({ version: saved.version, content: expect.stringContaining('COMMITTED') });
     expect(await readFile(file, 'utf8')).toBe(disk);
   } finally {
     child.kill();

@@ -1,6 +1,8 @@
 import { Database } from 'bun:sqlite';
 import { randomUUID } from 'node:crypto';
 import { LocalCanvasHistory } from './canvasHistory.ts';
+import { generateReference, isReference } from '../../canvas-capabilities/src/canvasReference.ts';
+import { ToolReferenceScopeError, type ToolReferenceKind } from '../../canvas-capabilities/src/toolReferences.ts';
 
 type VersionRow = {
   digest: string | null;
@@ -30,7 +32,7 @@ export class LocalCanvasStore {
           const { user_version: version } = this.#db.query('PRAGMA user_version').get() as {
             user_version: number;
           };
-          if (version > 4)
+          if (version > 5)
             throw new Error('Canvas runtime storage needs a newer CharDesk version.');
           if (version === 0) {
             const tables = this.#db
@@ -89,12 +91,52 @@ export class LocalCanvasStore {
               CREATE INDEX canvas_history_activity ON canvas_history(canvasId, activityId);
               PRAGMA user_version = 4;
             `);
+          if (version < 5)
+            this.#db.exec(`
+              CREATE TABLE tool_references (
+                reference TEXT PRIMARY KEY, canvasId TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL,
+                UNIQUE(canvasId, kind, value)
+              );
+              PRAGMA user_version = 5;
+            `);
+          this.#db.query('SELECT reference, canvasId, kind, value FROM tool_references LIMIT 0').all();
         })
         .immediate();
     } catch (error) {
       this.#db.close();
       throw error;
     }
+  }
+
+  toolReference(canvasId: string, kind: ToolReferenceKind, value: string) {
+    if (isReference(kind, value)) return value;
+    const lookup = this.#db.query<{ reference: string }, [string, string, string]>(
+      'SELECT reference FROM tool_references WHERE canvasId = ? AND kind = ? AND value = ?'
+    );
+    const existing = lookup.get(canvasId, kind, value);
+    if (existing) return existing.reference;
+    return this.#db.transaction(() => {
+      const existing = lookup.get(canvasId, kind, value);
+      if (existing) return existing.reference;
+      const insert = this.#db.query(`
+        INSERT INTO tool_references (reference, canvasId, kind, value)
+        VALUES (?, ?, ?, ?) ON CONFLICT(reference) DO NOTHING
+      `);
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const reference = generateReference(kind);
+        if (insert.run(reference, canvasId, kind, value).changes) return reference;
+      }
+      throw new Error('Could not allocate a unique tool reference.');
+    }).immediate();
+  }
+
+  resolveToolReference(canvasId: string, kind: ToolReferenceKind, value: string) {
+    if (!isReference(kind, value)) return value;
+    const record = this.#db.query<{ value: string; canvasId: string; kind: string }, [string]>(
+      'SELECT value, canvasId, kind FROM tool_references WHERE reference = ?'
+    ).get(value);
+    if (record && (record.canvasId !== canvasId || record.kind !== kind)) throw new ToolReferenceScopeError();
+    return record?.value ?? value;
   }
 
   savedVersionFor(canvasId: string, digest: string): string | undefined {

@@ -49,13 +49,14 @@ export type RestoredCanvasSession = {
   sessions: CanvasSessionDescriptor[];
   activeSession: CanvasSessionSnapshot;
   document: Doc;
+  contentVersion?: string;
   preferences?: Partial<CanvasCatalogSnapshot["preferences"]>;
 };
 
 export const publishRestoredCanvasSession = (
   commits: CanvasStateCommitCoordinator,
   documents: CanvasDocumentRegistry,
-  { sessions, activeSession, document, preferences }: RestoredCanvasSession
+  { sessions, activeSession, document, contentVersion, preferences }: RestoredCanvasSession
 ) => commits.run(() => {
   const { id } = activeSession;
   const descriptor = sessions.find((session) => session.id === id);
@@ -68,6 +69,7 @@ export const publishRestoredCanvasSession = (
   }, activeSession);
 
   documents.adoptDocument(id, document);
+  if (contentVersion) documents.restoreContentVersion(id, contentVersion);
   if (descriptor.mode !== "slide" && descriptor.collaboration) {
     const collaboration = descriptor.collaboration;
     documents.prepareDocumentForCollaboration(id, {

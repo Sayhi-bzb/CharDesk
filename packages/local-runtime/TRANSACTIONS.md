@@ -20,6 +20,16 @@ state. An offline edit waiting for ownership retries opening for up to 1.5
 seconds and checks for a matching TUI between attempts. Once an operation is
 dispatched, it uses the normal commit and retry contract.
 
+The local catalog allocates a stable `cv-` reference for each Canvas. Removed
+references stay reserved. CLI target resolution maps the reference to the
+internal session ID before IPC discovery, and mutation fingerprints use that
+same internal ID for retries through either spelling. [Catalog](src/sessionCatalog.ts) · [CLI resolution](src/command.ts)
+
+Version and undo references are stored separately from history. The capability
+boundary resolves them in the addressed Canvas before validation and retry
+fingerprinting. Receipts return the corresponding compact references.
+[Reference storage](src/canvasStore.ts) · [Capability boundary](src/capabilities.ts)
+
 A daemon, online presence, task assignment and region-level merge are outside
 this contract. The separate
 [agent activity inbox](README.md#agent-activity) records identified calls separately;

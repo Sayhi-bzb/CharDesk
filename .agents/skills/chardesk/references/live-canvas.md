@@ -25,6 +25,10 @@ Keep operations on the user's target Canvas/page. If that Canvas is known,
 reuse it rather than enumerating Canvases. Scope Read or Search to a relevant
 region when available.
 
+Pass a returned `v-` version as `baseVersion` when editing from a read or
+search. Use the `pg-` page and `op-` undo reference on their original Canvas.
+See the [MCP reference contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/mcp/README.md).
+
 For a Slide Canvas, use `canvas_manage` with `list_pages` to discover
 stable `pageId` values and names. Pass `pageId` to read, search, write, erase,
 or fill when operating on a specific page; omitting it uses the active
@@ -58,13 +62,13 @@ locate → read context → write → read returned bounds → verify
 Use `canvas.write` for literal Unicode and formatted material. Set `format` to
 `markdown` or `ansi` for material input. Use `writeMode: "replace"` to place
 material whitespace or `"patch"` to skip unstyled whitespace. For literal Unicode
-strokes, use `raw` and `patch`. See the [Canvas writing contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/docs/content/docs/development/architecture/canvas-writing.mdx).
+strokes, use `text` and `patch`. See the [Canvas writing contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/docs/content/docs/development/architecture/canvas-writing.mdx).
 Use `canvas.erase` for clearing and `canvas.fill` to style existing characters.
 Read the returned bounds immediately after the write to verify the
 rendered characters. Mutation results also include a compact `impact` summary
 (`overwrittenCells`/`overwrittenBounds`, `clearedCells`/`clearedBounds`, and
 `styledCells`/`styledBounds`) and, when history is available, an `operationId`.
-If the impact is unexpected, call `canvas_undo({ operationId })` before making
+If the impact is unexpected, call `canvas_history({ action: "undo", operationId })` before making
 another edit; undo is only accepted while that operation is still the latest
 edit on its Canvas/page.
 

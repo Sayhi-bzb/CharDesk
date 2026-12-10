@@ -44,7 +44,7 @@ it('previews and commits the same translated coordinates as the browser', async 
   const applied = await execute('canvas_code', { mode: 'apply', script });
   expect(applied).toMatchObject({ changed: true, result, persistence: 'saved' });
   const { operationId } = applied as { operationId: string };
-  expect(await execute('canvas_undo', { operationId })).toMatchObject({ ok: true });
+  expect(await execute('canvas_history', { action: 'undo', operationId })).toMatchObject({ ok: true });
   expect(model.plane.materialize().size).toBe(0);
 });
 
@@ -63,8 +63,8 @@ it.each([true, false])('validates Code and undo receipts for a live session=%s',
   validate('canvas_code', applied);
   expect(applied).toMatchObject({ changed: true, bounds: [0, 0, 1, 1], persistence: 'saved' });
   expect(model.plane.getCell({ x: 0, y: 0 })?.char).toBe('A');
-  const undone = await execute('canvas_undo', { operationId: applied.operationId ?? 'unavailable' });
-  validate('canvas_undo', undone);
+  const undone = await execute('canvas_history', { action: 'undo', operationId: applied.operationId ?? 'unavailable' });
+  validate('canvas_history', undone);
   if (live) {
     expect(applied.operationId).toEqual(expect.any(String));
     expect(undone).toMatchObject({ undone: true });
@@ -114,7 +114,7 @@ it('searches, styles and reads back the same draft before committing once', asyn
   expect(model.plane.materialize()).toEqual(before);
   const applied = await execute('canvas_code', { mode: 'apply', script: canvasCodeDraftScript });
   expect(applied).toMatchObject({ changed: true, persistence: 'saved', result: canvasCodeDraftCells });
-  expect(await execute('canvas_undo', { operationId: (applied as { operationId: string }).operationId }))
+  expect(await execute('canvas_history', { action: 'undo', operationId: (applied as { operationId: string }).operationId }))
     .toMatchObject({ ok: true });
   expect(model.plane.materialize()).toEqual(before);
   expect(await execute('canvas_code', { script: `
@@ -157,7 +157,7 @@ it('uses the same widened Markdown window and retry ranges in local read and Cod
 it('copies exact rows and uses write receipts to conditionally erase a draft region', async () => {
   const { execute } = host();
   await execute('canvas_write', {
-    at: [-4, -2], content: canvasCodeRows.join('\n'), format: 'raw', writeMode: 'replace',
+    at: [-4, -2], content: canvasCodeRows.join('\n'), format: 'text', writeMode: 'replace',
   });
   expect(await execute('canvas_code', { mode: 'apply', script: canvasCodeRowsScript })).toMatchObject({
     changed: true, result: { source: canvasCodeRows, copy: canvasCodeRows, bounds: [10, 6, 8, 3] },
@@ -273,7 +273,8 @@ it.each(['atomic', 'code'])(
     });
     expect(model.plane.materialize().size).toBe(0);
     expect(
-      await execute('canvas_undo', {
+      await execute('canvas_history', {
+        action: 'undo',
         operationId: (result as { operationId: string }).operationId,
       })
     ).toMatchObject({ ok: true });
@@ -364,12 +365,12 @@ it('two clients cannot commit against the same base version, and stale undo cann
   expect(model.plane.getCell({ x: 0, y: 0 })?.char).toBe('F');
   expect(workspace.saveFile).toHaveBeenCalledTimes(1);
   const operationId = (first as { operationId: string }).operationId;
-  expect(await execute('canvas_undo', { operationId, baseVersion })).toMatchObject({
+  expect(await execute('canvas_history', { action: 'undo', operationId, baseVersion })).toMatchObject({
     ok: false,
     code: 'version_conflict',
   });
   expect(
-    await execute('canvas_undo', { operationId, baseVersion: model.documents.getContentVersion() })
+    await execute('canvas_history', { action: 'undo', operationId, baseVersion: model.documents.getContentVersion() })
   ).toMatchObject({ ok: true, persistence: 'saved' });
   expect(model.plane.materialize().size).toBe(0);
 });
@@ -651,7 +652,7 @@ it('preserves verified Markdown blocks across direct and transactional writes an
   expect(content).toContain('## Heading');
   expect(content).toContain(code);
   expect(content).not.toContain('Apple');
-  expect(await execute('canvas_undo', { operationId: (edited as { operationId: string }).operationId })).toMatchObject({ ok: true });
+  expect(await execute('canvas_history', { action: 'undo', operationId: (edited as { operationId: string }).operationId })).toMatchObject({ ok: true });
   expect(await read()).toMatchObject({ content: source });
 
   const script = `await canvas.write({ at: [0,20], content: ${JSON.stringify(code)}, format: "markdown" });

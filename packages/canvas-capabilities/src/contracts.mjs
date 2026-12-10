@@ -60,8 +60,8 @@ export const canvasCellCounts = Object.freeze({
   affected: 'Number of logical Cells affected. A wide character counts once.',
 });
 const viewportExclusion = { not: { required: ['bounds', 'viewport'] } };
-const baseVersionInput = { type: 'string', minLength: 1, description: 'Expected content version from a read, search, or preview. A mismatch prevents the edit.' };
-const versionOutput = { type: ['string', 'null'] };
+const baseVersionInput = { type: 'string', minLength: 1, description: 'Expected content version from a read, search, or preview, usually a v- reference. A mismatch prevents the edit.' };
+const versionOutput = { type: ['string', 'null'], description: 'Content version reference scoped to the returned Canvas.' };
 const mutationRegion = {
   oneOf: [
     { required: ['bounds'], not: { anyOf: [{ required: ['at'] }, { required: ['size'] }] } },
@@ -87,6 +87,7 @@ const manageActions = [...canvasActions,
   ['reorder_page', ['pageId', 'index']],
 ];
 const historyActions = [
+  ['undo', ['operationId'], ['pageId']],
   ['list', [], ['agentId', 'before', 'limit']],
   ['show', ['version'], ['bounds', 'viewport', 'offset', 'limit']],
   ['revert', ['version'], ['mode']],
@@ -109,8 +110,8 @@ const manageProperties = {
   canvasId: { type: 'string', minLength: 1, description: 'Optional Canvas ID. Defaults to the active Canvas where applicable.' },
   includeArchived: { type: 'boolean', description: 'Optional for list. Archived Canvases are omitted by default.' },
   name: nonblankName,
-  pageId: { type: 'string', minLength: 1 },
-  afterPageId: { type: 'string', minLength: 1 },
+  pageId: { type: 'string', minLength: 1, description: 'Slide page reference from list_pages.' },
+  afterPageId: { type: 'string', minLength: 1, description: 'Insert after this Slide page reference.' },
   index: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   mode: { type: 'string', enum: ['freeform', 'slide'], description: 'Canvas type when creating a Canvas.' },
 };
@@ -127,7 +128,8 @@ export const canvasManageListingSchema = {
 
 export const canvasSearchContextPadding = Object.freeze({ x: 100, y: 40 });
 export const canvasReadFormats = Object.freeze(['markdown', 'text', 'image']);
-export const canvasReadLevels = Object.freeze(['exact', 'overview', 'projection', 'density']);
+export const canvasWriteFormats = Object.freeze(['text', 'markdown', 'ansi']);
+export const canvasReadLevels = Object.freeze(['exact', 'overview']);
 export const canvasReadIncludes = Object.freeze(['semantics', 'storedStyle', 'appearance']);
 export const canvasReadDefaults = Object.freeze({ format: 'markdown', include: Object.freeze([]), detail: 'auto' });
 export const canvasScriptRegions = Object.freeze({
@@ -141,7 +143,7 @@ export const canvasScriptRegions = Object.freeze({
 export const canvasPersistenceReceipt = {
   persisted: { type: 'boolean' },
   persistence: { enum: ['saved', 'pending', 'failed', 'unavailable'] },
-  persistedVersion: { type: 'string', description: 'Content version confirmed by storage. It can include edits made after this operation committed.' },
+  persistedVersion: { type: 'string', description: 'When storage confirms a different version from version, this field identifies it. If persistence is saved and this field is absent, version identifies the saved content.' },
   persistenceError: { type: 'string' },
 };
 
@@ -166,7 +168,7 @@ const canvasCodeOutputSchema = {
         durationMs: { type: 'number', minimum: 0 },
         truncated: { type: 'boolean' },
       },
-      required: ['mode', 'scriptHash', 'result', 'changed', 'bounds', 'version', 'operations', 'writes', 'durationMs', 'truncated'],
+      required: ['mode', 'result', 'changed', 'bounds', 'version', 'operations', 'writes', 'durationMs', 'truncated'],
       if: { properties: { mode: { const: 'apply' } } },
       then: { required: ['persistence'] },
       additionalProperties: false,
@@ -301,7 +303,7 @@ const canvasUndoOutputSchema = {
 const baseToolContracts = [
   {
     name: 'canvas_code', title: 'Run Canvas code', readOnly: false,
-    description: 'Run bounded JavaScript on one Canvas target. Use script or local scriptRef. Preview reads its own draft edits and is the default. Apply commits Cell edits together. The receipt reports scriptHash, changed, bounds, and version. Apply also reports persistence (saved, pending, failed, unavailable) and returns operationId while the commit is undoable. Pending means the edit has committed and storage has yet to confirm it. Return a JSON-compatible value. Nested capability failures throw with error.code. The sandbox has no DOM, network, filesystem, or arbitrary MCP access.',
+    description: 'Run bounded JavaScript on one Canvas target. Use script or local scriptRef. Preview reads its own draft edits and is the default. Apply commits Cell edits together. The receipt reports changed, bounds, and version. Set diagnostics to true to include scriptHash. Apply also reports persistence (saved, pending, failed, unavailable) and returns operationId while the commit is undoable. Pending means the edit has committed and storage has yet to confirm it. Return a JSON-compatible value. Nested capability failures throw with error.code. The sandbox has no DOM, network, filesystem, or arbitrary MCP access.',
     inputSchema: { type: 'object', properties: {
       script: { type: 'string', minLength: 1, maxLength: 32768 },
       scriptRef: { type: 'string', minLength: 1, description: 'Local UTF-8 JavaScript file path. Mutually exclusive with script; same 32768-character script limit. Use the same file after edits.' },
@@ -309,6 +311,7 @@ const baseToolContracts = [
       pageId: { type: 'string', minLength: 1, description: 'Pin the script to a Slide page.' },
       mode: { type: 'string', enum: ['preview', 'apply'], default: 'preview', description: 'Execution mode.' },
       timeoutMs: { type: 'integer', minimum: 50, maximum: 10000, default: 2000 },
+      diagnostics: { type: 'boolean', description: 'Include the script hash in the receipt.' },
       baseVersion: baseVersionInput,
     }, oneOf: inlineOrReference('script', 'scriptRef'), additionalProperties: false },
     outputSchema: canvasCodeOutputSchema,
@@ -334,14 +337,6 @@ const baseToolContracts = [
     }, required: ['style'], ...mutationRegion, additionalProperties: false },
   },
   {
-    name: 'canvas_undo', title: 'Undo Canvas operation', readOnly: false,
-    description: 'Undo the latest mutation on the selected target. Pass the operationId returned by a Canvas tool or Canvas Code. A later edit prevents undo.',
-    inputSchema: { type: 'object', properties: {
-      operationId: { type: 'string', minLength: 1 }, canvasId: { type: 'string', minLength: 1 }, pageId: { type: 'string', minLength: 1 },
-    }, required: ['operationId'], additionalProperties: false },
-    outputSchema: canvasUndoOutputSchema,
-  },
-  {
     name: 'canvas_manage', title: 'Manage Canvases', readOnly: false,
     description: 'List, create, duplicate, rename, or archive a Canvas. list_pages can read any addressed Slide Canvas. Creating, renaming, duplicating, deleting, or reordering a page requires the active Slide Canvas. create_page and duplicate_page return the new pageId. A Slide Canvas must keep at least one page.',
     inputSchema: { type: 'object', properties: manageProperties, required: ['action'],
@@ -358,7 +353,7 @@ const baseToolContracts = [
       viewport: legacyViewport,
       scope: { type: 'string', enum: ['canvas'], description: 'Content overview of the Freeform Canvas or selected Slide page. Omit bounds and viewport.' },
       format: { type: 'string', enum: canvasReadFormats, default: canvasReadDefaults.format },
-      level: { type: 'string', enum: canvasReadLevels, description: 'Prefer exact or overview. Auto-selected when omitted. Projection and density are legacy levels.' },
+      level: { type: 'string', enum: canvasReadLevels, description: 'Exact content or a navigation overview. Auto-selected when omitted.' },
       include: { type: 'array', items: { enum: canvasReadIncludes }, maxItems: canvasReadIncludes.length, default: canvasReadDefaults.include, description: 'Optional Cell spans with semantic attributes, stored styles, or current display colors.' },
       detail: { type: 'string', enum: ['low', 'high', 'original', 'auto'], default: canvasReadDefaults.detail, description: 'Resolution for format image. Defaults to auto.' },
     }, allOf: [viewportExclusion, {
@@ -380,7 +375,7 @@ const baseToolContracts = [
             version: versionOutput,
             format: { enum: canvasReadFormats },
             content: { type: 'string' },
-            level: { enum: canvasReadLevels, description: 'Exact content or a navigation overview. Legacy requests keep their requested level.' },
+            level: { enum: canvasReadLevels, description: 'Exact content or a navigation overview.' },
             scope: { const: 'canvas' },
             sampleSize: { type: 'integer', minimum: 2, description: 'Side length of each overview tile in original Cells.' },
             regions: { type: 'array', maxItems: 9, items: cellBoundsSchema, description: 'Absolute viewports containing content for exact follow-up reads.' },
@@ -460,14 +455,14 @@ const baseToolContracts = [
   },
   {
     name: 'canvas_write', title: 'Write Canvas text', readOnly: false,
-    description: 'Write text or formatted material to Canvas Cells starting at [x,y]. Provide content or a local sourceRef. Format defaults to raw and also accepts markdown, ansi, and auto. Style supplies defaults for new Cells. Patch skips unstyled whitespace by default. Replace writes material whitespace within its footprint. writtenCells counts each written position, including each occupied column of a wide character. Use persistence to check saving and operationId to undo a retained edit. Use canvas_fill to style existing Cells.',
+    description: 'Write text or formatted material to Canvas Cells starting at [x,y]. Provide content or a local sourceRef. Format defaults to text and also accepts markdown or ansi. Style supplies defaults for new Cells. Patch skips unstyled whitespace by default. Replace writes material whitespace within its footprint. writtenCells counts each written position, including each occupied column of a wide character. Use persistence to check saving and operationId to undo a retained edit. Use canvas_fill to style existing Cells.',
     inputSchema: { type: 'object', properties: {
       at: cellPointSchema,
       canvasId: { type: 'string', minLength: 1, description: 'Optional short persistent Canvas ID.' },
       pageId: { type: 'string', minLength: 1, description: 'Optional stable Slide page ID.' },
       content: { type: 'string', description: 'Inline text or material. Mutually exclusive with sourceRef.' },
       sourceRef: { type: 'string', minLength: 1, description: 'Local UTF-8 text file. Mutually exclusive with content.' },
-      format: { type: 'string', enum: ['auto', 'raw', 'ansi', 'markdown'], default: 'raw' },
+      format: { type: 'string', enum: canvasWriteFormats, default: 'text' },
       writeMode: { type: 'string', enum: ['replace', 'patch'], default: 'patch' },
       style: cellStyle,
       baseVersion: baseVersionInput,
@@ -476,7 +471,7 @@ const baseToolContracts = [
 ];
 
 const scriptResults = {
-  canvas_read: '{ viewport: Bounds | null; scope?: "canvas"; sampleSize?: number; regions?: Bounds[]; nextViewport?: Bounds; clipped?: { right: true }; rightViewport?: Bounds; markdownBlock?: { id: string; bounds: Bounds; clipped: { left: boolean; right: boolean; above: boolean; below: boolean } }; level: "exact" | "overview" | "projection" | "density"; content: string; version: string | null; rows(): string[]; columns(): CellSlot[][]; cells(): Cell[] }',
+  canvas_read: '{ viewport: Bounds | null; scope?: "canvas"; sampleSize?: number; regions?: Bounds[]; nextViewport?: Bounds; clipped?: { right: true }; rightViewport?: Bounds; markdownBlock?: { id: string; bounds: Bounds; clipped: { left: boolean; right: boolean; above: boolean; below: boolean } }; level: "exact" | "overview"; content: string; version: string | null; rows(): string[]; columns(): CellSlot[][]; cells(): Cell[] }',
   canvas_search: '{ canvasId?: string; pageId?: string; version: string | null; matches: { origin: Point; bounds: Bounds; content: string; context?: { viewport: Bounds; content: string } }[]; next: Point | null; contextTruncated?: boolean }',
   canvas_write: '{ bounds: Bounds | null; writtenCells: number }',
   canvas_fill: '{ bounds: Bounds | null; styledCells: number }',
@@ -513,12 +508,15 @@ const scriptSignatures = (slides) => Object.entries(scriptResults).map(([name, r
   return `canvas.${name.slice('canvas_'.length)}(input: ${scriptObject(params, mandatory)}): Promise<${resultType}>`;
 });
 
+const undoDescription = 'Use action "undo" with the operationId returned by the latest mutation on the selected Canvas or page. A later edit prevents undo.';
 const historyTool = {
-  name: 'canvas_history', title: 'Inspect or revert Canvas history', readOnly: false,
-  description: 'Local Freeform history. List saved versions or show the Cells changed by a version. A show result with cellsStatus="requires_bounds" needs a follow-up with bounds. With cellsStatus="available", cells can be empty and next is null when there are no further results. Pass version to canvas_read to read a saved version. Omit version to read the live Canvas. Preview a revert before applying it. Apply requires the baseVersion from preview and refuses overlapping later edits. Only apply takes a requestId.',
+  name: 'canvas_history', title: 'Canvas history', readOnly: false,
+  description: undoDescription + ' List saved versions or show the Cells changed by a version. A show result with cellsStatus="requires_bounds" needs a follow-up with bounds. With cellsStatus="available", cells can be empty and next is null when there are no further results. Pass version to canvas_read to read a saved version. Preview a revert before applying it. Apply requires the baseVersion from preview and refuses overlapping later edits.',
   inputSchema: { type: 'object', properties: {
-    action: { enum: ['list', 'show', 'revert'] },
+    action: { type: 'string', enum: historyActions.map(([action]) => action) },
     canvasId: { type: 'string', minLength: 1 },
+    pageId: { type: 'string', minLength: 1 },
+    operationId: { type: 'string', minLength: 1, description: 'Operation reference returned by the mutation receipt.' },
     version: { type: 'string', minLength: 1 },
     agentId: { type: 'string', minLength: 1 },
     before: { type: 'integer', minimum: 1 },
@@ -531,16 +529,29 @@ const historyTool = {
 };
 historyTool.inputSchema.oneOf = actionInputs(historyTool.inputSchema.properties, historyActions);
 
+const { canvasId, pageId, operationId } = historyTool.inputSchema.properties;
+const browserHistoryTool = {
+  ...historyTool,
+  description: undoDescription,
+  inputSchema: {
+    type: 'object',
+    properties: { action: { type: 'string', enum: ['undo'] }, canvasId, pageId, operationId },
+    required: ['action', 'operationId'],
+    additionalProperties: false,
+  },
+  outputSchema: canvasUndoOutputSchema,
+};
+
 const describeCanvasCode = (description, slides) => [
   description,
   'Methods take ordinary objects. Point = [x, y]; Bounds = [x, y, width, height]; Cell has x, y, width, char and optional semantics, storedStyle, and appearance. CellSlot has kind cell, continuation (with anchor), or empty. Methods return at least the fields below.',
   ...scriptSignatures(slides),
   'canvas.withOrigin([x,y]) sets a local coordinate origin for read, search, write, fill, and erase. Only position inputs shift. Width and height stay the same. Output coordinates and search after use absolute coordinates. Pass returned bounds to the base canvas methods.',
-  'Exact reads support up to 300×40 Cells. Use rightViewport for content cut at the right edge and nextViewport to continue below or zoom in. Rows preserve spaces. Join with "\\n" and use raw/replace to copy them.',
+  'Exact reads support up to 300×40 Cells. Use rightViewport for content cut at the right edge and nextViewport to continue below or zoom in. Rows preserve spaces. Join with "\\n" and use text/replace to copy them.',
   'Use canvas.manage for listing only. Run lifecycle changes through the standalone canvas_manage tool. canvas.undo requires its own apply call with no other writes. Clipboard access depends on the host.',
 ].join('\n');
 
-const bridgeToolContracts = baseToolContracts.map(tool => tool.name === 'canvas_code' ? {
+const bridgeToolContracts = [...baseToolContracts, browserHistoryTool].map(tool => tool.name === 'canvas_code' ? {
   ...tool,
   description: describeCanvasCode(tool.description, true),
 } : tool);
@@ -562,7 +573,7 @@ const historicalRead = (tool) => ({
 });
 
 export const executionToolContracts = [
-  ...browserToolContracts.map(tool => tool.name === 'canvas_read' ? historicalRead(tool) : tool),
+  ...browserToolContracts.filter(tool => tool.name !== 'canvas_history').map(tool => tool.name === 'canvas_read' ? historicalRead(tool) : tool),
   historyTool,
 ];
 
@@ -588,18 +599,29 @@ export const localToolContracts = [...baseToolContracts, historyTool].map(contra
   if (tool.name === 'canvas_history') {
     const properties = { ...tool.inputSchema.properties, ...localMutationFields };
     const actions = historyActions.map(entry => entry[0] === 'revert'
-      ? ['revert', ['version'], ['mode', 'baseVersion', 'requestId']] : entry);
-    return { ...tool, inputSchema: { ...tool.inputSchema, properties, oneOf: actionInputs(properties, actions),
+      ? ['revert', ['version'], ['mode', 'baseVersion', 'requestId']]
+      : entry[0] === 'undo' ? ['undo', ['operationId'], ['baseVersion', 'requestId']] : entry);
+    return {
+      ...tool,
+      description: tool.description + ' Undo requires a running local session. Undo and revert apply accept requestId.',
+      inputSchema: { ...tool.inputSchema, properties, oneOf: actionInputs(properties, actions),
       allOf: [{
         if: { required: ['action', 'mode'], properties: { action: { const: 'revert' }, mode: { const: 'apply' } } },
-        then: { required: ['baseVersion'] }, else: { not: { required: ['requestId'] } },
-      }] } };
+        then: { required: ['baseVersion'] },
+      }, {
+        if: { properties: { action: { const: 'revert' } }, required: ['action', 'requestId'] },
+        then: { required: ['mode'], properties: { mode: { const: 'apply' } } },
+      }] },
+      outputSchema: { type: 'object', anyOf: [
+        canvasUndoOutputSchema,
+        ...['entries', 'cellsStatus', 'canRevert', 'changed'].map(key => ({ required: [key] })),
+      ] },
+    };
   }
-  if (!['canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_undo', 'canvas_code'].includes(tool.name)) return tool;
-  const liveUndo = ' Undo requires a running local session.';
+  if (!['canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_code'].includes(tool.name)) return tool;
   const description = tool.name === 'canvas_code'
-    ? describeCanvasCode(tool.description + liveUndo, false)
-    : tool.name === 'canvas_undo' ? tool.description + liveUndo : tool.description;
+    ? describeCanvasCode(tool.description + ' Undo requires a running local session.', false)
+    : tool.description;
   return { ...tool, inputSchema: { ...tool.inputSchema,
     properties: { ...tool.inputSchema.properties, ...localMutationFields },
     ...(tool.name === 'canvas_code' ? { allOf: [{ if: { required: ['requestId'] }, then: applyMode }] } : {}),
@@ -614,10 +636,15 @@ export const tools = localToolContracts.map(annotate);
 export const browserTools = bridgeToolContracts.map(annotate);
 
 export const toolNames = new Set(tools.map(({ name }) => name));
+const browserToolNames = new Set(browserTools.map(({ name }) => name));
+export const supportsBrowserToolCall = (name, input) =>
+  browserToolNames.has(name) && (name !== 'canvas_history' || input?.action === 'undo');
+export const isCanvasHistoryMutation = (input) =>
+  input?.action === 'undo' || (input?.action === 'revert' && input?.mode === 'apply');
 
 export const permissionFor = (name, input) => name === 'canvas_read' || name === 'clipboard_read' ? 'read'
   : name === 'canvas_search' ? 'search'
-    : name === 'canvas_history' && !(input?.action === 'revert' && input?.mode === 'apply') ? 'read'
+    : name === 'canvas_history' && !isCanvasHistoryMutation(input) ? 'read'
     : name === 'canvas_manage' && ['list', 'list_pages'].includes(input?.action) ? 'inspect' : 'write';
 
 export const permissionsFor = (name, input) => name === 'canvas_search' && input?.context !== undefined

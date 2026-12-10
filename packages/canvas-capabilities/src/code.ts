@@ -5,6 +5,7 @@ import { inputContractFailure } from './inputContractFailure.ts';
 import { canvasRecoveryProperties, type CanvasRecovery } from './contracts.mjs';
 import { isCanvasReadViewport } from '@chardesk/editor-core/viewport';
 import { invalidCanvasBounds, normalizeCanvasRegionInput } from './regionInput.ts';
+import { ToolReferenceScopeError } from './toolReferences.ts';
 
 type Capability = (input: Record<string, unknown>) => Promise<unknown>;
 export type CanvasCodeDependencies = Readonly<{
@@ -18,6 +19,9 @@ export type CanvasCodeDependencies = Readonly<{
   manage: AgentToolDefinition;
   previewWrite?: AgentToolDefinition;
   draft?: boolean;
+  resolveCanvasId?: (id: string) => string;
+  resolveReferences?: (input: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>;
+  presentReferences?: (name: string, result: unknown) => unknown;
   history?: {
     beginCheckpoint?: (
       operationId?: string,
@@ -230,7 +234,7 @@ export const createCanvasCodeTool = (
     const pageId = input.pageId;
     if (
       Object.keys(input).some(
-        (key) => !['script', 'canvasId', 'pageId', 'mode', 'timeoutMs'].includes(key)
+        (key) => !['script', 'canvasId', 'pageId', 'mode', 'timeoutMs', 'diagnostics'].includes(key)
       ) ||
       typeof script !== 'string' ||
       !script.trim() ||
@@ -284,15 +288,25 @@ export const createCanvasCodeTool = (
         throw new Error('Canvas code timed out.');
     };
     let undone = false;
-    const checkedInput = (name: string, raw: Record<string, unknown>) => {
+    const checkedInput = async (name: string, raw: Record<string, unknown>) => {
       const normalized = normalizeCanvasRegionInput(name, raw);
       if (!normalized) {
         const { code, message, fields } = invalidCanvasBounds(name, raw);
         throw new CanvasCapabilityError(code, message, { fields });
       }
-      const next = canvasId && normalized.canvasId === undefined ? { ...normalized, canvasId } : normalized;
-      if ((mode === 'apply' || dependencies.draft) && next.canvasId !== undefined && next.canvasId !== canvasId) {
+      const requested = normalized.canvasId;
+      const targetId = typeof requested === 'string'
+        ? dependencies.resolveCanvasId?.(requested) ?? requested : requested === undefined ? canvasId : requested;
+      const bound = targetId === undefined ? normalized : { ...normalized, canvasId: targetId };
+      if ((mode === 'apply' || dependencies.draft) && bound.canvasId !== undefined && bound.canvasId !== canvasId) {
         throw new CanvasCapabilityError('invalid_input', 'A Code call may target only one Canvas.');
+      }
+      let next = bound;
+      try {
+        if (dependencies.resolveReferences) next = await dependencies.resolveReferences(bound);
+      } catch (error) {
+        if (error instanceof ToolReferenceScopeError) throw new CanvasCapabilityError(error.code, error.message);
+        throw error;
       }
       if (dependencies.draft && pageId !== undefined && next.pageId !== undefined && next.pageId !== pageId) {
         throw new CanvasCapabilityError('invalid_input', 'A Code call may target only one page.');
@@ -309,6 +323,8 @@ export const createCanvasCodeTool = (
       if (invalid) throw new CanvasCapabilityError(invalid.code, invalid.message, { fields: invalid.fields });
       return next;
     };
+    const present = (name: string, result: unknown) =>
+      dependencies.presentReferences ? dependencies.presentReferences(name, result) : result;
     const call = async (tool: AgentToolDefinition, input: Record<string, unknown>) => {
       const signal = executionContext?.signal;
       const readSnapshot = tool.name === 'canvas_read' ? true : undefined;
@@ -327,20 +343,20 @@ export const createCanvasCodeTool = (
         for (const key of ['persistence', 'persisted', 'persistedVersion', 'persistenceError', 'operationId']) {
           delete prepared[key];
         }
-        return prepared;
+        return present(tool.name, prepared);
       }
-      return capturePersistence(result);
+      return present(tool.name, capturePersistence(result));
     };
     const scoped = (tool: AgentToolDefinition): Capability => async (raw) => {
       checkBudget();
-      return call(tool, checkedInput(tool.name, raw));
+      return call(tool, await checkedInput(tool.name, raw));
     };
     const edit = (tool: AgentToolDefinition | undefined, name: 'write' | 'erase' | 'fill'): Capability =>
       async (raw) => {
         checkBudget();
         if (!tool) throw new CanvasCapabilityError('unsupported_capability', `Canvas ${name} is unavailable.`);
         if (undone) throw new CanvasCapabilityError('invalid_input', 'Undo must run in a separate apply call.');
-        const input = checkedInput(tool.name, raw);
+        const input = await checkedInput(tool.name, raw);
         writes += 1;
         if (mode === 'preview' && !dependencies.draft) {
           if (name !== 'write') return { preview: true, operation: name, ...input };
@@ -354,21 +370,21 @@ export const createCanvasCodeTool = (
     const fill = edit(dependencies.fill, 'fill');
     const manage = async (raw: Record<string, unknown>) => {
       checkBudget();
-      const input = checkedInput(dependencies.manage.name, raw);
+      const input = await checkedInput(dependencies.manage.name, raw);
       if (raw.action !== 'list' && raw.action !== 'list_pages')
         throw new CanvasCapabilityError('unsupported_capability', 'Run Canvas lifecycle changes outside Code Mode.');
       return call(dependencies.manage, input);
     };
     const undo: Capability = async (raw) => {
       checkBudget();
-      const input = checkedInput('canvas_undo', raw);
+      const input = await checkedInput('canvas_history', { ...raw, action: 'undo' });
       if (mode !== 'apply' || writes > 0 || undone)
         throw new CanvasCapabilityError('invalid_input', 'Undo requires a separate apply call.');
       const operationId = input.operationId as string;
       if (!dependencies.history?.undoOperation?.(operationId))
         throw new CanvasCapabilityError('operation_not_undoable', 'The operation is no longer the latest Canvas edit.');
       undone = true;
-      return { undone: true, operationId };
+      return present('canvas_history', { undone: true, operationId });
     };
     const operationId = mode === 'apply' && dependencies.history?.beginCheckpoint ? createOperationId() : undefined;
     const checkpoint =
@@ -467,7 +483,7 @@ export const createCanvasCodeTool = (
       const hostClipboardRead = qjsContext.newFunction('clipboardRead', () =>
         bridge(async () => {
           checkBudget();
-          checkedInput('clipboard_read', {});
+          await checkedInput('clipboard_read', {});
           if (!dependencies.clipboard) throw new CanvasCapabilityError('unsupported_capability', 'Clipboard is unavailable.');
           return dependencies.clipboard.readText();
         })
@@ -476,7 +492,7 @@ export const createCanvasCodeTool = (
         const text = qjsContext.getString(textHandle);
         return bridge(async () => {
           checkBudget();
-          checkedInput('clipboard_write', {});
+          await checkedInput('clipboard_write', {});
           if (mode === 'preview') return { preview: true, text };
           if (!dependencies.clipboard) throw new CanvasCapabilityError('unsupported_capability', 'Clipboard is unavailable.');
           clipboardWriteStarted = true;
@@ -662,7 +678,7 @@ const canvas = Object.freeze({ read, search: async (input = {}) => await __searc
             'canvas_write',
             'canvas_erase',
             'canvas_fill',
-            'canvas_undo',
+            'canvas_history',
           ],
         };
       }

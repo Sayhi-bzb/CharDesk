@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { loadCredentials, writePrivateJson } from './credentials.mjs';
 import { BridgeRequests } from './requests.mjs';
 import { BridgeError, BROKER_PROTOCOL_VERSION, MAX_MESSAGE_BYTES, permissionsFor, readConfig } from './protocol.mjs';
-import { toolNames } from './tools.mjs';
+import { supportsBrowserToolCall } from './tools.mjs';
 import { MCP_VERSION } from './version.mjs';
 
 const json = (response, status, value) => {
@@ -166,7 +166,7 @@ export async function startBroker({ config = readConfig(), idleMs = 30_000, time
     try {
       const body = await readBody(request);
       const { clientId, name, input } = body || {};
-      if (typeof clientId !== 'string' || !/^[a-f0-9-]{36}$/i.test(clientId) || !toolNames.has(name)
+      if (typeof clientId !== 'string' || !/^[a-f0-9-]{36}$/i.test(clientId) || !supportsBrowserToolCall(name, input)
         || !input || typeof input !== 'object' || Array.isArray(input)) {
         throw new BridgeError('invalid_request', 'Invalid Canvas tool request.', 400);
       }

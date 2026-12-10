@@ -74,7 +74,7 @@ async function exercise(name, { type = false, style } = {}) {
       assert.equal(workspace.model.plane.get({ x: 0, y: 0 }).foregroundMode, 'theme');
     }
     const written = await tools.execute('canvas_write', {
-      at: [1, 1], content: '   ', format: 'raw', writeMode: 'replace', ...(style ? { style } : {}),
+      at: [1, 1], content: '   ', format: 'text', writeMode: 'replace', ...(style ? { style } : {}),
     });
     assert.equal(written.persistence, 'saved', JSON.stringify(written));
     const liveGrid = new Map(workspace.model.documents.getDocumentDraft().pages[0].grid);

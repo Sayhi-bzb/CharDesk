@@ -110,7 +110,7 @@ test('history survives a restart, shows the full old canvas, and reverts one age
     expect(history.entries).toMatchObject([
       { version, agent: { id: 'agent-a' }, bounds: [4, 3, 3, 1] },
     ]);
-    const activeId = f.sessions.forFile(f.workspace.active!)!.id;
+    const activeId = f.sessions.forFile(f.workspace.active!)!.reference;
     const listing = await f.call('manage', { action: 'list' });
     expect(listing).toMatchObject({
       currentCanvasId: activeId,
@@ -142,7 +142,9 @@ test('history survives a restart, shows the full old canvas, and reverts one age
     expect(old.content).not.toContain('B LATER');
     const file = f.workspace.active!;
     const id = f.sessions.forFile(file)!.id;
-    const archived = f.sessions.content.history.snapshot(id, version)!;
+    expect(version).toMatch(/^v-[0-9a-hjkmnp-tv-z]{8}$/);
+    const canonical = f.sessions.content.resolveToolReference(id, 'v', version);
+    const archived = f.sessions.content.history.snapshot(id, canonical)!;
     expect(archived.pages[0]!.grid).toContainEqual([
       '4,3',
       expect.objectContaining({
@@ -188,7 +190,7 @@ test('history survives a restart, shows the full old canvas, and reverts one age
     };
     const reverted = await f.call('history', request);
     expect(reverted).toMatchObject({ changed: true, persistence: 'saved' });
-    expect(await f.call('history', request)).toMatchObject({ version: reverted.version });
+    expect(await f.call('history', { ...request, version: canonical })).toMatchObject({ version: reverted.version });
     expect(f.workspace.model.plane.get({ x: 4, y: 3 })).toBeUndefined();
     expect(f.workspace.model.plane.get({ x: 14, y: 3 })?.char).toBe('x');
     expect(f.workspace.model.plane.get({ x: 24, y: 3 })?.char).toBe('B');

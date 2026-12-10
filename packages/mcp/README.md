@@ -12,7 +12,9 @@ before forwarding; browser hosts do not read local file paths.
 
 Browser WebMCP requires inline `content` or `script`. Stdio MCP accepts inline
 input or a file reference. `canvas_manage` and `canvas_history` declare required
-and optional inputs per action. A local history revert apply requires the
+and optional inputs per action. Undo uses `canvas_history` with
+`action: "undo"` and the returned `operationId`. Saved version actions are
+available on local Freeform Canvases. A local history revert apply requires the
 `baseVersion` returned by preview, even when it includes a `requestId`.
 
 For a read–edit sequence, reuse the returned `canvasId`, Slide `pageId`, and
@@ -25,9 +27,15 @@ or undo, including when editing Welcome creates a new Canvas.
 Web and local writes check the version captured for the call even when
 `baseVersion` is omitted. Pass `baseVersion` to protect edits based on an
 earlier call. In a content mutation receipt, `version` identifies the result
-at commit and `persistedVersion` identifies the snapshot confirmed by storage.
-The saved snapshot can include a newer edit. A pending or failed save can
-follow a successful edit. Web save confirmation covers browser storage.
+at commit. When `persistence` is `saved`, the confirmed snapshot is `version`
+or the distinct `persistedVersion` if present. The saved snapshot can include
+a newer edit. A pending or failed save can follow a successful edit. Web save
+confirmation covers browser storage.
+
+Use the returned `v-` version with `baseVersion` or local history, the `pg-`
+page from `list_pages`, and the `op-` operation from the mutation receipt.
+These references are scoped to the Canvas. Existing long identifiers still
+work as input. Agent identities and retry request IDs remain caller-defined.
 
 Each Agent runs a stdio adapter. Adapters send authenticated, bounded HTTP calls
 to an independent local bridge; only the bridge maintains a WebSocket to the
@@ -177,7 +185,7 @@ use `list_pages` to discover stable `pageId` and `name` values, then pass
 `pageId` to content tools without changing the user's active page.
 
 `canvas_write` accepts inline `content` or a UTF-8 `sourceRef` path. Specify
-`format: "markdown"` or `"ansi"` for formatted materials. The default is `raw`.
+`format: "markdown"` or `"ansi"` for formatted materials. The default is `text`.
 `writeMode` defaults to `patch` and accepts `replace`. The [Canvas writing contract](../../apps/docs/content/docs/development/architecture/canvas-writing.mdx)
 defines styles and whitespace.
 `canvas_erase` clears a rectangle and `canvas_fill` styles existing characters.
@@ -214,7 +222,7 @@ Pass returned bounds to base `canvas` methods. Search `after` consumes the
 returned absolute `next` on either object. Omitted read and search regions
 keep their normal defaults.
 
-Results include `scriptHash`, the SHA-256 of the exact executed UTF-8 source.
+Set `diagnostics: true` to include `scriptHash`, the SHA-256 of the executed UTF-8 source.
 Failures preserve `error.name`, `error.message` and available `error.frames`
 with one-based user-script `line`/`column`, excluding injected wrapper frames and
 host stacks. A capability rejection also preserves `error.code` and available

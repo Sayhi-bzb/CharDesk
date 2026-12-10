@@ -36,3 +36,13 @@ it("wide glyphs preserve each physical background and never leave orphan glyphs"
     }
   }
 });
+
+it("fills a clipped region with spaces while preserving backgrounds outside wide edges", () => {
+  const buffer = new CellBuffer({ width: 4, height: 1 });
+  buffer.writeGrapheme(0, 0, "界", "left", { backgroundColor: "red" });
+  buffer.writeGrapheme(2, 0, "🦀", "right", { backgroundColor: "blue" });
+  buffer.fillSpace({ x: 1, y: -1, width: 2, height: 2 }, "fill", { backgroundColor: "green" });
+  expect(buffer.toText()).toBe("    ");
+  expect([0, 1, 2, 3].map(x => buffer.get(x, 0)?.style.backgroundColor))
+    .toEqual(["red", "green", "green", "blue"]);
+});

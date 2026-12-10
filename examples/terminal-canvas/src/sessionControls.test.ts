@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createTextAttributes, RGBA } from '@opentui/core';
 import { createTestRenderer, ManualClock } from '@opentui/core/testing';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -76,7 +77,7 @@ test('Replay shortcuts share the keymap across Canvas, Timeline and Records', as
   let playback = 0;
   const host: { surface?: CanvasSurface } = {};
   const f = await fixture('darwin', {
-    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
     toggleTimeline: () => { timeline = !timeline; },
     timelineOpen: () => timeline,
     ownsInput: () => timeline && !host.surface?.panel,
@@ -128,10 +129,141 @@ test('Replay shortcuts share the keymap across Canvas, Timeline and Records', as
   }
 });
 
+test('Records and Settings reverse the active tab independently of the Canvas selection color', async () => {
+  const f = await fixture('darwin', {
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
+    toggleTimeline: () => {},
+    timelineOpen: () => false,
+    ownsInput: () => false,
+    sessions: {
+      list: () => [],
+      active: () => undefined,
+      open: async () => {},
+      manage: async () => {},
+    },
+  });
+  try {
+    const inverse = createTextAttributes({ inverse: true });
+    for (const dock of ['documents', 'settings'] as const) {
+      f.surface.activateDock(dock);
+      for (const [id, foreground, background, selection] of [
+        ['dracula', '#f8f8f2', '#282a36', 4],
+        ['catppuccin-latte', '#4c4f69', '#eff1f5', 6],
+        [null, null, null, 8],
+      ] as const) {
+        f.surface.settings.set('selectionColor', selection);
+        f.surface.settings.setRenderProfile({ canvasTheme: id ? { kind: 'builtin', id } : { kind: 'auto' } });
+        await f.surface.appearance.capture();
+        await f.setup.renderOnce();
+        const panel = f.surface.panel!;
+        const tabs = f.surface.panelTabControls;
+        expect(tabs.length).toBeGreaterThan(1);
+        f.setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+          for (const tab of tabs) {
+            const at = tab.y * cells.width + tab.x + 1;
+            expect(cells.attributes[at]! & inverse).toBe(tab.index === panel.selectedTab ? inverse : 0);
+            const fg = RGBA.fromArray(cells.fg.slice(at * 4, at * 4 + 4));
+            const bg = RGBA.fromArray(cells.bg.slice(at * 4, at * 4 + 4));
+            if (foreground && background) {
+              expect(fg.toInts()).toEqual(RGBA.fromHex(foreground).toInts());
+              expect(bg.toInts()).toEqual(RGBA.fromHex(background).toInts());
+            } else {
+              expect(fg.intent).toBe('default');
+              expect(bg.intent).toBe('default');
+            }
+          }
+        });
+        const nextTab = (panel.selectedTab! + 1) % panel.tabs!.length;
+        f.setup.mockInput.pressTab();
+        expect(f.surface.panel?.selectedTab).toBe(nextTab);
+      }
+      f.escape();
+    }
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Records shows LIVE in the right column using the theme red for both selected and resting rows', async () => {
+  const f = await fixture('darwin', {
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
+    toggleTimeline: () => {},
+    timelineOpen: () => false,
+    ownsInput: () => false,
+    sessions: {
+      list: () => [
+        { id: '1', title: 'Brief', revision: '1', live: 'live' },
+        { id: '2', title: 'Long recording title '.repeat(6), revision: '2', live: 'live' },
+      ],
+      active: () => undefined,
+      open: async () => {},
+      manage: async () => {},
+    },
+  });
+  try {
+    f.surface.activateDock('documents');
+    await f.setup.renderOnce();
+    const layout = f.surface.panelLayout;
+    const x = layout.x + layout.width - 2 - 'LIVE'.length;
+    const rows = f.setup.captureCharFrame().split('\n');
+    for (const y of [layout.itemsY, layout.itemsY + 1]) {
+      expect(rows[y]?.slice(x, x + 4)).toBe('LIVE');
+      f.setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+        const offset = (y * cells.width + x) * 4;
+        expect(RGBA.fromArray(cells.fg.slice(offset, offset + 4)).toInts())
+          .toEqual(f.surface.colors.danger.toInts());
+      });
+    }
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Records offers keep and delete for interrupted recordings while protecting live ones', async () => {
+  const managed: string[] = [];
+  let live: 'live' | 'interrupted' | undefined = 'live';
+  const f = await fixture('darwin', {
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
+    toggleTimeline: () => {},
+    timelineOpen: () => false,
+    ownsInput: () => false,
+    sessions: {
+      list: () => [{ id: '1', title: 'record', revision: '1', live }],
+      active: () => '1',
+      open: async () => {},
+      manage: async (_record, action) => {
+        managed.push(action);
+        if (action === 'finish') live = undefined;
+      },
+    },
+  });
+  try {
+    f.surface.activateDock('documents');
+    f.setup.mockInput.pressKey('F4');
+    f.setup.mockInput.pressKey('\x7f');
+    expect(managed).toEqual([]);
+    expect(f.surface.panelFooterControls).toEqual([]);
+    live = 'interrupted';
+    f.surface.panel!.onInput?.('');
+    expect(f.surface.panelFooterControls.map(({ label }) => label)).toEqual(['[ Keep recorded content ]']);
+    f.setup.mockInput.pressKey('\x7f');
+    expect(f.surface.panel?.title).toBe('Delete record?');
+    f.escape();
+    expect(f.surface.panel?.hint).toContain('F4 keep');
+    f.setup.mockInput.pressKey('F4');
+    await until(() => managed.length === 1 && !f.surface.panel?.busy);
+    expect(managed).toEqual(['finish']);
+    expect(f.surface.panel?.title).toBe('Records');
+    expect(f.surface.panelFooterControls).toEqual([]);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('Records has keyboard actions and Mac Delete preserves normal filter editing', async () => {
   const managed: string[] = [];
   const f = await fixture('darwin', {
-    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
     toggleTimeline: () => {},
     timelineOpen: () => false,
     ownsInput: () => false,
@@ -171,7 +303,7 @@ test('Records stays open after switching and keeps a neighboring row after archi
   }));
   let active = 'record a';
   const f = await fixture('darwin', {
-    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
     toggleTimeline: () => {},
     timelineOpen: () => false,
     ownsInput: () => false,
@@ -214,7 +346,7 @@ test('deleting the active recording opens the nearest filtered record and stops 
   const opened: string[] = [];
   let active: string | undefined = 'run a';
   const f = await fixture('darwin', {
-    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
     toggleTimeline: () => {},
     timelineOpen: () => false,
     ownsInput: () => false,

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { isCanvasReference } from '@chardesk/canvas-capabilities/canvasReference';
 import {
   resolveNextSessionName,
   createSessionId,
@@ -54,8 +55,8 @@ describe('sessionHelpers', () => {
       const id1 = createSessionId(sessions);
       const id2 = createSessionId(sessions);
       expect(id1).not.toBe(id2);
-      expect(id1).toMatch(/^cv-[0-9a-f]{10}$/);
-      expect(id2).toMatch(/^cv-[0-9a-f]{10}$/);
+      expect(isCanvasReference(id1)).toBe(true);
+      expect(isCanvasReference(id2)).toBe(true);
     });
 
     it('should not use existing IDs', () => {
@@ -70,11 +71,14 @@ describe('sessionHelpers', () => {
     });
 
     it('should generate different IDs on collision', () => {
-      const sessions: CanvasSessionDescriptor[] = [
-        { id: 'cv-abc123def4', name: 'Test', mode: 'freeform' }
-      ];
-      const id = createSessionId(sessions);
-      expect(id).not.toBe('cv-abc123def4');
+      const random = vi.spyOn(globalThis.crypto, 'getRandomValues');
+      random.mockReturnValueOnce(new Uint8Array(5)).mockReturnValueOnce(new Uint8Array([0, 0, 0, 0, 1]));
+      try {
+        const sessions: CanvasSessionDescriptor[] = [{ id: 'cv-00000000', name: 'Test', mode: 'freeform' }];
+        expect(createSessionId(sessions)).toBe('cv-00000001');
+      } finally {
+        random.mockRestore();
+      }
     });
   });
 

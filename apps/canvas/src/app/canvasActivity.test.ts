@@ -4,7 +4,7 @@ import { createSelectionCommandFactory } from '@/domains/actions/public';
 import { CanvasActivityStore } from '@/shared/canvas-activity/model';
 import { connectCanvasActivity } from './canvasActivity';
 import { createCanvasCodeTool } from './site-tools/canvasCode';
-import { createCanvasEraseTool, createCanvasFillTool, createCanvasManageTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from './site-tools/canvasTools';
+import { createCanvasEraseTool, createCanvasFillTool, createCanvasManageTool, createCanvasSearchTool, createCanvasHistoryTool, createCanvasWriteTool } from './site-tools/canvasTools';
 
 const disposers: (() => void)[] = [];
 afterEach(() => disposers.splice(0).reverse().forEach((dispose) => dispose()));
@@ -78,7 +78,7 @@ describe('Activity follows actual Canvas changes', () => {
     expect(activity.getSnapshot()[0].ranges).toEqual([{ y: 0, from: 3, to: 4 }]);
   });
 
-  it('clears hints through ordinary undo, without requiring canvas_undo', async () => {
+  it('clears hints through the editor undo command', async () => {
     const { canvas, activity, write } = await host();
     await write.execute({ at: [0, 0], content: 'new' });
     canvas.commands.history.undo();
@@ -92,7 +92,7 @@ describe('Activity follows actual Canvas changes', () => {
     const result = await code.execute({ mode: 'apply', script: 'for (let x=0;x<12;x++) await canvas.write({at:[x,0],content:"X"});' }) as { operationId: string };
     expect(activity.getSnapshot()).toHaveLength(1);
     expect(activity.getSnapshot()[0].ranges).toEqual([{ y: 0, from: 0, to: 12 }]);
-    expect(await createCanvasUndoTool(canvas).execute({ operationId: result.operationId })).toMatchObject({ undone: true });
+    expect(await createCanvasHistoryTool(canvas).execute({ action: 'undo', operationId: result.operationId })).toMatchObject({ undone: true });
     expect(activity.getSnapshot()).toEqual([]);
   });
 

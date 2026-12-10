@@ -98,6 +98,8 @@ test('page permissions and local HTTP authentication remain enforced', async (t)
   } } });
   assert.equal((await read(f)).status, 200);
   assert.equal((await f.call('canvas_write', { at: [0, 0], content: 'A' })).body.error.code, 'permission_denied');
+  assert.equal((await f.call('canvas_history', { action: 'undo', operationId: 'op-existing' })).body.error.code, 'permission_denied');
+  assert.equal((await f.call('canvas_history', { action: 'revert', version: 'v-existing', mode: 'apply' })).body.error.code, 'invalid_request');
   assert.equal((await f.call('canvas_read', { canvasId: 'other' })).status, 403);
   assert.equal((await read(f, { headers: {} })).status, 403);
   const running = await f.running();

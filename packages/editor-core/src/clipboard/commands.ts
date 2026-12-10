@@ -70,7 +70,7 @@ export class ClipboardRequestScope {
 export const createClipboardCommands = (options: {
   isActive?: () => boolean;
   requests?: ClipboardRequestScope;
-  getState: () => ClipboardState;
+  getState: (operation?: 'copy') => ClipboardState;
   getMarkdownBlocks?: () => readonly MarkdownBlock[];
   mutations: ClipboardMutationPort;
   port: ClipboardPort;
@@ -166,7 +166,7 @@ export const createClipboardCommands = (options: {
     ): Promise<ClipboardCommandResult> => {
       let data: ClipboardPayload | null;
       try {
-        data = payload(getState(), request.markdown ? 'markdown' : request.ansi ? 'ansi' : 'plain');
+        data = payload(getState('copy'), request.markdown ? 'markdown' : request.ansi ? 'ansi' : 'plain');
       } catch {
         return fail('prepare-failed');
       }

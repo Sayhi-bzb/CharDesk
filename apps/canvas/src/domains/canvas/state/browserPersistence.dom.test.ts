@@ -136,6 +136,43 @@ describe("browser canvas persistence", () => {
     await clearTestDocumentDatabases();
   });
 
+  it("restores a confirmed content version only when the stored Yjs snapshot still matches", async () => {
+    const storage = new MemoryStorage();
+    const original = createRuntime(storage);
+    runtimes.push(original);
+    await original.ready;
+    const version = await original.flushDocumentPersistence(SESSION_ID);
+    expect(version).toBe(original.documents.getContentVersion(SESSION_ID));
+    original.dispose();
+
+    const restored = createRuntime(storage);
+    runtimes.push(restored);
+    await restored.ready;
+    expect(restored.documents.getContentVersion(SESSION_ID)).toBe(version);
+    restored.dispose();
+
+    const doc = new Y.Doc();
+    const provider = new IndexeddbPersistence(DOCUMENT_DATABASE, doc);
+    try {
+      await provider.whenSynced;
+      const root = getCanvasDocumentRoot(doc);
+      const page = readCanvasYPage(root, readCanvasPageOrder(root)[0]!)!;
+      expect(page.operations.length).toBeGreaterThan(0);
+      const before = Y.encodeStateVector(doc);
+      page.operations.delete(0, page.operations.length);
+      expect(Y.encodeStateVector(doc)).toEqual(before);
+      await storeState(provider, true);
+    } finally {
+      await provider.destroy();
+      doc.destroy();
+    }
+
+    const changed = createRuntime(storage);
+    runtimes.push(changed);
+    await changed.ready;
+    expect(changed.documents.getContentVersion(SESSION_ID)).not.toBe(version);
+  });
+
   it("keeps the Welcome demo ephemeral until the first edit", async () => {
     const storage = new MemoryStorage();
     const runtime = createRuntime(storage, [{
@@ -1055,7 +1092,9 @@ describe("browser canvas persistence", () => {
       grid.set("2,0", { char: "尾", color: "#556677" });
     });
 
+    const version = runtime.documents.getContentVersion(SESSION_ID);
     expect(await checkpoint).toBe(true);
+    expect(runtime.documents.getContentVersion(SESSION_ID)).toBe(version);
     expect(runtime.documents.getContentReader().getCell({ x: 1, y: 0 }))
       .toEqual({ char: "9", color: "#223344" });
     expect(runtime.documents.getContentReader().getCell({ x: 2, y: 0 }))

@@ -32,7 +32,7 @@ export const clipCellBufferEdges = (
   };
 };
 
-const emptyCell = (): Cell => ({
+const EMPTY_CELL: Cell = Object.freeze({
   text: " ",
   width: 1,
   continuation: false,
@@ -51,7 +51,7 @@ export class CellBuffer {
     }
     this.width = size.width;
     this.height = size.height;
-    this.#cells = Array.from({ length: size.width * size.height }, emptyCell);
+    this.#cells = new Array<Cell>(size.width * size.height).fill(EMPTY_CELL);
   }
 
   get(x: number, y: number): Cell | undefined {
@@ -90,6 +90,19 @@ export class CellBuffer {
     const bottom = Math.min(this.height, rect.y + rect.height);
     for (let y = top; y < bottom; y += 1) {
       for (let x = left; x < right; x += 1) this.#clearWideCellAt(x, y);
+    }
+  }
+
+  fillSpace(rect: CellRect, ownerId: WidgetId, style: CellTextStyle): void {
+    const { x: left, y: top, width, height } = this.normalizeRegion(rect);
+    if (!width || !height) return;
+    const right = left + width;
+    const bottom = top + height;
+    const space: Cell = { ...EMPTY_CELL, ownerId, style };
+    for (let y = top; y < bottom; y += 1) {
+      if (this.get(left, y)?.continuation) this.#clearWideCellAt(left, y, true);
+      if (this.get(right - 1, y)?.width === 2) this.#clearWideCellAt(right - 1, y, true);
+      this.#cells.fill(space, y * this.width + left, y * this.width + right);
     }
   }
 
@@ -205,10 +218,9 @@ export class CellBuffer {
     if (!cell) return;
     const clear = (column: number) => {
       const backgroundColor = this.get(column, y)?.style.backgroundColor;
-      this.#cells[y * this.width + column] = {
-        ...emptyCell(),
-        ...(preserveBackground && backgroundColor !== undefined ? { style: { backgroundColor } } : {}),
-      };
+      this.#cells[y * this.width + column] = preserveBackground && backgroundColor !== undefined
+        ? { ...EMPTY_CELL, style: { backgroundColor } }
+        : EMPTY_CELL;
     };
     if (cell.continuation && x > 0) clear(x - 1);
     if (cell.width === 2 && x + 1 < this.width) clear(x + 1);

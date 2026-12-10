@@ -5,7 +5,7 @@ const source = (relativePath: string) => path.resolve(root, relativePath);
 
 export const workspaceAliases = [
   { find: "@assets/logo/mark", replacement: source("assets/logo/mark.tsx") },
-  { find: /^@chardesk\/canvas-capabilities\/(definitions|code|codeDraft|types|index|projection|readViewport|readImage|read|search|textRegion)$/, replacement: source("packages/canvas-capabilities/src/$1.ts") },
+  { find: /^@chardesk\/canvas-capabilities\/(definitions|canvasReference|toolReferences|code|codeDraft|types|index|projection|readViewport|readImage|read|search|textRegion)$/, replacement: source("packages/canvas-capabilities/src/$1.ts") },
   {
     find: /^@chardesk\/ui\/color-presets$/,
     replacement: source('packages/ui/src/color-presets.ts'),

@@ -12,17 +12,28 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
   assert.deepEqual(client.getServerVersion(), { name: MCP_NAME, version: MCP_VERSION });
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name), [
-    'canvas_code', 'canvas_erase', 'canvas_fill', 'canvas_undo',
-    'canvas_manage', 'canvas_read', 'canvas_search', 'canvas_write',
+    'canvas_code', 'canvas_erase', 'canvas_fill',
+    'canvas_manage', 'canvas_read', 'canvas_search', 'canvas_write', 'canvas_history',
   ]);
+  const history = tools.find(({ name }) => name === 'canvas_history');
+  assert.deepEqual(history.inputSchema.properties.action.enum, ['undo']);
+  assert.equal(history.annotations.readOnlyHint, false);
+  for (const action of ['list', 'show', 'revert']) {
+    const rejected = await client.callTool({ name: 'canvas_history', arguments: { action } });
+    assert.equal(rejected.structuredContent.code, 'invalid_request');
+  }
+  const oldUndo = await client.callTool({ name: 'canvas_undo', arguments: { operationId: 'op-old' } });
+  assert.equal(oldUndo.structuredContent.code, 'invalid_request');
   const writeTool = tools.find(({name}) => name === 'canvas_write');
+  assert.deepEqual(writeTool.inputSchema.properties.format.enum, ['text', 'markdown', 'ansi']);
+  assert.equal(writeTool.inputSchema.properties.format.default, 'text');
   const readTool = tools.find(({name}) => name === 'canvas_read');
   assert.equal(readTool.inputSchema.properties.version, undefined);
   assert.deepEqual(readTool.inputSchema.properties.format.enum, ['markdown', 'text', 'image']);
   assert.equal(readTool.inputSchema.properties.format.default, 'markdown');
   assert.ok(readTool.inputSchema.properties.viewport);
   assert.deepEqual(readTool.inputSchema.properties.scope.enum, ['canvas']);
-  assert.deepEqual(readTool.outputSchema.oneOf[0].properties.level.enum, ['exact', 'overview', 'projection', 'density']);
+  assert.deepEqual(readTool.outputSchema.oneOf[0].properties.level.enum, ['exact', 'overview']);
   assert.ok(readTool.outputSchema.oneOf[0].properties.regions);
   assert.ok(readTool.outputSchema.oneOf[0].properties.markdownBlock);
   for (const name of ['canvas_read', 'canvas_search', 'canvas_fill', 'canvas_erase']) {
@@ -67,19 +78,20 @@ test('local stdio advertises Canvas history and historical reads', async (t) => 
   const { tools } = await client.listTools();
   const history = tools.find(({ name }) => name === 'canvas_history');
   const read = tools.find(({ name }) => name === 'canvas_read');
-  assert.deepEqual(history.inputSchema.properties.action.enum, ['list', 'show', 'revert']);
+  assert.deepEqual(history.inputSchema.properties.action.enum, ['undo', 'list', 'show', 'revert']);
   assert.ok(history.inputSchema.properties.baseVersion);
   assert.ok(history.inputSchema.properties.bounds);
   assert.ok(read.inputSchema.properties.version);
-  for (const name of ['canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_undo', 'canvas_code']) {
+  for (const name of ['canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_history', 'canvas_code']) {
     const { properties } = tools.find(tool => tool.name === name).inputSchema;
     assert.ok(properties.baseVersion);
     assert.ok(properties.requestId);
   }
-  for (const name of ['canvas_read', 'canvas_search', 'canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_undo', 'canvas_code']) {
+  for (const name of ['canvas_read', 'canvas_search', 'canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_history', 'canvas_code']) {
     assert.equal(tools.find(tool => tool.name === name).inputSchema.properties.pageId, undefined);
   }
-  assert.match(tools.find(tool => tool.name === 'canvas_undo').description, /requires a running local session/i);
+  assert.match(history.description, /requires a running local session/i);
+  assert.equal(tools.some(tool => tool.name === 'canvas_undo'), false);
   assert.doesNotMatch(tools.find(tool => tool.name === 'canvas_code').description, /pageId/);
   const manage = tools.find(tool => tool.name === 'canvas_manage');
   assert.deepEqual(manage.inputSchema.properties.action.enum, ['list', 'create', 'duplicate', 'rename', 'archive']);

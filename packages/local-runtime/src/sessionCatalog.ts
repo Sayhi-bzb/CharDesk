@@ -1,8 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { randomUUID } from 'node:crypto';
+import { generateCanvasReference } from '../../canvas-capabilities/src/canvasReference.ts';
 
 export type LocalSession = {
   id: string;
+  reference: string;
   name: string;
   kind: 'managed' | 'external';
   path: string;
@@ -22,7 +24,9 @@ export type SessionDeletion = {
   proof: string | null;
   state: 'prepared' | 'removed';
 };
-type SessionRow = Omit<LocalSession, 'archived'> & { archived: number; seed: string | null };
+type SessionRow = Omit<LocalSession, 'archived' | 'reference'> & { archived: number; seed: string | null };
+type ReferencedSessionRow = SessionRow & { reference: string };
+const referencedSessions = 'SELECT sessions.*, canvas_references.reference FROM sessions JOIN canvas_references ON canvas_references.sessionId = sessions.id';
 const nameOf = (name: string) => {
   const value = name.trim();
   if (!value || value.length > 200 || /\p{Cc}/u.test(value))
@@ -56,7 +60,7 @@ export class LocalSessionCatalog {
         .transaction(() => {
           const version = (this.#db.query('PRAGMA user_version').get() as { user_version: number })
             .user_version;
-          if (version > 3)
+          if (version > 4)
             throw new Error(
               'This session catalog needs a newer CharDesk version; it was preserved.'
             );
@@ -101,6 +105,15 @@ export class LocalSessionCatalog {
             PRAGMA user_version = 3;
           `);
           this.#db.query('SELECT id,path,removedAt FROM removed_sessions LIMIT 0').all();
+          if (version < 4) {
+            this.#db.exec(`
+              CREATE TABLE canvas_references (reference TEXT PRIMARY KEY, sessionId TEXT NOT NULL UNIQUE);
+              PRAGMA user_version = 4;
+            `);
+            for (const { id } of this.#db.query<{ id: string }, []>('SELECT id FROM sessions ORDER BY id').all())
+              this.#allocateReference(id);
+          }
+          this.#db.query('SELECT reference,sessionId FROM canvas_references LIMIT 0').all();
         })
         .immediate();
     } catch (error) {
@@ -108,10 +121,24 @@ export class LocalSessionCatalog {
       throw error;
     }
   }
-  #decode(row: SessionRow | null): LocalSession | null {
+  #allocateReference(id: string) {
+    const insert = this.#db.query(`
+      INSERT INTO canvas_references (reference, sessionId)
+      SELECT ?1, ?2
+      WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE id = ?1)
+        AND NOT EXISTS (SELECT 1 FROM removed_sessions WHERE id = ?1)
+      ON CONFLICT(reference) DO NOTHING
+    `);
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (insert.run(generateCanvasReference(), id).changes) return;
+    }
+    throw new Error('Could not allocate a unique Canvas reference.');
+  }
+  #decode(row: ReferencedSessionRow | null): LocalSession | null {
     if (!row) return null;
     return {
       id: row.id,
+      reference: row.reference,
       name: row.name,
       kind: row.kind,
       path: row.path,
@@ -126,18 +153,28 @@ export class LocalSessionCatalog {
   }
   get(id: string) {
     return this.#decode(
-      this.#db.query<SessionRow, [string]>('SELECT * FROM sessions WHERE id = ?').get(id)
+      this.#db.query<ReferencedSessionRow, [string]>(`${referencedSessions} WHERE sessions.id = ?`).get(id)
     );
+  }
+  resolve(reference: string) {
+    return this.get(reference) ?? this.#decode(
+      this.#db.query<ReferencedSessionRow, [string]>(`${referencedSessions} WHERE canvas_references.reference = ?`).get(reference)
+    );
+  }
+  referenceFor(id: string) {
+    return this.#db.query<{ reference: string }, [string]>(
+      'SELECT reference FROM canvas_references WHERE sessionId = ?'
+    ).get(id)?.reference;
   }
   findPath(path: string) {
     return this.#decode(
-      this.#db.query<SessionRow, [string]>('SELECT * FROM sessions WHERE path = ?').get(path)
+      this.#db.query<ReferencedSessionRow, [string]>(`${referencedSessions} WHERE sessions.path = ?`).get(path)
     );
   }
   list(archived = false) {
     return this.#db
-      .query<SessionRow, [number]>(
-        'SELECT * FROM sessions WHERE archived = ? ORDER BY lastOpenedAt DESC, createdAt, id'
+      .query<ReferencedSessionRow, [number]>(
+        `${referencedSessions} WHERE archived = ? ORDER BY lastOpenedAt DESC, createdAt, id`
       )
       .all(Number(archived))
       .map((row) => this.#decode(row)!);
@@ -154,21 +191,24 @@ export class LocalSessionCatalog {
             "INSERT INTO sessions (id,name,kind,path,status,seed,createdAt,updatedAt,lastOpenedAt) VALUES (?,?,'managed',?,'creating',?,?,?,?)"
           )
           .run(id, nameOf(name ?? `Canvas ${total + 1}`), path, seed, now, now, now);
+        this.#allocateReference(id);
         return this.get(id)!;
       })
       .immediate();
   }
   register(path: string, name: string) {
-    const now = Date.now();
-    this.#db
-      .query(
+    return this.#db.transaction(() => {
+      const id = randomUUID();
+      const now = Date.now();
+      const added = this.#db.query(
         "INSERT INTO sessions (id,name,kind,path,status,createdAt,updatedAt,lastOpenedAt) VALUES (?,?,'external',?,'ready',?,?,?) ON CONFLICT(path) DO NOTHING"
-      )
-      .run(randomUUID(), nameOf(name), path, now, now, now);
-    return this.findPath(path)!;
+      ).run(id, nameOf(name), path, now, now, now);
+      if (added.changes) this.#allocateReference(id);
+      return this.findPath(path)!;
+    }).immediate();
   }
   pending() {
-    return this.#db.query<SessionRow, []>("SELECT * FROM sessions WHERE status = 'creating'").all();
+    return this.#db.query<ReferencedSessionRow, []>(`${referencedSessions} WHERE status = 'creating'`).all();
   }
   ready(id: string) {
     this.#db

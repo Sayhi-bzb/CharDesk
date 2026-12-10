@@ -57,6 +57,7 @@
     "evals:recover": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-recover.ts",
     "evals:inspect": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-inspect.ts",
     "evals:record": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-record.ts",
+    "evals:live-demo": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-live-demo.ts",
     "test": "vitest",
     "test:root:node": "vitest run --project node",
     "test:root:dom": "vitest run --project dom",

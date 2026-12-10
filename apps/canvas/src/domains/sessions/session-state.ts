@@ -5,6 +5,7 @@ import type {
 import type { Point } from "@/shared/types";
 import type { CanvasMode } from "./mode";
 import type { SlideDeckSnapshot } from "@/domains/slides/public";
+import { generateCanvasReference } from "@chardesk/canvas-capabilities/canvasReference";
 
 export const resolveNextSessionName = (
   sessions: readonly CanvasSessionDescriptor[],
@@ -30,7 +31,7 @@ export const createSessionId = (sessions: readonly CanvasSessionDescriptor[]) =>
   const existing = new Set(sessions.map((session) => session.id));
   let candidate = "";
   do {
-    candidate = `cv-${globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
+    candidate = generateCanvasReference();
   } while (existing.has(candidate));
   return candidate;
 };

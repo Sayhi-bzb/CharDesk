@@ -10,7 +10,7 @@ import { terminalRendererEnvironment } from './terminalPolicy.ts';
 for (const tool of ['hand', 'edit'] as const) {
   for (const glyph of ['界', '🦀', '👩🏽‍💻']) {
     for (const linked of [false, true]) {
-      test(`${glyph} ${linked ? 'linked' : 'plain'} ${tool} drag keeps Style intact in the terminal output, not just its frame buffer`, async () => {
+      test(`${glyph} ${linked ? 'linked' : 'plain'} ${tool} drag follows Style visibility in terminal output`, async () => {
         const chunks: Buffer[] = [];
         const stdout = Object.assign(
           new Writable({
@@ -48,7 +48,7 @@ for (const tool of ['hand', 'edit'] as const) {
         const surface = new CanvasSurface(setup.renderer, model, 'occlusion', 'darwin');
         setup.renderer.root.add(surface);
         const detach = attachControls(surface, () => {});
-        surface.setTool(tool);
+        surface.setTool('edit');
         model.viewport = { ...model.viewport, x: 0, y: 0 };
         model.apply({
           rows: [12, 13].map((y) => ({
@@ -83,20 +83,33 @@ for (const tool of ['hand', 'edit'] as const) {
         );
         const original = model.plane.materialize();
         const toolbar = surface.inspector!.layout;
+        const expectStyle = (visible: boolean) => {
+          const lines = embedded.screen().lines;
+          const rows = [
+            '┌ Style ' + '─'.repeat(toolbar.width - 9) + '┐',
+            '│[B] [I] [U] [S] [Inv]│',
+            '│[Text] [Fill] [Clear]│',
+            '└' + '─'.repeat(toolbar.width - 2) + '┘',
+          ];
+          for (const [offset, row] of rows.entries()) {
+            if (visible) expect(lines[toolbar.y + offset]).toContain(row);
+            else expect(lines[toolbar.y + offset]).not.toContain(row);
+          }
+          if (visible) expect(setup.renderer.getLinkAt(toolbar.x, toolbar.y + 1)).toBeNull();
+        };
         try {
+          expectStyle(true);
+          if (tool === 'hand') {
+            surface.setTool('hand');
+            await present();
+            expectStyle(false);
+          }
           await setup.mockMouse.pressDown(10, CANVAS_TOP + 12);
           for (const x of [toolbar.x - 2, toolbar.x - 1, toolbar.x, toolbar.x + 1, toolbar.x - 1]) {
             await setup.mockMouse.emitMouseEvent('drag', x, toolbar.y + 1);
             await present();
             expect(model.gestureState.type).toBe(tool === 'hand' ? 'panning' : 'movingRange');
-            const lines = embedded.screen().lines;
-            expect(lines[toolbar.y + 1], `drag x=${x} toolbar=${toolbar.x}`).toContain(
-              '│[B] [I] [U] [S] [Inv]│'
-            );
-            expect(lines[toolbar.y + 2]).toContain('│[Text] [Fill] [Clear]│');
-            expect(lines[toolbar.y]).toContain('┌ Style ' + '─'.repeat(toolbar.width - 9) + '┐');
-            expect(lines[toolbar.y + 3]).toContain('└' + '─'.repeat(toolbar.width - 2) + '┘');
-            expect(setup.renderer.getLinkAt(toolbar.x, toolbar.y + 1)).toBeNull();
+            expectStyle(tool === 'edit');
             expect(model.plane.materialize()).toEqual(original);
             expect(model.canUndo).toBe(false);
           }
@@ -106,6 +119,11 @@ for (const tool of ['hand', 'edit'] as const) {
           expect(embedded.screen().lines[CANVAS_TOP + 12]).toContain(
             glyph === '👩🏽‍💻' ? '????' : glyph.repeat(2)
           );
+          if (tool === 'hand') {
+            surface.setTool('edit');
+            await present();
+            expectStyle(true);
+          }
           expect(model.plane.materialize()).toEqual(original);
         } finally {
           detach();

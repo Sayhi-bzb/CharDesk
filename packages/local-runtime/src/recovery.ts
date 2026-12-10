@@ -3,20 +3,23 @@ export class CanvasRecoveryRequired extends Error {
   constructor(
     readonly canvasId: string,
     readonly recoveredCanvasId: string,
-    name: string
+    readonly canvasName: string
   ) {
-    super(
-      `The original Canvas file is missing. Pending edits were recovered in "${name}" (${recoveredCanvasId}). Open that Canvas explicitly.`
-    );
+    super(recoveryMessage(canvasName, recoveredCanvasId));
     this.name = 'CanvasRecoveryRequired';
   }
-  result() {
+  result(referenceFor: (id: string) => string = (id) => id) {
+    const recoveredCanvasId = referenceFor(this.recoveredCanvasId);
     return {
       ok: false,
       code: this.code,
-      message: this.message,
-      canvasId: this.canvasId,
-      recoveredCanvasId: this.recoveredCanvasId,
+      message: recoveryMessage(this.canvasName, recoveredCanvasId),
+      canvasId: referenceFor(this.canvasId),
+      recoveredCanvasId,
     };
   }
+}
+
+function recoveryMessage(name: string, id: string) {
+  return `The original Canvas file is missing. Pending edits were recovered in "${name}" (${id}). Open that Canvas explicitly.`;
 }

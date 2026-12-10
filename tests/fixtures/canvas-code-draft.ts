@@ -18,7 +18,7 @@ export const canvasCodeRows = ['  你🦀  ', '        ', ' A      '];
 export const canvasCodeRowsScript = `
 const source = await canvas.read({ bounds: [-4, -2, 8, 3] });
 const { bounds } = await canvas.write({
-  at: [10, 6], content: source.rows().join("\\n"), format: "raw", writeMode: "replace",
+  at: [10, 6], content: source.rows().join("\\n"), format: "text", writeMode: "replace",
 });
 const copy = await canvas.read({ bounds });
 return { source: source.rows(), copy: copy.rows(), bounds: copy.viewport };

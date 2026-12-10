@@ -1,10 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
-  CellPlaneIndex,
   decodeCellPlaneOperationRows,
   gridChangesToCellPlaneOperation,
-  gridEntriesToCellPlaneOperation,
   type GridCell,
 } from '@chardesk/cell-plane';
 import { getGraphemeCellWidth, getTextCellWidth } from '@chardesk/protocol';
@@ -19,7 +17,8 @@ import {
   type MarkdownBlock,
 } from '@chardesk/editor-core/markdownBlocks';
 import type { AgentIdentity } from './agents.ts';
-import type { CanvasInspectionFrame } from '@chardesk/editor-core/runtime';
+import { historyPage as page, restoreSnapshot } from './historyProjection.ts';
+export { CanvasHistoryProjection, historySurface, replaySnapshot } from './historyProjection.ts';
 
 type CellChange = [key: string, before: GridCell | null, after: GridCell | null];
 type Metadata = Pick<CanvasPageDraft, 'anchors' | 'markdownBlocks'>;
@@ -56,13 +55,6 @@ export type CanvasReplayVersion = {
   change: Delta;
   checkpoint: CanvasDocumentDraft | null;
 };
-
-function page(snapshot: CanvasDocumentDraft) {
-  const result = snapshot.pages[0];
-  if (snapshot.mode !== 'freeform' || snapshot.pages.length !== 1 || !result)
-    throw new Error('Local history requires a Freeform Canvas.');
-  return result;
-}
 
 const metadata = (page: CanvasPageDraft): Metadata => ({
   anchors: page.anchors ?? [],
@@ -150,18 +142,24 @@ function footprint(cells: Delta['cells']) {
   return result;
 }
 
-function describe(row: HistoryRow, change = JSON.parse(row.changes) as Delta) {
+function footprintBounds(points: ReadonlySet<string>) {
+  if (!points.size) return null;
   let left = Infinity,
     top = Infinity,
     right = -Infinity,
     bottom = -Infinity;
-  for (const key of footprint(change.cells)) {
+  for (const key of points) {
     const [x, y] = key.split(',').map(Number) as [number, number];
     left = Math.min(left, x);
     top = Math.min(top, y);
     right = Math.max(right, x);
     bottom = Math.max(bottom, y);
   }
+  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+function describe(row: HistoryRow, change = JSON.parse(row.changes) as Delta) {
+  const bounds = footprintBounds(footprint(change.cells));
   return {
     sequence: row.seq,
     version: row.version,
@@ -169,100 +167,8 @@ function describe(row: HistoryRow, change = JSON.parse(row.changes) as Delta) {
     timestamp: row.at,
     ...(JSON.parse(row.actor) as HistoryActor),
     changedCells: change.cells.length,
-    bounds: change.cells.length ? [left, top, right - left + 1, bottom - top + 1] : null,
+    bounds: bounds ? [bounds.x, bounds.y, bounds.width, bounds.height] : null,
   };
-}
-
-export function historySurface(snapshot: CanvasDocumentDraft) {
-  const content = page(snapshot);
-  const operation = gridEntriesToCellPlaneOperation('history-view', content.grid ?? []);
-  const reader = new CellPlaneIndex(operation ? [operation] : []);
-  return {
-    reader,
-    markdownBlocks: content.markdownBlocks ?? [],
-    dispose: () => reader.dispose(),
-  };
-}
-
-function restoreSnapshot(checkpoint: CanvasDocumentDraft, changes: readonly Delta[]) {
-  const snapshot = structuredClone(checkpoint);
-  const target = page(snapshot);
-  const grid = new Map(target.grid);
-  for (const change of changes) {
-    for (const [key, , after] of change.cells) {
-      if (after) grid.set(key, after);
-      else grid.delete(key);
-    }
-    if (change.metadata) Object.assign(target, change.metadata.after);
-  }
-  target.grid = Array.from(grid);
-  return snapshot;
-}
-
-export function replaySnapshot(
-  versions: readonly Pick<CanvasReplayVersion, 'version' | 'parentVersion' | 'change' | 'checkpoint'>[],
-  index: number
-) {
-  const changes: Delta[] = [];
-  for (; index >= 0; index--) {
-    const entry = versions[index];
-    if (!entry) return null;
-    if (entry.checkpoint) return restoreSnapshot(entry.checkpoint, changes.reverse());
-    if (entry.parentVersion !== versions[index - 1]?.version) return null;
-    changes.push(entry.change);
-  }
-  return null;
-}
-
-export class CanvasHistoryProjection {
-  #index = -1;
-  #frame: CanvasInspectionFrame = { reader: new CellPlaneIndex() };
-
-  constructor(private readonly versions: readonly Pick<CanvasReplayVersion, 'version' | 'parentVersion' | 'change' | 'checkpoint'>[]) {}
-
-  seek(index: number): CanvasInspectionFrame {
-    if (!Number.isInteger(index) || index < -1 || index >= this.versions.length)
-      throw new RangeError('Canvas replay version is outside the recording.');
-    if (index === this.#index) return this.#frame;
-    const reader = this.#frame.reader;
-    if (index < 0 || this.#index < 0 || Math.abs(index - this.#index) > 64 || reader.getOperationCount() >= 128) {
-      let next: CanvasInspectionFrame;
-      if (index < 0) next = { reader: new CellPlaneIndex() };
-      else {
-        const snapshot = replaySnapshot(this.versions, index);
-        if (!snapshot) throw new Error('Canvas replay checkpoint is missing.');
-        const { reader, markdownBlocks } = historySurface(snapshot);
-        next = { reader, anchors: page(snapshot).anchors, markdownBlocks };
-      }
-      this.#index = index;
-      this.#frame = next;
-      reader.dispose();
-      return next;
-    }
-
-    const changes = new Map<string, { before?: GridCell; after?: GridCell }>();
-    const forward = index > this.#index;
-    let { anchors, markdownBlocks } = this.#frame;
-    for (let cursor = this.#index; cursor !== index;) {
-      const { change } = this.versions[forward ? ++cursor : cursor--]!;
-      for (const [key, before, after] of change.cells) {
-        const previous = changes.get(key);
-        changes.set(key, {
-          before: previous ? previous.before : (forward ? before : after) ?? undefined,
-          after: (forward ? after : before) ?? undefined,
-        });
-      }
-      if (change.metadata) ({ anchors, markdownBlocks } = change.metadata[forward ? 'after' : 'before']);
-    }
-    const operation = gridChangesToCellPlaneOperation(`replay:${reader.getRevision()}:${index}`, changes);
-    if (operation) reader.append(operation);
-    this.#index = index;
-    return this.#frame = { reader, anchors, markdownBlocks };
-  }
-
-  dispose() {
-    this.#frame.reader.dispose();
-  }
 }
 
 export class LocalCanvasHistory {
@@ -298,12 +204,31 @@ export class LocalCanvasHistory {
       .get(canvasId, activityId)?.version;
   }
 
-  replayVersions(canvasId: string): CanvasReplayVersion[] {
+  activityTransition(canvasId: string, version: string) {
+    const row = this.#row(canvasId, version);
+    if (!row?.parent) return undefined;
+    const { cells } = JSON.parse(row.changes) as Delta;
+    const before = gridChangesToCellPlaneOperation(
+      `activity-before:${version}`,
+      new Map(cells.map(([key, oldCell, newCell]) => [
+        key, { before: newCell ?? undefined, after: oldCell ?? undefined },
+      ]))
+    );
+    const after = gridChangesToCellPlaneOperation(
+      `activity-after:${version}`,
+      new Map(cells.map(([key, oldCell, newCell]) => [
+        key, { before: oldCell ?? undefined, after: newCell ?? undefined },
+      ]))
+    );
+    return before && after ? { before, after } : undefined;
+  }
+
+  replayVersions(canvasId: string, after = 0): CanvasReplayVersion[] {
     return this.db
-      .query<HistoryRow, [string]>(
-        'SELECT * FROM canvas_history WHERE canvasId = ? AND saved = 1 ORDER BY seq'
+      .query<HistoryRow, [string, number]>(
+        'SELECT * FROM canvas_history WHERE canvasId = ? AND seq > ? AND saved = 1 ORDER BY seq'
       )
-      .all(canvasId)
+      .all(canvasId, after)
       .map((row) => ({
         sequence: row.seq,
         version: row.version,
@@ -482,7 +407,8 @@ export class LocalCanvasHistory {
       metadataConflict,
       unrelatedVersion,
     };
-    if (!report.canRevert) return { report };
+    const bounds = footprintBounds(touched);
+    if (!report.canRevert) return { report, bounds };
     const operation = gridChangesToCellPlaneOperation(
       'history-revert',
       new Map(
@@ -501,6 +427,6 @@ export class LocalCanvasHistory {
       rows: operation ? decodeCellPlaneOperationRows(operation) : [],
       ...(blocks.ids.length ? { replaceMarkdownBlocks: [...liveBlocks.values()] } : {}),
     };
-    return { report, patch };
+    return { report, bounds, patch };
   }
 }

@@ -1,4 +1,4 @@
-import { canvasFailure, canvasRequestIdentity, permissionFor, permissionsFor } from '@chardesk/canvas-capabilities/contracts';
+import { canvasFailure, canvasRequestIdentity, permissionFor, permissionsFor, supportsBrowserToolCall } from '@chardesk/canvas-capabilities/contracts';
 import type { AgentToolExecutionContext } from '@chardesk/canvas-capabilities/types';
 type LocalAgentStatus = 'idle' | 'connecting' | 'connected' | 'error';
 export type LocalAgentRuntimeStatus = 'booting' | 'ready' | 'degraded' | 'unavailable';
@@ -310,8 +310,9 @@ export function connectLocalAgent(value = DEFAULT_LOCAL_AGENT_URL, remember = fa
         }
         const name = request.params?.name;
         const input = request.params?.input;
-        if (request.method !== 'call' || !['canvas_manage', 'canvas_read', 'canvas_search', 'canvas_write', 'canvas_erase', 'canvas_fill', 'canvas_undo', 'canvas_code'].includes(String(name))
-          || !input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid Canvas request');
+        if (request.method !== 'call' || typeof name !== 'string' ||
+          !input || typeof input !== 'object' || Array.isArray(input) ||
+          !supportsBrowserToolCall(name, input)) throw new Error('Invalid Canvas request');
         const authorize = (tool: string, args: Record<string, unknown>) => {
           for (const permission of permissionsFor(tool, args)) {
             if (!permissions[permission]) throw new Error(`Permission denied: canvas.${permission}`);

@@ -1,6 +1,7 @@
 import type { KeyEvent } from '@opentui/core';
 import type { CanvasSurface, TerminalPanel } from './surface.ts';
 import { shortcutSections } from './shortcutGuide.ts';
+import { wrapPanelTab } from './panelTabs.ts';
 
 export class TerminalShortcutsDialog {
   #panel: TerminalPanel | null = null;
@@ -58,7 +59,7 @@ export class TerminalShortcutsDialog {
   }
   #tab(index: number) {
     if (!this.isOpen) return;
-    this.#section = (index + this.#panel!.tabs!.length) % this.#panel!.tabs!.length;
+    this.#section = wrapPanelTab(index, this.#panel!.tabs!.length);
     this.#panel!.selected = 0;
     this.refresh();
     this.surface.requestRender();

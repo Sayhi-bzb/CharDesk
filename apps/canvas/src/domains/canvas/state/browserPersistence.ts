@@ -97,6 +97,7 @@ const COORDINATOR_LOCK_NAME = "chardesk-canvas-workspace-writer-v1";
 const CATALOG_WRITE_LOCK_NAME = "chardesk-canvas-catalog-write-v1";
 const CATALOG_WRITE_LEASE_KEY = "chardesk-canvas-catalog-write-lease-v1";
 const LOCAL_DOCUMENT_SYNC_CHANNEL = "chardesk-canvas-document-sync-v1";
+const CONTENT_VERSION_KEY = "chardesk-content-version";
 const COORDINATOR_LEASE_KEY = "chardesk-canvas-writer-lease-v1";
 const COORDINATOR_LEASE_DURATION = 8_000;
 const MAX_RESIDENT_CANVASES = 4;
@@ -153,6 +154,25 @@ const persistProviderState = async (
   }
 };
 
+type SavedContentVersion = { version: string; snapshot: Y.Snapshot };
+
+const writeProviderVersion = (provider: IndexeddbPersistence, version: string, snapshot: Y.Snapshot) =>
+  provider.set(CONTENT_VERSION_KEY, JSON.stringify({
+    version, snapshot: Array.from(Y.encodeSnapshot(snapshot)),
+  }));
+
+const readProviderVersion = async (provider: IndexeddbPersistence): Promise<SavedContentVersion | undefined> => {
+  try {
+    const serialized: unknown = await provider.get(CONTENT_VERSION_KEY);
+    if (typeof serialized !== "string") return;
+    const { version, snapshot } = JSON.parse(serialized);
+    if (typeof version !== "string" || !version || version.length > 256 || !Array.isArray(snapshot)) return;
+    return { version, snapshot: Y.decodeSnapshot(Uint8Array.from(snapshot)) };
+  } catch {
+    return undefined;
+  }
+};
+
 const persistProviderVersion = (provider: IndexeddbPersistence, contentVersion: () => string) =>
   new Promise<string>((resolve, reject) => {
     if (!provider.db) {
@@ -162,8 +182,11 @@ const persistProviderVersion = (provider: IndexeddbPersistence, contentVersion: 
     let writing = false;
     void fetchUpdates(provider, undefined, (store) => {
       const version = contentVersion();
+      const proof = Y.snapshot(provider.doc);
       const transaction = store.transaction;
-      transaction.addEventListener("complete", () => resolve(version), { once: true });
+      transaction.addEventListener("complete", () => {
+        void writeProviderVersion(provider, version, proof).then(() => resolve(version), reject);
+      }, { once: true });
       transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("Canvas save was aborted.")), { once: true });
       const snapshot = store.add(Y.encodeStateAsUpdate(provider.doc));
       snapshot.addEventListener("success", () => store.delete(IDBKeyRange.upperBound(snapshot.result, true)), { once: true });
@@ -1232,6 +1255,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
   readonly #listeners = new Set<Listener>();
   readonly #documents = new Map<string, PersistedDocument>();
   readonly #dirtyDocuments = new Map<string, number>();
+  readonly #restoredContentVersions = new WeakMap<Y.Doc, SavedContentVersion>();
   readonly #fallbackSeeds = new Map<string, CanvasDocumentSeed>();
   readonly #documentGenerations = new Map<string, number>();
   readonly #previousDocumentGenerations = new Map<string, number>();
@@ -1579,6 +1603,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
         sessions: restoreRecords.map(({ descriptor }) => descriptor),
         activeSession,
         document: restored.activeDocument,
+        contentVersion: this.#savedContentVersion(restored.activeDocument),
         preferences: storedCatalog?.preferences ?? legacy?.state.preferences,
       });
       committed = true;
@@ -1758,7 +1783,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
       return;
     }
     await persisted.provider.whenSynced;
-    await persistProviderState(persisted.provider, true);
+    await this.#persistDocument(id, persisted.provider, true);
     await this.#saveCatalog();
   };
 
@@ -1788,7 +1813,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
       const dirty = Array.from(this.#dirtyDocuments);
       await Promise.all(dirty.flatMap(([id]) => {
         const provider = this.#documents.get(id)?.provider;
-        return provider ? [persistProviderState(provider, false)] : [];
+        return provider ? [this.#persistDocument(id, provider, false)] : [];
       }));
       dirty.forEach(([id, revision]) => {
         if (this.#dirtyDocuments.get(id) === revision) {
@@ -1846,7 +1871,9 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
           ? new Y.Doc({ guid: session.id })
           : await this.#loadDescriptorDocument(session, seed);
       }
+      const contentVersion = this.#savedContentVersion(doc);
       documents.adoptDocument(session.id, doc);
+      if (contentVersion) documents.restoreContentVersion(session.id, contentVersion);
       if (session.mode !== "slide" && session.collaboration) {
         documents.prepareDocumentForCollaboration(
           session.id,
@@ -2221,6 +2248,8 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     const migrated = migrateLegacyDocument(doc, id, seed);
     const seeded = isDocumentEmpty(doc);
     if (seeded) applyCanvasDocumentSeed(doc, id, seed);
+    const savedVersion = await readProviderVersion(provider);
+    if (savedVersion) this.#restoredContentVersions.set(doc, savedVersion);
     if (this.#coordinatorLease?.held && (
       migrated ||
       hasLegacyCellPlaneOperations(doc) ||
@@ -2237,6 +2266,12 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
       try {
         await waitForDocumentSync(nextProvider, nextDatabaseName);
         await persistProviderState(nextProvider, true);
+        const contentVersion = this.#savedContentVersion(doc);
+        if (contentVersion) {
+          const snapshot = Y.snapshot(compacted);
+          await writeProviderVersion(nextProvider, contentVersion, snapshot);
+          this.#restoredContentVersions.set(compacted, { version: contentVersion, snapshot });
+        }
       } catch (error) {
         await bestEffortDestroyProvider(nextProvider);
         compacted.destroy();
@@ -2258,6 +2293,18 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     this.#registerDocument(id, doc, provider);
     if (seeded) await persistProviderState(provider, true);
     return doc;
+  }
+
+  #savedContentVersion(doc: Y.Doc) {
+    const saved = this.#restoredContentVersions.get(doc);
+    return saved && Y.equalSnapshots(saved.snapshot, Y.snapshot(doc)) ? saved.version : undefined;
+  }
+
+  async #persistDocument(id: string, provider: IndexeddbPersistence, force: boolean) {
+    await persistProviderState(provider, force);
+    const registry = this.#registry;
+    if (provider.db && registry?.getDocument(id)?.doc === provider.doc)
+      await writeProviderVersion(provider, registry.getContentVersion(id), Y.snapshot(provider.doc));
   }
 
   #attachDocument(id: string, doc: Y.Doc) {
@@ -2322,7 +2369,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     if (persisted) {
       persisted.doc.off("update", persisted.updateListener);
       if (persisted.provider && this.#dirtyDocuments.has(id)) {
-        await persistProviderState(persisted.provider, false);
+        await this.#persistDocument(id, persisted.provider, false);
       }
       await persisted.provider?.destroy();
       this.#documents.delete(id);
@@ -2338,7 +2385,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     this.#documents.delete(id);
     persisted.doc.off("update", persisted.updateListener);
     if (persisted.provider && this.#dirtyDocuments.has(id)) {
-      await persistProviderState(persisted.provider, false);
+      await this.#persistDocument(id, persisted.provider, false);
     }
     await persisted.provider?.destroy();
     this.#dirtyDocuments.delete(id);
@@ -2352,7 +2399,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     if (persisted) {
       persisted.doc.off("update", persisted.updateListener);
       if (persisted.provider && this.#dirtyDocuments.has(id)) {
-        await persistProviderState(persisted.provider, false);
+        await this.#persistDocument(id, persisted.provider, false);
       }
       await persisted.provider?.destroy();
       this.#documents.delete(id);
@@ -2466,7 +2513,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
       const dirty = Array.from(this.#dirtyDocuments);
       void Promise.all(dirty.flatMap(([documentId]) => {
         const provider = this.#documents.get(documentId)?.provider;
-        return provider ? [persistProviderState(provider, false)] : [];
+        return provider ? [this.#persistDocument(documentId, provider, false)] : [];
       }))
         .then(() => {
           dirty.forEach(([documentId, revision]) => {
@@ -2602,6 +2649,11 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
         if ((this.#documentRevisions.get(id) ?? 0) !== candidate.baseRevision) {
           throw new Error(`Canvas checkpoint changed before commit: ${id}`);
         }
+        const contentVersion = registry.getContentVersion(id);
+        await writeProviderVersion(candidate.provider, contentVersion, Y.snapshot(candidate.doc));
+        if (registry.getDocument(id)?.doc !== current.doc ||
+            (this.#documentRevisions.get(id) ?? 0) !== candidate.baseRevision)
+          throw new Error(`Canvas checkpoint changed before commit: ${id}`);
         const previousGeneration = this.#documentGenerations.get(id) ?? 0;
         const previousRecordedGeneration =
           this.#previousDocumentGenerations.get(id);
@@ -2633,6 +2685,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
         candidate.committed = true;
         this.#registerDocument(id, candidate.doc, candidate.provider);
         registry.adoptDocument(id, candidate.doc);
+        registry.restoreContentVersion(id, contentVersion);
         await current.provider?.destroy();
         this.#dirtyDocuments.delete(id);
         const tail = this.#checkpointTails.get(id) ?? [];

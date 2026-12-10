@@ -2,8 +2,8 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import {
-  BoxRenderable, Renderable, RGBA, ScrollBoxRenderable,
-  TextRenderable, createCliRenderer, createTextAttributes, rgbToHex,
+  BoxRenderable, createTextAttributes, Renderable, RGBA, ScrollBoxRenderable,
+  TextRenderable, createCliRenderer, rgbToHex,
   type CliRenderer, type MouseEvent, type OptimizedBuffer,
 } from '@opentui/core';
 import { deriveContentNeutral, resolveContrastingColor } from '@chardesk/rendering/theme';
@@ -19,11 +19,21 @@ import { terminalKeyboardOptions } from '../../packages/terminal/src/inputModifi
 import { createTerminalClipboardPort } from '../../packages/terminal/src/clipboard.ts';
 import { ACTIVITY_FRAMES_PER_SECOND } from '../../packages/terminal/src/activityTiming.ts';
 import {
-  createReplayEffects, DEFAULT_TIMELINE_ZOOM, playheadColor,
-  TIMELINE_MIN_TICK_MS, timelineZoomSpan,
+  createReplayEffects, DEFAULT_TIMELINE_ZOOM, playheadColor, timelineZoomSpan,
 } from './replay-effects.ts';
-import { createRecordingDiscovery, createRecordingSearch, readRecording, removeReplayRecording, REPLAY_LIBRARY, setReplayArchived, versionAt, type ReplayActivity, type ReplayCall } from './replay-recording.ts';
+import { createRecordingDiscovery, createRecordingSearch, readRecording, removeReplayRecording, REPLAY_HEARTBEAT_MS, REPLAY_LIBRARY, REPLAY_STALE_MS, setReplayArchived, versionAt, type ReplayActivity, type ReplayCall } from './replay-recording.ts';
+import { manageInterruptedReplay, openLiveRecording, type LiveRecording } from './replay-live.ts';
+import { replayDetailAgent, replayDetailBounds, replayDetailRows, replayDetailTab, replayHistoricalReadText, replayActionDiff } from './replay-details.ts';
+import { replayRecordingTitle as recordingTitle, replayStatusText } from './replay-status.ts';
 import { ReplayTrackScroll } from './replay-scroll.ts';
+import {
+  formatReplayTime as formatTime, liveCellStart, liveTimelineColumn, paintReplayLane,
+  projectReplayActions, replayActionAgent, replayActionPick, replayActionStep, replayActionsAtColumn, replayActionTool,
+  replayActionViewport, replayCallInterval, replayCallTool, replayLiveCellDuration, replayPlayheadActionColumn, replayRuler,
+  replayTimelineGutter, replayTimelineKinds, replayTrackLabel,
+  resolveReplayAction, timelineColumn, timelineTimeAt,
+  replayZoomTrack, zoomedTimelineStart, type ReplayTimelineAction, type ReplayTrackAction,
+} from './replay-timeline.ts';
 import { ReplayWorkspaceStore, replayPlaybackRates as playbackRates } from './replay-workspace.ts';
 
 const { values } = parseArgs({
@@ -48,7 +58,7 @@ async function refreshRecords(signal?: AbortSignal) {
   const changed = next.length !== runs.length || next.some((record, index) => {
     const previous = runs[index];
     return record.directory !== previous?.directory || record.revision !== previous.revision ||
-      record.archived !== previous.archived;
+      record.archived !== previous.archived || record.live !== previous.live;
   });
   if (changed) {
     runs = next;
@@ -97,13 +107,32 @@ let projection = new CanvasHistoryProjection([]);
 const box = {
   position: 'absolute', flexDirection: 'column', zIndex: 2,
 } as const;
-const detail = new ScrollBoxRenderable(renderer, {
-  ...box, right: 1, top: 2, height: 10, width: 38, visible: false, zIndex: 3,
-  border: true, borderStyle: 'single', borderColor: canvas.colors.muted,
+const detail = new BoxRenderable(renderer, {
+  ...box, visible: false, zIndex: 3,
+  border: true, borderStyle: 'single', borderColor: canvas.colors.muted, focusedBorderColor: canvas.colors.accent,
   titleColor: canvas.colors.foreground,
   backgroundColor: canvas.colors.chrome,
 });
-const detailText = new TextRenderable(renderer, { width: '100%', wrapMode: 'word', paddingLeft: 1, paddingRight: 1 });
+detail.title = ' Action ';
+const detailTabs = new ScrollBoxRenderable(renderer, {
+  height: 1, flexShrink: 0, scrollX: true, scrollY: false,
+  contentOptions: { flexDirection: 'row' },
+  horizontalScrollbarOptions: { visible: false },
+  verticalScrollbarOptions: { visible: false },
+});
+const detailBody = new ScrollBoxRenderable(renderer, {
+  flexGrow: 1, minHeight: 0, scrollX: false,
+  horizontalScrollbarOptions: { visible: false },
+  verticalScrollbarOptions: { showArrows: false, width: 1, trackOptions: { foregroundColor: canvas.colors.foreground, backgroundColor: canvas.colors.chrome } },
+});
+const detailText = new TextRenderable(renderer, {
+  width: '100%', wrapMode: 'none', fg: canvas.colors.foreground,
+  onMouseDown: (event) => {
+    if (event.button !== 0) return;
+    const action = detailJumpRows.get(event.y - detailText.screenY);
+    if (action) jumpToAction(action);
+  },
+});
 const timeline = new BoxRenderable(renderer, {
   ...box, left: 0, top: 0, height: TIMELINE_CHROME_ROWS + 1, visible: false,
   backgroundColor: canvas.colors.chrome,
@@ -134,17 +163,11 @@ const speedButton = new TextRenderable(renderer, {
 const label = new TextRenderable(renderer, {
   flexShrink: 1, minWidth: 0, paddingRight: 1, truncate: true, fg: canvas.colors.muted,
 });
-const toolbarSpacer = new BoxRenderable(renderer, { flexGrow: 1, minWidth: 0 });
-const callsButton = new TextRenderable(renderer, {
-  width: 8, flexShrink: 0, content: '[Calls]', fg: canvas.colors.foreground,
-  attributes: createTextAttributes({ inverse: true }),
-  onMouseDown: (event) => {
-    if (event.button === 0) {
-      toggleCalls();
-      focusFloating(ruler);
-    }
-  },
+const liveButton = new TextRenderable(renderer, {
+  width: 10, flexShrink: 0, visible: false, fg: canvas.colors.foreground,
+  onMouseDown: (event) => { if (event.button === 0 && live && !live.interrupted) goLive(); },
 });
+const toolbarSpacer = new BoxRenderable(renderer, { flexGrow: 1, minWidth: 0 });
 const lanes = new ScrollBoxRenderable(renderer, {
   height: 1,
   scrollX: false,
@@ -167,28 +190,45 @@ let timelineStart = 0;
 let showing: number | undefined;
 let request = 0;
 let loading = false;
-let selected: ReplayCall | undefined;
+let selected: ReplayTimelineAction | undefined;
 let tracks: AgentLane[] = [];
+let actionRows = visibleActionRows();
 let disposePlaybackTick: (() => void) | undefined;
+let live: {
+  source: LiveRecording;
+  abort: AbortController;
+  following: boolean;
+  interrupted: boolean;
+  zoom: number;
+  visualEnd: number;
+} | undefined;
 let playbackRateIndex = playbackRates.indexOf(savedWorkspace.playbackRate);
 let playbackAnchor = { time: 0, clock: 0 };
 let followPlayback = true;
 let message = runs.length ? 'Choose a recording' : 'No recordings with Canvas history';
 let destroyed = false;
 let detailOpen = false;
+let detailGeometry: ReturnType<typeof replayDetailBounds>;
+let detailCopy = '';
+let detailAgent: string | undefined;
+let detailGroups = new Map<string, ReplayTimelineAction[]>();
+const detailButtons = new Map<string, TextRenderable>();
+const detailJumpRows = new Map<number, ReplayTimelineAction>();
+const historicalReadText = new WeakMap<ReplayActivity, string>();
+const mutationDiffs = new WeakMap<ReplayActivity, NonNullable<ReturnType<typeof replayActionDiff>>>();
 let currentRun: string | undefined;
 let lastOpened = savedWorkspace.lastRecording;
 let timelineOpen = savedWorkspace.timelineOpen;
-let showCalls = true;
 const safeText = (value: string) => value.replace(/\p{Cc}/gu, (char) => char === '\n' ? char : ' ');
 const duration = () => Math.max(1, end - start);
-const timelineSpan = () => timelineZoomSpan(duration(), zoom);
-const canZoom = () => timelineZoomSpan(duration(), 1) < duration();
-const timelineEnd = () => timelineStart + timelineSpan();
-const formatTime = (ms: number) => {
-  const seconds = Math.floor(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.${Math.floor(ms % 1000 / 100)}`;
-};
+const currentZoom = () => live?.zoom ?? zoom;
+const timelineSpan = () => live
+  ? Math.max(1, ruler.width - 2) * replayLiveCellDuration(live.zoom)
+  : timelineZoomSpan(duration(), zoom);
+const canZoom = () => Boolean(live) || timelineZoomSpan(duration(), 1) < duration();
+const timelineEnd = () => live
+  ? timelineStart + timelineSpan() + replayLiveCellDuration(live.zoom) - 1
+  : timelineStart + timelineSpan();
 
 function scrollbarColors() {
   const { colors, palette, canvasTheme } = canvas.appearance.getSnapshot();
@@ -204,27 +244,55 @@ function scrollbarColors() {
 const detachAppearance = canvas.appearance.subscribe(() => {
   const colors = canvas.colors;
   timeline.backgroundColor = colors.chrome;
+  detail.backgroundColor = colors.chrome;
+  detail.borderColor = colors.muted;
+  detail.focusedBorderColor = colors.accent;
+  detail.titleColor = colors.foreground;
+  detailText.fg = colors.foreground;
+  detailBody.verticalScrollBar.trackOptions = { foregroundColor: colors.foreground, backgroundColor: colors.chrome };
+  paintDetailTabs();
   playbackButton.fg = recording ? colors.foreground : colors.muted;
   speedButton.fg = playbackButton.fg;
   label.fg = colors.muted;
-  callsButton.fg = colors.foreground;
+  liveButton.fg = live?.following ? colors.danger : colors.foreground;
   lanes.verticalScrollBar.trackOptions = scrollbarColors();
+  for (const track of tracks) track.requestRender();
 });
 
-function timeColumn(timestamp: number, width: number) {
-  return Math.round((timestamp - timelineStart) / timelineSpan() * Math.max(0, width - 1));
+function playheadColumn(width: number) {
+  if (live?.following) return width - 1;
+  if (time < timelineStart || time > timelineEnd()) return -1;
+  if (!live) return timelineColumn(time, timelineStart, timelineSpan(), width);
+  const column = liveTimelineColumn(time, timelineStart, start, replayLiveCellDuration(live.zoom));
+  return column === width - 2 ? width - 1 : column;
 }
 
 function timeAtColumn(x: number, width: number) {
-  return timelineStart + Math.round(x * timelineSpan() / Math.max(1, width - 1));
+  if (live) {
+    const cellMs = replayLiveCellDuration(live.zoom);
+    return timelineStart + Math.min(x, Math.max(0, width - 2)) * cellMs;
+  }
+  return timelineTimeAt(x, timelineStart, timelineSpan(), width);
 }
 
 function positionTimeline(at: number) {
+  if (live) {
+    const cellMs = replayLiveCellDuration(live.zoom);
+    const last = liveCellStart(end, start, cellMs) - timelineSpan();
+    timelineStart = Math.max(Math.min(start, last), Math.min(last, liveCellStart(at, start, cellMs)));
+    return;
+  }
   timelineStart = Math.max(start, Math.min(end - timelineSpan(), at));
+}
+
+function followLivePlayhead() {
+  positionTimeline(end - timelineSpan());
+  seek(end);
 }
 
 function panTimeline(at: number) {
   if (!recording) return;
+  if (live?.following) stop();
   const previous = timelineStart;
   positionTimeline(Math.round(at));
   if (previous === timelineStart) return;
@@ -253,8 +321,8 @@ function seekPlayheadAtPointer(column: number, width: number) {
 
 function grabPlayhead(owner: Renderable, column: number, width: number) {
   cancelPlayheadDrag();
-  if (time < timelineStart || time > timelineEnd() || column < 0 || column >= width ||
-      column !== timeColumn(time, width)) return false;
+  const head = playheadColumn(width);
+  if (column < 0 || column >= width || column !== head) return false;
   playheadDrag = { owner, column, width, started: false };
   return true;
 }
@@ -262,12 +330,13 @@ function grabPlayhead(owner: Renderable, column: number, width: number) {
 function moveGrabbedPlayhead(owner: Renderable, column: number) {
   const drag = playheadDrag;
   if (drag?.owner !== owner) return false;
+  const target = timeAtColumn(Math.max(0, Math.min(drag.width - 1, column)), drag.width);
   if (!drag.started) {
     stop();
     drag.started = true;
   }
   drag.column = column;
-  seekPlayheadAtPointer(column, drag.width);
+  seek(target);
   playheadEdgeScroll.update({
     clientPoint: { x: column, y: 0 },
     getBounds: () => ({ left: 0, top: -1, width: drag.width - 1, height: 2 }),
@@ -294,6 +363,7 @@ function horizontalScroll(event: MouseEvent) {
 function scrollTimeline(event: MouseEvent) {
   const delta = horizontalScroll(event);
   if (!delta) return;
+  zoomSlider.endDrag();
   trackScroll.reset();
   event.stopPropagation();
   panByScroll(delta);
@@ -306,8 +376,8 @@ function scrollTrack(event: MouseEvent) {
     return;
   }
   const delta = horizontalScroll(event);
-  if (timelineSpan() >= duration()) {
-    if (delta) event.stopPropagation();
+  if (delta && timelineSpan() >= duration()) {
+    event.stopPropagation();
     return;
   }
   if (!trackScroll.handle(delta ? 'horizontal' : 'vertical', delta)) event.stopPropagation();
@@ -316,19 +386,14 @@ function scrollTrack(event: MouseEvent) {
 function setZoom(value: number) {
   if (!recording || !canZoom()) return;
   trackScroll.reset();
-  const anchorTime = time >= timelineStart && time <= timelineEnd()
-    ? time : timelineStart + timelineSpan() / 2;
-  const anchor = (anchorTime - timelineStart) / timelineSpan();
-  zoom = Math.max(0, Math.min(1, value));
-  positionTimeline(Math.round(anchorTime - anchor * timelineSpan()));
+  const next = Math.max(0, Math.min(1, value));
+  const previousSpan = timelineSpan();
+  if (live) live.zoom = next;
+  else zoom = next;
+  if (live?.following) followLivePlayhead();
+  else positionTimeline(zoomedTimelineStart(time, timelineStart, previousSpan, timelineSpan()));
   zoomSlider.requestRender();
   renderTimeline();
-}
-
-function rulerInterval(width: number) {
-  const target = Math.max(TIMELINE_MIN_TICK_MS, timelineSpan() * 10 / Math.max(1, width - 1));
-  const unit = 10 ** Math.floor(Math.log10(target));
-  return ([1, 2, 5, 10].find((step) => step * unit >= target) ?? 10) * unit;
 }
 
 class TimelineZoom extends Renderable {
@@ -338,13 +403,20 @@ class TimelineZoom extends Renderable {
     super(ctx, {
       height: 1, width: '28%', minWidth: 4, maxWidth: 34, flexShrink: 0, buffered: true,
       onMouseDown: (event) => {
-        if (event.button !== 0 || !recording || !canZoom()) return;
+        this.endDrag();
+        if (event.button !== 0 || !recording || !canZoom() || event.y !== this.screenY ||
+            event.x < this.screenX || event.x >= this.screenX + this.width) return;
         this.#dragging = true;
         this.dragTo(event.x);
         focusFloating(this);
       },
       onMouseDrag: (event) => {
-        if (this.#dragging) this.dragTo(event.x);
+        if (!this.#dragging) return;
+        if (event.y !== this.screenY) {
+          this.endDrag();
+          return;
+        }
+        this.dragTo(event.x);
       },
       onMouseUp: () => this.endDrag(),
       onMouseDragEnd: () => this.endDrag(),
@@ -364,10 +436,7 @@ class TimelineZoom extends Renderable {
     const { chrome, foreground, muted } = canvas.colors;
     buffer.clear(chrome);
     if (!recording || this.width < 1) return;
-    const thumb = Math.round(zoom * (this.width - 1));
-    buffer.drawText('━'.repeat(thumb) + '█', 0, 0, canZoom() ? foreground : muted, chrome);
-    if (thumb + 1 < this.width)
-      buffer.drawText('─'.repeat(this.width - thumb - 1), thumb + 1, 0, muted, chrome);
+    buffer.drawText(replayZoomTrack(currentZoom(), this.width), 0, 0, canZoom() ? foreground : muted, chrome);
   }
 }
 
@@ -379,8 +448,10 @@ class TimelineRuler extends Renderable {
       height: 1, flexGrow: 1, buffered: true,
       onMouseDown: (event) => {
         if (event.button !== 0 || !recording) return;
+        zoomSlider.endDrag();
         this.#press = {
-          x: event.x, start: timelineStart, dragged: false,
+          x: event.x, start: timelineStart,
+          dragged: false,
           head: grabPlayhead(this, event.x - this.screenX, this.width),
         };
         focusFloating(this);
@@ -395,51 +466,52 @@ class TimelineRuler extends Renderable {
           panTimeline(press.start + (press.x - event.x) * timelineSpan() / Math.max(1, this.width - 1));
       },
       onMouseUp: (event) => {
-        const press = this.#press;
-        this.#press = undefined;
-        releasePlayhead(this);
+        const press = this.#endPress();
         if (press && !press.dragged && event.x === press.x) {
+          const target = timeAtColumn(event.x - this.screenX, this.width);
           stop();
-          seek(timeAtColumn(event.x - this.screenX, this.width));
+          seek(target);
         }
       },
-      onMouseDragEnd: () => {
-        this.#press = undefined;
-        releasePlayhead(this);
-      },
+      onMouseDragEnd: () => this.#endPress(),
+      onMouseMove: () => this.#endPress(),
       onMouseScroll: scrollTimeline,
     });
     this.focusable = true;
+  }
+
+  #endPress() {
+    const press = this.#press;
+    this.#press = undefined;
+    releasePlayhead(this);
+    return press;
   }
 
   protected override renderSelf(buffer: OptimizedBuffer) {
     const { chrome, foreground, muted } = canvas.colors;
     buffer.clear(chrome);
     if (!recording || this.width < 1) return;
-    const interval = rulerInterval(this.width);
-    const marks = Array<string>(this.width).fill(' ');
-    const first = Math.ceil((timelineStart - start) / interval) * interval;
-    for (let offset = first; start + offset <= timelineEnd(); offset += interval) {
-      const x = timeColumn(start + offset, this.width);
-      const label = offset === 0 ? '0ms' : offset < 1000 ? `${offset}ms` : `${offset / 1000}s`;
-      const tick = `┃${label}`.slice(0, this.width - x);
-      for (let column = 0; column < tick.length; column++) marks[x + column] = tick[column]!;
-      const next = Math.min(this.width, timeColumn(start + offset + interval, this.width));
-      for (let mark = x + label.length + 2; mark < next; mark += 4)
-        marks[mark] = '·';
-    }
-    buffer.drawText(marks.join(''), 0, 0, muted, chrome);
-    if (time >= timelineStart && time <= timelineEnd())
-      buffer.drawText('┃', timeColumn(time, this.width), 0, foreground, chrome);
+    const { marks, head } = replayRuler(start, timelineStart, timelineSpan(), this.width, time, Boolean(live?.following),
+      live && replayLiveCellDuration(live.zoom));
+    buffer.drawText(marks, 0, 0, muted, chrome);
+    if (head >= 0) buffer.drawText('┃', head, 0, foreground, chrome);
   }
 }
 
 const ruler = new TimelineRuler(renderer);
 const zoomSlider = new TimelineZoom(renderer);
+
+function cancelTimelineGestures() {
+  zoomSlider.endDrag();
+  cancelPlayheadDrag();
+  trackScroll.reset();
+}
 renderer.root.add(canvas);
 renderer.root.add(timeline);
 renderer.root.add(detail);
-detail.add(detailText);
+detail.add(detailTabs);
+detail.add(detailBody);
+detailBody.add(detailText);
 timeline.add(playbackRow);
 timeline.add(axis);
 timeline.add(lanes);
@@ -447,32 +519,44 @@ playbackRow.add(playbackButton);
 playbackRow.add(label);
 playbackRow.add(speedButton);
 playbackRow.add(toolbarSpacer);
-playbackRow.add(callsButton);
+playbackRow.add(liveButton);
 playbackRow.add(zoomSlider);
 axis.add(rulerGutter);
 axis.add(ruler);
 axis.add(rulerEndGutter);
 
-function displayedActionRanges(call: ReplayCall) {
-  const historyThrough = recording?.historyThrough ?? Infinity;
-  if (showCalls)
-    return [{ start: call.startedAt, end: effects.actionEnd(call, historyThrough), animation: undefined }];
-  return effects.animationWindows(call.activityId).flatMap(({ activity, end }) =>
-    activity.timestamp > historyThrough ? [] :
-      [{ start: activity.timestamp, end: Math.min(end, historyThrough), animation: activity }]);
+function visibleActionRows() {
+  return replayTimelineKinds(settings.replayToolCalls, settings.replayTimelineAnimations);
+}
+
+function syncTrackLayout() {
+  actionRows = visibleActionRows();
+  laneStart = replayTimelineGutter(tracks.length, actionRows.includes('call'));
+  rulerGutter.width = laneStart;
+  for (const track of tracks) {
+    track.height = actionRows.length;
+    track.visible = actionRows.length > 0;
+  }
+}
+
+function roleInk(background: RGBA) {
+  return RGBA.fromHex(resolveContrastingColor('#ffffff', rgbToHex(background), 4.5));
 }
 
 class AgentLane extends Renderable {
-  #press?: { x: number; head: boolean; dragged: boolean };
+  #press?: { x: number; row: number; head: boolean; dragged: boolean };
+  #paintedCells?: string;
+  readonly #calls: ReplayCall[] = [];
+  readonly #callsByActivity = new Map<number, ReplayCall>();
 
-  constructor(ctx: CliRenderer, readonly agentId: string, readonly calls: readonly ReplayCall[]) {
+  constructor(ctx: CliRenderer, readonly agentId: string, calls: readonly ReplayCall[]) {
     super(ctx, {
-      height: 1, width: '100%', buffered: true,
+      height: actionRows.length, width: '100%', buffered: true, visible: actionRows.length > 0,
       onMouseDown: (event) => {
         if (event.button !== 0) return;
         const x = this.trackX(event);
         const head = grabPlayhead(this, x, this.width - laneStart);
-        this.#press = x < -laneStart ? undefined : { x, head, dragged: false };
+        this.#press = { x, row: event.y - this.screenY, head, dragged: false };
       },
       onMouseDrag: (event) => {
         const press = this.#press;
@@ -483,28 +567,37 @@ class AgentLane extends Renderable {
         press.dragged = true;
       },
       onMouseUp: (event) => {
-        const press = this.#press;
-        this.#press = undefined;
-        releasePlayhead(this);
-        if (press && !press.dragged && press.x === this.trackX(event)) {
+        const press = this.#endPress();
+        if (press && !press.dragged && press.x === this.trackX(event) && press.row === event.y - this.screenY) {
           if (press.x < 0) this.toggleVisibility();
-          else this.pick(press.x);
+          else this.pick(press.x, press.row);
         }
       },
-      onMouseDragEnd: () => {
-        this.#press = undefined;
-        releasePlayhead(this);
-      },
+      onMouseDragEnd: () => this.#endPress(),
+      onMouseMove: () => this.#endPress(),
       onMouseScroll: scrollTrack,
     });
+    for (const call of calls) this.addCall(call);
+  }
+
+  addCall(call: ReplayCall) {
+    this.#calls.push(call);
+    if (call.activityId !== undefined) this.#callsByActivity.set(call.activityId, call);
+  }
+
+  #endPress() {
+    const press = this.#press;
+    this.#press = undefined;
+    releasePlayhead(this);
+    return press;
   }
 
   trackX(event: MouseEvent) {
     return event.x - this.screenX - laneStart;
   }
 
-  column(at: number) {
-    return timeColumn(at, this.width - laneStart);
+  #headColumn() {
+    return playheadColumn(this.width - laneStart);
   }
 
   toggleVisibility() {
@@ -513,23 +606,69 @@ class AgentLane extends Renderable {
     canvas.requestRender();
   }
 
-  pick(x: number) {
-    const matches = this.calls.flatMap((call) => {
-      const columns = this.actionColumns(call).findLast(({ left, right }) => left <= x && x <= right);
-      return columns ? [{ call, animation: columns.animation }] : [];
-    });
-    const picked = matches.findIndex(({ call }) => call === selected);
-    const choice = picked < 0 ? matches.at(-1) : matches[(picked + 1) % matches.length];
-    if (choice && choice.call.status !== 'failed') jumpToCall(choice.call, true, choice.animation);
+  actions(kind: ReplayTimelineAction['kind']): ReplayTimelineAction[] {
+    if (kind === 'call') {
+      return this.#calls.map(call => replayCallInterval(call, live ? end : undefined));
+    }
+    return effects.animationIntervals(this.agentId, recording?.historyThrough)
+      .map(animation => {
+        const { activityId } = animation.activity;
+        const call = activityId === undefined ? undefined : this.#callsByActivity.get(activityId);
+        return { kind: 'animation', animation, start: animation.start, end: animation.end, sourceTool: call && replayCallTool(call) };
+      });
   }
 
-  actionColumns(call: ReplayCall) {
-    return displayedActionRanges(call).filter(({ start, end }) => end >= timelineStart && start <= timelineEnd())
-      .map(({ start, end, animation }) => ({
-        left: this.column(Math.max(timelineStart, start)),
-        right: this.column(Math.min(timelineEnd(), end)),
-        animation,
-      }));
+  pick(x: number, row: number) {
+    const kind = actionRows[row];
+    if (!kind) return;
+    const pick = replayActionPick(this.#actionsAtColumn(kind, x));
+    if (pick?.kind === 'action') jumpToAction(pick.action);
+    else if (pick?.kind === 'column') {
+      stop();
+      detailAgent = this.agentId;
+      selected = undefined;
+      if (x === this.#playheadActionColumn()) renderTimeline();
+      else seekPlayheadAtPointer(x, this.width - laneStart);
+      updateStatus();
+      if (!detailOpen) focusFloating(ruler);
+    }
+  }
+
+  #playheadActionColumn() {
+    return replayPlayheadActionColumn(this.#headColumn(), this.width - laneStart, Boolean(live));
+  }
+
+  actionsAtPlayhead() {
+    const column = this.#playheadActionColumn();
+    return column < 0 ? [] : actionRows.flatMap(kind => this.#actionsAtColumn(kind, column));
+  }
+
+  #actionsAtColumn(kind: ReplayTimelineAction['kind'], column: number) {
+    return replayActionsAtColumn(this.projectedActions(kind), column);
+  }
+
+  projectedActions(kind: ReplayTimelineAction['kind']) {
+    const session = live;
+    return projectReplayActions(this.actions(kind), {
+      left: timelineStart, span: timelineSpan(), width: this.width - laneStart,
+      live: session ? {
+        origin: start, time: session.following ? time : timelineStart + timelineSpan(),
+        cellMs: replayLiveCellDuration(session.zoom), through: session.following ? time : timelineEnd(),
+      } : undefined,
+    });
+  }
+
+  #visibleActions() {
+    return actionRows.map(kind => this.projectedActions(kind).map(action => replayTrackLabel(action, Boolean(live?.interrupted))));
+  }
+
+  #paintKey(actions: readonly ReplayTrackAction[][]) {
+    return JSON.stringify([this.width, laneStart, this.#headColumn(), live?.following, timelineStart === start,
+      hiddenAgents.has(this.agentId), actions]);
+  }
+
+  refreshLive() {
+    if (this.#paintedCells !== this.#paintKey(this.#visibleActions())) this.requestRender();
   }
 
   protected override renderSelf(buffer: OptimizedBuffer) {
@@ -539,55 +678,51 @@ class AgentLane extends Renderable {
     const visible = !hiddenAgents.has(this.agentId);
     const { number, color } = effects.agentPresentation(this.agentId);
     const ink = visible ? color : scrollbarColors().backgroundColor;
-    const textColor = RGBA.fromHex(resolveContrastingColor('#ffffff', rgbToHex(ink), 4.5));
-    const head = this.column(time);
-    let insideRange = false;
-    let originInsideRange = false;
+    const textColor = roleInk(ink);
+    const head = this.#headColumn();
     buffer.drawText(`${visible ? '◉' : '○'} ${number}`, 0, 0, visible ? color : muted, background);
-    for (const call of this.calls) {
-      const tag = safeText(call.tool.replace(/^canvas_/, ''));
-      for (const { left, right } of this.actionColumns(call)) {
-        const width = right - left + 1;
-        if (left <= head && head <= right) insideRange = true;
-        if (left === 0) originInsideRange = true;
-        buffer.fillRect(left + laneStart, 0, width, 1, ink);
-        const label = call.status === 'failed' ? (tag.length + 2 <= width ? `× ${tag}` : '×') : tag;
-        if (label.length <= width)
-          buffer.drawText(label, left + laneStart + Math.floor((width - label.length) / 2), 0, textColor, ink);
-      }
-    }
-    if (timelineStart === start) {
-      const line = originInsideRange ? playheadColor(ink) : muted;
-      buffer.drawText('┃', laneStart, 0, line, originInsideRange ? ink : background);
-    }
-    if (time >= timelineStart && time <= timelineEnd()) {
-      const line = insideRange ? playheadColor(ink) : foreground;
-      buffer.drawText('┃', laneStart + head, 0, line, insideRange ? ink : background);
+    const actions = this.#visibleActions();
+    this.#paintedCells = live ? this.#paintKey(actions) : undefined;
+    for (const [row, rowActions] of actions.entries()) {
+      if (actionRows[0] === 'call')
+        buffer.drawText(actionRows[row] === 'call' ? 'Tool' : 'Anim', laneStart - 5, row, muted, background);
+      paintReplayLane(rowActions, {
+        gutter: laneStart, head, live: Boolean(live), showOrigin: timelineStart === start,
+      }, {
+        range: ink, label: textColor, accent: playheadColor(ink), muted, foreground, background,
+      }, (text, x, fg, bg) => buffer.drawText(text, x, row, fg, bg),
+      (x, width, color) => buffer.fillRect(x, row, width, 1, color));
     }
   }
 }
 
 function updateStatus() {
-  const evidence = recording?.historyThrough !== undefined
-      ? time > recording.historyThrough ? 'Canvas history ends before this point' : 'Partial reconstruction' :
-    recording?.evidence === 'reconstructed'
-      ? recording.initialViewport ? 'Reconstructed · Regional starting snapshot' : 'Reconstructed' :
-      recording?.evidence === 'simulated' ? 'Simulated demo' :
-      recording?.evidence === 'history unavailable' ? 'Action log only · No Canvas frames' : '';
-  const action = selected?.tool.replace(/^canvas_/, '');
-  canvas.viewStatus.set({ id: 'replay-status', text: safeText([message || action, evidence].filter(Boolean).join('   ·   ')),
+  canvas.viewStatus.set({ id: 'replay-status', text: replayStatusText(recording, time, message, selected && replayActionTool(selected)),
     onPick: selected ? showDetails : undefined });
-  playbackButton.content = disposePlaybackTick ? '[Pause]' : '[Play]';
+  playbackButton.content = disposePlaybackTick || live?.following ? '[Pause]' : '[Play]';
   playbackButton.fg = recording ? canvas.colors.foreground : canvas.colors.muted;
   speedButton.fg = playbackButton.fg;
   updateTimeLabel();
 }
 
 function updateTimeLabel() {
-  label.content = recording ? `${formatTime(time - start)} / ${formatTime(end - start)}` : '';
+  const following = Boolean(live?.following);
+  label.content = !recording ? '' : live
+    ? formatTime(time - start, !following) + (following ? '' : `  −${formatTime(Math.max(0, end - time))}`)
+    : `${formatTime(time - start)} / ${formatTime(end - start)}`;
+  liveButton.visible = Boolean(live);
+  liveButton.content = live?.interrupted ? 'Interrupted' : following ? 'LIVE' : '[Go Live]';
+  liveButton.width = live?.interrupted ? 12 : following ? 5 : 10;
+  liveButton.fg = following ? canvas.colors.danger : canvas.colors.foreground;
+  speedButton.visible = !following;
 }
 
 function stop() {
+  if (live?.following) {
+    live.following = false;
+    zoomSlider.requestRender();
+    renderTimeline();
+  }
   disposePlaybackTick?.();
   disposePlaybackTick = undefined;
   updateStatus();
@@ -600,23 +735,21 @@ function loadFrame(index: number) {
 }
 
 function locateAction(bounds: NonNullable<ReplayCall['bounds']>) {
-  const area = canvas.canvasBounds;
-  const { x: left, y: top } = area;
-  let right = left + area.width;
-  if (detail.visible) right = Math.max(left + 1, detail.screenX - canvas.screenX);
-  const x = left + Math.max(0, Math.floor((right - left - bounds.width) / 2));
-  const y = top + Math.max(0, Math.floor((area.height - bounds.height) / 2));
-  model.viewport = { ...model.viewport, x: bounds.x - (x - area.x), y: bounds.y - (y - area.y) };
+  model.viewport = { ...model.viewport, ...replayActionViewport(canvas.canvasBounds, bounds, detailGeometry) };
 }
 
 function seek(target: number, locate?: ReplayCall['bounds'], exactVersion?: number) {
+  const previous = time;
   time = Math.min(end, Math.max(start, Math.round(target)));
-  if ((!disposePlaybackTick || followPlayback) && (time < timelineStart || time > timelineEnd()))
+  const clearSelection = selected && time !== previous;
+  if (clearSelection) selected = undefined;
+  if (!live?.following && (!disposePlaybackTick || followPlayback) && (time < timelineStart || time > timelineEnd()))
     positionTimeline(time - Math.floor(timelineSpan() / 2));
   effects.seek(time);
   const beyondHistory = recording?.historyThrough !== undefined && time > recording.historyThrough;
   const index = beyondHistory ? -1 : exactVersion ?? versionAt(recording?.versions ?? [], time);
   if (index !== showing) loadFrame(index);
+  else if (clearSelection) updateStatus();
   if (locate) locateAction(locate);
   canvas.requestRender();
   updateTimeLabel();
@@ -625,60 +758,175 @@ function seek(target: number, locate?: ReplayCall['bounds'], exactVersion?: numb
 
 function renderTimeline() {
   ruler.requestRender();
-  for (const track of tracks) track.requestRender();
+  for (const track of tracks) {
+    if (live) track.refreshLive();
+    else track.requestRender();
+  }
+  if (detailOpen) refreshDetails();
 }
 function toggleCalls() {
-  showCalls = !showCalls;
-  callsButton.attributes = createTextAttributes({ inverse: showCalls });
-  renderTimeline();
+  settings.setReplayToolCalls(!settings.replayToolCalls);
 }
-function selectCall(call: ReplayCall) {
-  selected = call;
+function jumpToAction(action: ReplayTimelineAction) {
+  stop();
+  const target = resolveReplayAction(recording?.versions ?? [], action);
+  detailAgent = replayActionAgent(action);
+  seek(target.time, target.bounds, target.version);
+  selected = action;
   message = '';
   if (detailOpen) showDetails();
   else if (timelineOpen) focusFloating(ruler);
   updateStatus();
 }
 
-function jumpToCall(call: ReplayCall, locateAnimation = false, animation?: ReplayActivity) {
-  stop();
-  const versions = recording?.versions ?? [];
-  const activity = animation ?? (call.activityId === undefined ? undefined :
-    recording?.activities?.findLast((entry) => entry.activityId === call.activityId));
-  const committed = call.activityId === undefined ? -1 :
-    versions.findLastIndex((entry) => entry.actor.activityId === call.activityId);
-  const observed = versions.findIndex((entry) => entry.version === activity?.event.version);
-  const version = observed >= 0 ? observed : committed;
-  const timestamp = locateAnimation && activity
-    ? Math.max(activity.timestamp, versions[version]?.timestamp ?? start)
-    : versions[committed]?.timestamp ?? activity?.timestamp ?? call.endedAt;
-  if (versions.length)
-    seek(timestamp, call.bounds ?? activity?.event.bounds, version < 0 ? undefined : version);
-  selectCall(call);
+function refreshDetails() {
+  if (!detailGeometry) return;
+  const groups = new Map<string, ReplayTimelineAction[]>();
+  for (const track of tracks) {
+    const actions = track.actionsAtPlayhead();
+    if (actions.length) groups.set(track.agentId, actions);
+  }
+  const ids = [...groups.keys()];
+  const currentIds = [...detailButtons.keys()];
+  const tabsChanged = ids.length !== currentIds.length || ids.some((id, index) => id !== currentIds[index]);
+  if (tabsChanged) {
+    for (const button of detailButtons.values()) button.destroy();
+    detailButtons.clear();
+    for (const id of ids) {
+      const { number, color } = effects.agentPresentation(id);
+      const tab = replayDetailTab(number, false, color, color, canvas.colors.chrome);
+      const button = new TextRenderable(renderer, {
+        content: tab.label, width: tab.width, flexShrink: 0,
+        onMouseDown: (event) => {
+          if (event.button !== 0) return;
+          setDetailAgent(id);
+          focusFloating(detailBody);
+        },
+      });
+      detailButtons.set(id, button);
+      detailTabs.add(button);
+    }
+  }
+  detailTabs.visible = ids.length > 0;
+  detailGroups = groups;
+  setDetailAgent(replayDetailAgent(ids, detailAgent), tabsChanged);
+}
+
+function paintDetailTabs() {
+  const { chrome } = canvas.colors;
+  for (const [agent, button] of detailButtons) {
+    const { number, color } = effects.agentPresentation(agent);
+    const tab = replayDetailTab(number, agent === detailAgent, color, roleInk(color), chrome);
+    button.fg = tab.foreground;
+    button.bg = tab.background;
+    button.attributes = createTextAttributes({ bold: tab.bold });
+  }
+}
+
+function setDetailAgent(id: string | undefined, tabsChanged = false) {
+  if (!detailGeometry) return;
+  const changed = id !== detailAgent;
+  detailAgent = id;
+  if (changed || tabsChanged) paintDetailTabs();
+  const button = id && detailButtons.get(id);
+  if (button && (changed || tabsChanged)) detailTabs.scrollChildIntoView(button);
+  const rows = replayDetailRows(id ? detailGroups.get(id) ?? [] : [], {
+    start, time, width: detailGeometry.width - 3, atPlayhead: canvas.t('At playhead'),
+    empty: canvas.t('No actions in this column'), live: live && { interrupted: live.interrupted, end },
+    historicalRead: {
+      label: canvas.t('Historical content'),
+      unavailable: canvas.t('Historical version unavailable'),
+      empty: canvas.t('Empty range'),
+      read(activity) {
+        const cached = historicalReadText.get(activity);
+        if (cached !== undefined) return cached;
+        const text = replayHistoricalReadText(recording?.versions ?? [], activity);
+        if (text !== undefined) historicalReadText.set(activity, text);
+        return text;
+      },
+    },
+    diff: {
+      before: canvas.t('Before'),
+      after: canvas.t('After'),
+      empty: canvas.t('Empty range'),
+      clipped: canvas.t('Preview clipped'),
+      read(activity) {
+        const cached = mutationDiffs.get(activity);
+        if (cached) return cached;
+        const diff = replayActionDiff(recording?.versions ?? [], activity);
+        if (diff) mutationDiffs.set(activity, diff);
+        return diff;
+      },
+    },
+    history: {
+      show: canvas.t('Show version'),
+      preview: canvas.t('Revert preview'),
+      unavailable: canvas.t('Historical version unavailable'),
+    },
+  });
+  detailJumpRows.clear();
+  for (const [index, row] of rows.entries()) if (row.action) detailJumpRows.set(index, row.action);
+  const copy = rows.map(row => row.text).join('\n');
+  if (changed || copy !== detailCopy) detailBody.scrollTo(0);
+  if (copy !== detailCopy) {
+    detailCopy = copy;
+    detailText.content = copy;
+  }
+}
+
+function moveDetailAgent(direction: -1 | 1) {
+  const ids = [...detailGroups.keys()];
+  if (detailAgent && ids.length > 1) {
+    setDetailAgent(replayDetailAgent(ids, detailAgent, direction));
+  }
 }
 
 function showDetails() {
-  if (!selected) return;
-  const { tool, status, bounds, details, startedAt, endedAt } = selected;
-  const range = bounds ? `(${bounds.x}, ${bounds.y})   ${bounds.width} × ${bounds.height}` : '';
-  const summary = [tool.replace(/^canvas_/, ''), status, range].filter(Boolean).join(' · ');
-  const fields = details && typeof details === 'object' ? Object.entries(details)
-    .filter(([, value]) => value !== null && value !== undefined)
-    .map(([label, value]) => `${label[0]!.toUpperCase()}${label.slice(1)}\n${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}`) : [];
-  const toolTime = `Tool time   ${startedAt - start}–${endedAt - start} ms`;
+  if (!recording || loading || !timelineOpen || canvas.panel) return;
+  stop();
   detailOpen = true;
-  detailText.content = safeText([summary, toolTime, ...fields].join('\n\n'));
-  detail.title = ' Action ';
-  detail.width = Math.max(20, Math.min(48, Math.floor(renderer.width * 0.5)));
-  detail.scrollTo(0);
-  detail.visible = true;
-  focusFloating(detail);
+  detail.title = ` ${canvas.t('Action')} `;
+  setDetailBounds(replayDetailBounds(canvas.viewportLayout));
+  refreshDetails();
+  detailBody.scrollTo(0);
+  if (detailGeometry) focusFloating(detailBody);
+  canvas.requestRender();
+}
+
+function setDetailBounds(bounds: ReturnType<typeof replayDetailBounds>) {
+  const widthChanged = bounds?.width !== detailGeometry?.width;
+  detailGeometry = bounds;
+  if (bounds) {
+    if (detail.left !== bounds.x) detail.left = bounds.x;
+    if (detail.top !== bounds.y) detail.top = bounds.y;
+    if (detail.width !== bounds.width) detail.width = bounds.width;
+    if (detail.height !== bounds.height) detail.height = bounds.height;
+  }
+  if (detail.visible !== Boolean(bounds)) detail.visible = Boolean(bounds);
+  return widthChanged;
 }
 
 function dismissPanel(restoreFocus = true) {
-  detail.visible = false;
   detailOpen = false;
-  if (restoreFocus) canvas.focus();
+  setDetailBounds(undefined);
+  canvas.requestRender();
+  if (restoreFocus) {
+    if (timelineOpen && ruler.visible) focusFloating(ruler);
+    else canvas.focus();
+  }
+}
+
+function toggleDetails() {
+  if (detailOpen) dismissPanel();
+  else {
+    if (!timelineOpen) {
+      toggleTimeline();
+      lanes.afterLayout(() => {
+        if (detailOpen) refreshDetails();
+      });
+    }
+    showDetails();
+  }
 }
 
 function focusFloating(control: Renderable) {
@@ -688,8 +936,7 @@ function focusFloating(control: Renderable) {
 }
 
 function toggleTimeline() {
-  cancelPlayheadDrag();
-  trackScroll.reset();
+  cancelTimelineGestures();
   timelineOpen = !timelineOpen;
   timeline.visible = canvas.viewportLayout.timeline !== null;
   if (timelineOpen) focusFloating(ruler);
@@ -699,11 +946,26 @@ function toggleTimeline() {
 
 function togglePlayback() {
   if (!recording || loading) return;
-  if (disposePlaybackTick) stop();
+  if (disposePlaybackTick || live?.following) stop();
   else {
+    if (detailOpen) dismissPanel();
+    if (live && time >= end) {
+      if (!live.interrupted) goLive();
+      return;
+    }
     if (time === end) seek(start);
     playUntil(end);
   }
+}
+
+function goLive() {
+  if (!live || live.interrupted) return;
+  if (detailOpen) dismissPanel();
+  stop();
+  live.following = true;
+  zoomSlider.requestRender();
+  followLivePlayhead();
+  updateStatus();
 }
 
 function playUntil(until: number) {
@@ -721,7 +983,7 @@ function playbackTimeAt(clock: number) {
 }
 
 function cyclePlaybackRate() {
-  if (!recording) return;
+  if (!recording || live?.following) return;
   if (disposePlaybackTick) {
     const clock = renderer.clock.now();
     playbackAnchor = { time: playbackTimeAt(clock), clock };
@@ -740,26 +1002,122 @@ function rememberWorkspace() {
     playheadOffset: time - start,
     canvasX: model.viewport.x,
     canvasY: model.viewport.y,
-    timelineOffset: Math.round(timelineStart - start),
+    timelineOffset: Math.max(0, Math.round(timelineStart - start)),
     zoom,
     version: showing === undefined ? undefined : recording.versions[showing]?.version,
   } : undefined);
 }
 
+function addLiveTracks(calls: readonly ReplayCall[], activities: readonly ReplayActivity[]) {
+  const ensureTrack = (id: string) => {
+    let track = tracks.find(({ agentId }) => agentId === id);
+    if (!track) {
+      track = new AgentLane(renderer, id, []);
+      tracks.push(track);
+      lanes.add(track);
+    }
+    return track;
+  };
+  const previousCount = tracks.length;
+  for (const call of calls) ensureTrack(call.agentId).addCall(call);
+  for (const { event } of activities) {
+    if (effects.animationIntervals(event.agent.id).length) ensureTrack(event.agent.id);
+  }
+  if (tracks.length !== previousCount) {
+    syncTrackLayout();
+    message = '';
+    updateStatus();
+    canvas.requestRender();
+  }
+}
+
+function advanceLive() {
+  if (!live) return;
+  const now = Date.now();
+  const interrupted = now - live.source.at >= REPLAY_STALE_MS;
+  const lostFollow = interrupted && live.following;
+  if (lostFollow) stop();
+  live.interrupted = interrupted;
+  end = Math.max(start, interrupted ? live.source.at : now);
+  if (live.following) {
+    followLivePlayhead();
+  } else if (lostFollow) seek(end);
+  else {
+    updateTimeLabel();
+    renderTimeline();
+  }
+}
+
+async function watchLive(session: NonNullable<typeof live>, offset: number) {
+  const { source, abort } = session;
+  const dispose = renderer.onAnimationTick(ACTIVITY_FRAMES_PER_SECOND, () => {
+    if (live === session && session.following) advanceLive();
+  });
+  try {
+    while (!abort.signal.aborted) {
+      const archived = await source.archived();
+      const added = await source.refresh(abort.signal);
+      if (abort.signal.aborted) return;
+      const activities = source.recording.activities!;
+      const appended = activities.slice(offset);
+      session.visualEnd = Math.max(session.visualEnd,
+        effects.appendEvents(appended, added.map(({ agentId }) => agentId)));
+      addLiveTracks(added, appended);
+      offset = activities.length;
+      if (archived) {
+        live = undefined;
+        zoomSlider.requestRender();
+        source.recording.recordedThrough = source.at;
+        end = Math.max(start, source.at, session.visualEnd, source.recording.versions.at(-1)?.timestamp ?? start);
+        if (session.following) positionTimeline(end - timelineSpan());
+        seek(session.following ? end : time);
+        updateStatus();
+        return;
+      }
+      advanceLive();
+      if (!session.following) {
+        const version = versionAt(source.recording.versions, time);
+        if (showing !== version) loadFrame(version);
+      }
+      await delay(session.interrupted ? REPLAY_HEARTBEAT_MS : 100, undefined, { signal: abort.signal, ref: false });
+    }
+  } catch (error) {
+    if (!abort.signal.aborted) {
+      stop();
+      session.interrupted = true;
+      end = Math.max(start, source.at);
+      message = safeText(String(error));
+      updateStatus();
+      renderTimeline();
+    }
+  } finally {
+    dispose();
+    await source.close();
+  }
+}
+
 async function open(directory: string, signal?: AbortSignal) {
   rememberWorkspace();
-  cancelPlayheadDrag();
-  trackScroll.reset();
+  cancelTimelineGestures();
   const id = ++request;
   loading = true;
   stop();
   message = 'Loading recording…';
   updateStatus();
+  let incoming: LiveRecording | undefined;
   try {
-    const [next, savedView] = await Promise.all([
-      readRecording(directory),
-      state.readRecording(directory),
-    ]);
+    try {
+      incoming = await openLiveRecording(directory);
+      if (incoming && await incoming.archived()) {
+        await incoming.close();
+        incoming = undefined;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    await incoming?.refresh(signal);
+    const savedView = await state.readRecording(directory);
+    const next = incoming?.recording ?? await readRecording(directory);
     if (id !== request || destroyed) return false;
     if (signal?.aborted) {
       message = '';
@@ -767,6 +1125,8 @@ async function open(directory: string, signal?: AbortSignal) {
       return false;
     }
     canvas.cancelGesture();
+    live?.abort.abort();
+    live = undefined;
     const visualEnd = effects.setEvents(next.activities ?? [], next.calls.map(({ agentId }) => agentId));
     currentRun = directory;
     lastOpened = directory;
@@ -774,13 +1134,15 @@ async function open(directory: string, signal?: AbortSignal) {
     const previousProjection = projection;
     projection = new CanvasHistoryProjection(recording.versions);
     selected = undefined;
+    detailAgent = undefined;
     dismissPanel(false);
-    canvas.filename = safeText(recording.title);
+    canvas.filename = recordingTitle(recording.title);
     canvas.viewStatus.set({ id: 'replay-run', text: canvas.filename, align: 'right', tone: 'muted' });
     showing = undefined;
-    start = recording.versions[0]?.timestamp ?? recording.calls[0]?.startedAt ?? 0;
+    start = recording.versions[0]?.timestamp ?? recording.calls[0]?.startedAt ??
+      recording.activities?.[0]?.timestamp ?? 0;
     end = Math.max(recording.versions.at(-1)?.timestamp ?? start,
-      Math.min(visualEnd, recording.historyThrough ?? Infinity));
+      Math.min(visualEnd, recording.historyThrough ?? Infinity), recording.recordedThrough ?? start);
     const agents = new Map<string, ReplayCall[]>();
     for (const call of recording.calls) {
       start = Math.min(start, call.startedAt);
@@ -789,16 +1151,20 @@ async function open(directory: string, signal?: AbortSignal) {
       if (entries) entries.push(call);
       else agents.set(call.agentId, [call]);
     }
+    for (const { event, timestamp } of recording.activities ?? []) {
+      start = Math.min(start, timestamp);
+      if (!agents.has(event.agent.id) && effects.animationIntervals(event.agent.id, recording.historyThrough).length)
+        agents.set(event.agent.id, []);
+    }
     hiddenAgents.clear();
     zoom = savedView?.zoom ?? DEFAULT_TIMELINE_ZOOM;
     timelineStart = start;
     zoomSlider.requestRender();
-    laneStart = 2 + Math.max(3, String(agents.size).length);
-    rulerGutter.width = laneStart;
     for (const track of tracks) track.destroy();
     tracks = Array.from(agents, ([agentId, calls]) => new AgentLane(renderer, agentId, calls));
     for (const track of tracks) lanes.add(track);
-    message = recording.calls.length ? '' : 'No actions recorded';
+    syncTrackLayout();
+    message = tracks.length ? '' : 'No actions recorded';
     updateStatus();
     const version = savedView?.version
       ? recording.versions.findIndex((entry) => entry.version === savedView.version)
@@ -815,6 +1181,21 @@ async function open(directory: string, signal?: AbortSignal) {
     } else if (initial) model.viewport = { ...model.viewport, x: initial[0], y: initial[1] };
     else model.commands.focusContent();
     canvas.focus();
+    if (incoming) {
+      const interrupted = Date.now() - incoming.at >= REPLAY_STALE_MS;
+      end = Math.max(start, interrupted ? incoming.at : Date.now());
+      live = {
+        source: incoming, abort: new AbortController(), following: false, interrupted,
+        zoom: DEFAULT_TIMELINE_ZOOM, visualEnd,
+      };
+      if (!interrupted) goLive();
+      else {
+        positionTimeline(time - timelineSpan());
+        updateStatus();
+      }
+      void watchLive(live, next.activities?.length ?? 0);
+      incoming = undefined;
+    }
     return true;
   } catch (error) {
     if (id !== request || destroyed) return false;
@@ -823,6 +1204,7 @@ async function open(directory: string, signal?: AbortSignal) {
     if (signal && !signal.aborted) throw error;
     return false;
   } finally {
+    await incoming?.close();
     if (id === request) {
       loading = false;
       if (!destroyed) rememberWorkspace();
@@ -833,14 +1215,14 @@ async function open(directory: string, signal?: AbortSignal) {
 const rulerHasFocus = () => ruler.focused || zoomSlider.focused;
 
 function moveTimelineFocus(backward: boolean) {
-  if (detail.focused) dismissPanel();
+  if (detailBody.focused) moveDetailAgent(backward ? -1 : 1);
   else if (ruler.focused && !backward) zoomSlider.focus();
   else if (zoomSlider.focused && backward) ruler.focus();
   else canvas.focus();
 }
 
 function stepTimeline(direction: -1 | 1, pan = false) {
-  if (zoomSlider.focused) setZoom(zoom + direction * 0.1);
+  if (zoomSlider.focused) setZoom(currentZoom() + direction * 0.1);
   else if (pan) panTimeline(timelineStart + direction * timelineSpan() / 8);
   else {
     stop();
@@ -850,43 +1232,47 @@ function stepTimeline(direction: -1 | 1, pan = false) {
 
 function stepAction(direction: -1 | 1) {
   if (!recording) return;
-  const calls = showCalls ? recording.calls : recording.calls.filter((call) => displayedActionRanges(call).length > 0);
-  const current = selected ? calls.indexOf(selected) : -1;
-  const index = current >= 0 ? current + direction :
-    direction > 0 ? calls.findIndex((call) => call.startedAt >= time) :
-      calls.findLastIndex((call) => call.startedAt <= time);
-  const call = calls[index];
-  if (call) jumpToCall(call);
+  const actions = tracks.flatMap(track => actionRows.flatMap(kind => track.actions(kind)));
+  const action = replayActionStep(actions, selected, time, direction);
+  if (action) jumpToAction(action);
 }
 
 canvas.replay = {
-  frame: (viewport, source) => effects.frame(viewport, source, hiddenAgents),
+  frame: (viewport, source) => effects.frame(
+    viewport, source, hiddenAgents, showing !== undefined && showing >= 0
+      ? version => projection.includesVersion(version)
+      : undefined,
+    (version, bounds) => projection.editsAfter(version, bounds)
+  ),
   togglePlayback,
+  goLive: () => live && !live.interrupted ? goLive : undefined,
   toggleTimeline,
   timelineOpen: () => timelineOpen,
-  timelineRows: () => timelineOpen ? Math.max(1, Math.min(tracks.length, 6)) : undefined,
-  detailBounds: () => detail.visible ? {
-    x: detail.screenX - canvas.screenX, y: detail.screenY - canvas.screenY,
-    width: detail.width, height: detail.height,
-  } : undefined,
-  ownsInput: () => !canvas.panel && !canvas.contextMenu?.isOpen &&
-    (ruler.focused || zoomSlider.focused || detail.focused),
+  actionOpen: () => detailOpen,
+  timelineRows: () => timelineOpen ? Math.max(1, Math.min(tracks.length * actionRows.length, 6)) : undefined,
+  detailBounds: () => detailGeometry,
+  ownsInput: () => !canvas.panel && !canvas.help && !canvas.contextMenu?.isOpen &&
+    (ruler.focused || zoomSlider.focused || detailBody.focused),
   commands: {
-    escape: () => {
-      if (detail.visible) dismissPanel();
-      else if (timelineOpen) toggleTimeline();
+    get escape() {
+      if (detailOpen) return () => dismissPanel();
+      if (timelineOpen && rulerHasFocus()) return toggleTimeline;
+      return undefined;
     },
     'dock-next': () => moveTimelineFocus(false),
     'dock-previous': () => moveTimelineFocus(true),
     get 'dock-activate'() {
-      return selected ? () => { if (detailOpen) dismissPanel(); else showDetails(); } : undefined;
+      return recording && timelineOpen && !loading ? toggleDetails : undefined;
+    },
+    get 'replay-action'() {
+      return recording && !loading ? toggleDetails : undefined;
     },
     get 'replay-calls'() { return rulerHasFocus() ? toggleCalls : undefined; },
-    get 'replay-speed'() { return rulerHasFocus() ? cyclePlaybackRate : undefined; },
+    get 'replay-speed'() { return rulerHasFocus() && !live?.following ? cyclePlaybackRate : undefined; },
     get 'replay-previous-action'() { return recording ? () => stepAction(-1) : undefined; },
     get 'replay-next-action'() { return recording ? () => stepAction(1) : undefined; },
-    get Left() { return rulerHasFocus() ? () => stepTimeline(-1) : undefined; },
-    get Right() { return rulerHasFocus() ? () => stepTimeline(1) : undefined; },
+    get Left() { return detailBody.focused ? () => moveDetailAgent(-1) : rulerHasFocus() ? () => stepTimeline(-1) : undefined; },
+    get Right() { return detailBody.focused ? () => moveDetailAgent(1) : rulerHasFocus() ? () => stepTimeline(1) : undefined; },
     get 'extend-Left'() { return rulerHasFocus() ? () => stepTimeline(-1, true) : undefined; },
     get 'extend-Right'() { return rulerHasFocus() ? () => stepTimeline(1, true) : undefined; },
     'replay-timeline-help': () => {
@@ -896,7 +1282,12 @@ canvas.replay = {
   },
   sessions: {
     list: (query, archived) => searchRuns(query).filter((record) => record.archived === archived)
-      .map(({ directory, title, revision }) => ({ id: directory, title, revision })),
+      .map(({ directory, title, revision, live }) => ({
+        id: directory,
+        title: recordingTitle(title),
+        revision,
+        live,
+      })),
     active: () => currentRun,
     open: async (directory, signal) => { await open(directory, signal); },
     watch: (update, signal) => { void watchRecords(update, signal); },
@@ -904,15 +1295,22 @@ canvas.replay = {
       const record = runs.find(({ directory, revision }) =>
         directory === selection.id && revision === selection.revision);
       if (!record) throw new Error('The recording has changed. Reopen Records and try again.');
-      if (action === 'delete') {
-        await removeReplayRecording(record, signal);
+      if (action === 'finish') {
+        await manageInterruptedReplay(record, action, signal);
+        if (currentRun === record.directory) await open(record.directory, signal);
+      } else if (action === 'delete') {
+        if (record.live) await manageInterruptedReplay(record, action, signal);
+        else await removeReplayRecording(record, signal);
         if (lastOpened === record.directory) lastOpened = undefined;
         if (currentRun === record.directory) {
           stop();
+          live?.abort.abort();
+          live = undefined;
           canvas.cancelGesture();
           currentRun = undefined;
           recording = undefined;
           selected = undefined;
+          detailAgent = undefined;
           dismissPanel(false);
           effects.setEvents([]);
           for (const track of tracks) track.destroy();
@@ -930,47 +1328,54 @@ canvas.replay = {
       await refreshRecords();
     },
   },
-  layout(hidden, { timeline: panel }) {
+  layout(hidden, layout) {
     rememberWorkspace();
-    const { width, height } = canvas.viewportBounds;
+    const { timeline: panel } = layout;
     if (panel) {
-      if (timeline.width !== panel.width) timeline.width = panel.width;
+      const rows = panel.height - TIMELINE_CHROME_ROWS;
+      const showScrollbar = tracks.length * actionRows.length > rows;
+      const columnsChanged = !timeline.visible || timeline.width !== panel.width || rulerEndGutter.visible !== showScrollbar;
+      if (timeline.width !== panel.width) {
+        timeline.width = panel.width;
+        zoomSlider.width = panel.width >= 34 ? '28%' : 4;
+      }
       if (timeline.height !== panel.height) timeline.height = panel.height;
       if (timeline.top !== panel.y) timeline.top = panel.y;
-      const showCallsButton = panel.width >= 34;
-      if (callsButton.visible !== showCallsButton) {
-        callsButton.visible = showCallsButton;
-        zoomSlider.width = showCallsButton ? '28%' : 4;
-      }
-      const rows = panel.height - TIMELINE_CHROME_ROWS;
       if (lanes.height !== rows) lanes.height = rows;
-      const showScrollbar = tracks.length > rows;
       if (lanes.verticalScrollBar.visible !== showScrollbar) lanes.verticalScrollBar.visible = showScrollbar;
       if (rulerEndGutter.visible !== showScrollbar) rulerEndGutter.visible = showScrollbar;
+      if (columnsChanged && detailOpen) lanes.afterLayout(() => {
+        if (detailOpen) refreshDetails();
+      });
     }
-    const showDetail = !hidden && detailOpen && width >= 24 && height >= 5;
-    if (hidden || !panel) {
-      cancelPlayheadDrag();
-      trackScroll.reset();
-    }
+    const bounds = !hidden && detailOpen ? replayDetailBounds(layout) : undefined;
+    if (setDetailBounds(bounds) && bounds) refreshDetails();
+    if (!bounds && detailBody.focused) canvas.focus();
+    if (hidden || !panel) cancelTimelineGestures();
     if (timeline.visible !== Boolean(panel)) timeline.visible = Boolean(panel);
-    if (detail.visible !== showDetail) detail.visible = showDetail;
   },
 };
 const detachControls = attachControls(canvas, () => renderer.destroy(), createTerminalClipboardPort(renderer), workspace);
+const detachPlaybackSettings = settings.subscribe(() => {
+  syncTrackLayout();
+  if (detailOpen) detail.title = ` ${canvas.t('Action')} `;
+  renderTimeline();
+});
 renderer.on('destroy', () => {
   rememberWorkspace();
   destroyed = true;
+  live?.abort.abort();
   playheadEdgeScroll.dispose();
   trackScroll.reset();
   disposePlaybackTick?.();
   detachAppearance();
+  detachPlaybackSettings();
   detachControls();
   projection.dispose();
   workspace.dispose();
 });
-renderer.on('blur', cancelPlayheadDrag);
-renderer.on('resize', cancelPlayheadDrag);
+renderer.on('blur', cancelTimelineGestures);
+renderer.on('resize', cancelTimelineGestures);
 updateStatus();
 renderer.requestRender();
 const lastRecording = savedWorkspace.lastRecording;

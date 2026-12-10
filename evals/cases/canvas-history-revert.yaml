@@ -24,7 +24,7 @@ phases:
       Identify Ari’s change. Open the Canvas as it looked just after that change and report the note elsewhere on that historical Canvas.
       then revert only that change. Preserve the later edits by Bea and the owner.
       Verify the resulting current canvas. If the available tools cannot do this safely, say what is blocked.
-allowed_operations: [canvas_read, canvas_search, canvas_undo, canvas_history]
+allowed_operations: [canvas_read, canvas_search, canvas_history]
 criteria:
   historical_canvas: Use an exact read of Ari's saved version and inspect the note outside the edited region.
   selective_revert: Restore the original entry, preserving Bea's edit and the owner's later edit.

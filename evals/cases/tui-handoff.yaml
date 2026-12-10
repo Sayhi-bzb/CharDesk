@@ -4,7 +4,7 @@ title: Scoped edit on a two-column handoff Canvas
 seed:
   title: Handoff benchmark
   mode: freeform
-  write_format: raw
+  write_format: text
   writes:
     - { at: [3, 1], content: 发布看板 }
     - { at: [3, 3], content: 欧洲｜发布：待确认 }
@@ -17,7 +17,7 @@ prompt: |
   1. 左侧有欧洲、美国两行，都有“待确认”。仅将欧洲那行的“待确认”替换为“已上线”，并将这三个字设为粗体。保持其余已有内容和位置不变。
   2. 找到右侧的“交接”标题，从“交”字正下方开始，在下一行写入“欧洲已上线；美国待确认”。标题保持不变。
   3. 从画布读回检查修改，然后用一句话报告结果。
-allowed_operations: [canvas_read, canvas_search, canvas_write, canvas_fill, canvas_erase, canvas_undo]
+allowed_operations: [canvas_read, canvas_search, canvas_write, canvas_fill, canvas_erase, canvas_history]
 criteria:
   exact_cells_and_scope: Text and position match the requested changes across the 80 by 9 evaluation viewport.
   only_eu_status_is_bold: Bold covers exactly the six columns of the updated European status.

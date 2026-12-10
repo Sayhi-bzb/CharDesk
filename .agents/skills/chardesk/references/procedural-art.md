@@ -12,7 +12,7 @@ subject, generator and encoding remain task choices.
 
 | Input or computation | Projection |
 | --- | --- |
-| Line drawings, floor plans, diagrams or literal Unicode rows | Use `canvas.write({ at, content, format: "raw", writeMode: "patch", style })`. |
+| Line drawings, floor plans, diagrams or literal Unicode rows | Use `canvas.write({ at, content, format: "text", writeMode: "patch", style })`. |
 | Color samples, optionally with a coverage mask | Encode as truecolor half-block ANSI and use `canvas.write({ at, content, format: "ansi", writeMode: "patch" })`. |
 | Existing ANSI artifact | Pass the file to local MCP with `canvas_write({ at, sourceRef, format: "ansi", writeMode: "patch" })`. |
 | Module dependencies, browser/GPU rendering, or expensive simulation | Generate outside Code Mode and project the resulting artifact. |
@@ -50,7 +50,7 @@ limit, preserving original offsets and styles; there is no universal strip size.
 
 The MCP process and browser execution page can run different versions. When
 support is uncertain, a non-mutating Code Mode preview using `content:" X "`,
-`format:"raw"` and `writeMode:"patch"` should report one written Cell and two skipped positions.
+`format:"text"` and `writeMode:"patch"` should report one written Cell and two skipped positions.
 If it reports three written Cells, that preview path is ignoring the mode. If
 Code Mode times out, distinguish pure generation from a small capability call.
 When direct MCP patch works, generate outside the sandbox and use the artifact

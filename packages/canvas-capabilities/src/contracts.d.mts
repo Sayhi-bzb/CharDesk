@@ -17,11 +17,14 @@ export const canvasPersistenceReceipt: Readonly<Record<string, unknown>>;
 export const tools: readonly (Omit<LocalMcpToolContract, 'readOnly'> & {annotations:{readOnlyHint:boolean}})[];
 export const browserTools: typeof tools;
 export const toolNames: Set<string>;
+export function supportsBrowserToolCall(name: unknown, input?: unknown): boolean;
+export function isCanvasHistoryMutation(input?: {action?: unknown; mode?: unknown}): boolean;
 
 type CanvasPermission = 'inspect' | 'read' | 'search' | 'write';
 export const canvasSearchContextPadding: Readonly<{ x: number; y: number }>;
 export const canvasReadFormats: readonly ['markdown', 'text', 'image'];
-export const canvasReadLevels: readonly ['exact', 'overview', 'projection', 'density'];
+export const canvasWriteFormats: readonly ['text', 'markdown', 'ansi'];
+export const canvasReadLevels: readonly ['exact', 'overview'];
 export const canvasReadIncludes: readonly ['semantics', 'storedStyle', 'appearance'];
 export const canvasReadDefaults: Readonly<{ format: 'markdown'; include: readonly []; detail: 'auto' }>;
 export const cellPointSchema: Readonly<Record<string, unknown>>;

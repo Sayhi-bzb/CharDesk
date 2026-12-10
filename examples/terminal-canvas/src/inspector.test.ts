@@ -84,7 +84,7 @@ async function fixture(platform: NodeJS.Platform = 'darwin', clipboard?: Termina
 }
 
 for (const fresh of [true, false]) {
-  test(`Style starts expanded without taking canvas focus or changing the ${fresh ? 'Hand' : 'restored'} tool`, async () => {
+  test(`Style starts open in Edit and stays hidden in Hand (${fresh ? 'fresh' : 'restored'} canvas)`, async () => {
     const setup = await createTestRenderer({
       width: 110,
       height: 30,
@@ -101,22 +101,26 @@ for (const fresh of [true, false]) {
     const detach = attachControls(surface, () => {});
     try {
       await setup.renderOnce();
-      expect(surface.inspector!.isVisible).toBe(true);
+      expect(surface.inspector!.isVisible).toBe(!fresh);
       expect(surface.inspector!.focused).toBe(false);
       expect(model.currentTool).toBe(tool);
       expect(model.viewport).toEqual(view);
       expect(model.version).toBe(version);
       expect(model.canUndo).toBe(false);
-      expect(setup.captureCharFrame()).toContain('[Text]');
       surface.activateDock('edit');
+      await setup.renderOnce();
+      expect(setup.captureCharFrame()).toContain('[Text]');
       model.commands.pointAt({ x: 0, y: 5 });
       await setup.mockInput.typeText('Z', 0);
       expect(model.plane.get({ x: 0, y: 5 })?.char).toBe('Z');
       surface.activateDock('hand');
       expect(surface.tool).toBe('hand');
-      expect(surface.inspector!.isVisible).toBe(true);
+      expect(surface.inspector!.isVisible).toBe(false);
       expect(surface.inspector!.focused).toBe(false);
+      surface.activateDock('edit');
+      expect(surface.inspector!.isVisible).toBe(true);
       surface.inspector!.close();
+      surface.activateDock('hand');
       surface.activateDock('edit');
       expect(surface.inspector!.isOpen).toBe(false);
     } finally {
@@ -213,6 +217,52 @@ test('Style toolbar applies shared mixed-state rules without textual status and 
     } finally {
       reopened.model.dispose();
     }
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Copy and Style use the clicked glyph while range-only actions stay disabled', async () => {
+  const writes: string[] = [];
+  const f = await fixture('darwin', {
+    read: async () => ({}),
+    write: async (value) => {
+      writes.push(value.plain);
+      return { status: 'written' };
+    },
+  });
+  try {
+    await f.setup.mockMouse.click(1, CANVAS_TOP);
+    expect(f.model.selection).toBeNull();
+    expect(f.model.cursor).toEqual({ x: 0, y: 0 });
+    f.primary('c');
+    f.primary('x');
+    await Promise.resolve();
+    expect(writes).toEqual(['🦀']);
+    expect(f.model.editor.commands.canExecute('terminal.delete-selection', undefined)).toBe(false);
+
+    f.open();
+    await f.pick(0);
+    expect(f.model.plane.get({ x: 0, y: 0 })?.attrs?.bold).toBeUndefined();
+    expect(f.model.plane.get({ x: 2, y: 0 })?.attrs?.italic).toBe(true);
+    expect(f.model.selection).toBeNull();
+
+    await f.setup.mockMouse.click(6, CANVAS_TOP + 2);
+    f.primary('c');
+    expect(writes).toEqual(['🦀']);
+    await f.pick(6);
+    await f.setup.mockInput.typeText('#123456', 0);
+    f.setup.mockInput.pressEnter();
+    expect(f.model.plane.get({ x: 6, y: 2 })?.bgColor).toBe('#123456');
+    expect(f.model.selection).toBeNull();
+    await f.setup.mockMouse.click(6, CANVAS_TOP + 2);
+    f.primary('c');
+    expect(writes).toEqual(['🦀']);
+
+    await f.setup.mockMouse.drag(0, CANVAS_TOP, 3, CANVAS_TOP);
+    f.primary('c');
+    await Promise.resolve();
+    expect(writes).toEqual(['🦀', '🦀界']);
   } finally {
     await f.dispose();
   }
@@ -462,6 +512,16 @@ for (const exit of ['blur', 'resize', 'settings', 'hand', 'document'] as const) 
       expect(f.model.plane.materialize()).toEqual(content);
       expect(f.model.canUndo).toBe(false);
       expect(f.inspector.isOpen).toBe(true);
+      if (exit === 'hand') {
+        const selection = f.model.selection;
+        f.primary('b');
+        expect(f.model.plane.materialize()).toEqual(content);
+        expect(f.inspector.isVisible).toBe(false);
+        f.surface.activateDock('edit');
+        expect(f.inspector.isVisible).toBe(true);
+        expect(f.inspector.colorInput).toBeNull();
+        expect(f.model.selection).toEqual(selection);
+      }
       if (exit === 'resize') {
         expect(f.setup.captureCharFrame()).toContain('[Style]');
         await f.setup.mockMouse.click(1, CANVAS_TOP + 3);

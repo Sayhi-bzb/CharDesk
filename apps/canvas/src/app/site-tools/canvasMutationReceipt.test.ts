@@ -14,7 +14,7 @@ import {
   createCanvasManageTool,
   createCanvasReadTool,
   createCanvasSearchTool,
-  createCanvasUndoTool,
+  createCanvasHistoryTool,
   createCanvasWriteTool,
 } from "./canvasTools";
 
@@ -45,7 +45,7 @@ describe("Canvas mutation receipts", () => {
     const rendering = createTextRenderingRuntime({ storage: false });
     const write = createCanvasWriteTool(canvas),
       erase = createCanvasEraseTool(canvas),
-      undo = createCanvasUndoTool(canvas);
+      undo = createCanvasHistoryTool(canvas);
     const code = createCanvasCodeTool({
       read: createCanvasReadTool(canvas, {
         render: rendering.renderCompact,
@@ -164,6 +164,7 @@ describe("Canvas mutation receipts", () => {
       expect(reader.materialize().size).toBe(0);
       expect(
         await undo.execute({
+          action: "undo",
           operationId: (result as { operationId: string }).operationId,
         }),
       ).toMatchObject({ undone: true });
@@ -187,7 +188,7 @@ describe("Canvas mutation receipts", () => {
       expect(result).toMatchObject({ changed: false });
       expect(result).not.toHaveProperty("operationId");
     }
-    expect(await undo.execute({ operationId: seed.operationId })).toMatchObject(
+    expect(await undo.execute({ action: "undo", operationId: seed.operationId })).toMatchObject(
       { undone: true },
     );
     expect(reader.materialize().size).toBe(0);
@@ -216,7 +217,7 @@ describe("Canvas mutation receipts", () => {
       expect(result).toMatchObject({ changed: false });
       expect(result).not.toHaveProperty("operationId");
     }
-    expect(await undo.execute({ operationId: seed.operationId })).toMatchObject(
+    expect(await undo.execute({ action: "undo", operationId: seed.operationId })).toMatchObject(
       { undone: true },
     );
   });
@@ -241,6 +242,7 @@ describe("Canvas mutation receipts", () => {
       expect(reader.get({ x: x + 2, y: -4 })?.char).toBe("!");
       expect(
         await undo.execute({
+          action: "undo",
           operationId: (result as { operationId: string }).operationId,
         }),
       ).toMatchObject({ undone: true });

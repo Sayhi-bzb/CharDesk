@@ -239,8 +239,23 @@ export class TerminalSettingsStore {
     return this.#extra.replayAnimations !== false;
   }
   setReplayAnimations(enabled: boolean) {
-    if (this.replayAnimations === enabled) return;
-    this.#extra = { ...this.#extra, replayAnimations: enabled };
+    this.#setReplayFlag('replayAnimations', enabled);
+  }
+  get replayToolCalls() {
+    return this.#extra.replayToolCalls === true;
+  }
+  setReplayToolCalls(enabled: boolean) {
+    this.#setReplayFlag('replayToolCalls', enabled);
+  }
+  get replayTimelineAnimations() {
+    return this.#extra.replayTimelineAnimations !== false;
+  }
+  setReplayTimelineAnimations(enabled: boolean) {
+    this.#setReplayFlag('replayTimelineAnimations', enabled);
+  }
+  #setReplayFlag(key: 'replayAnimations' | 'replayToolCalls' | 'replayTimelineAnimations', enabled: boolean) {
+    if (this[key] === enabled) return;
+    this.#extra = { ...this.#extra, [key]: enabled };
     this.#notify();
     this.#save();
   }

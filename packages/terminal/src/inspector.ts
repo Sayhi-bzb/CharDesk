@@ -174,7 +174,9 @@ export class TerminalInspector {
   }
   get controls() {
     const l = this.layout,
-      style = this.surface.model.selectionStyle;
+      model = this.surface.model,
+      style = model.selectionStyle,
+      hasTarget = model.hasStyleTarget && !style.limited;
     const labels = [
       'B',
       'I',
@@ -204,7 +206,7 @@ export class TerminalInspector {
         y: l.y + (index < 5 ? 1 : 2),
         width: widths[index]!,
         height: 1,
-        enabled: attribute ? !!style.attributes : !!this.surface.model.selection && !style.limited,
+        enabled: hasTarget && (!attribute || !!style.attributes),
         pressed: !!attribute && style.attributes?.[attribute] === 'on',
       };
       x += control.width + 1;
@@ -263,7 +265,7 @@ export class TerminalInspector {
     this.#focused = keyboard;
     const model = this.surface.model,
       style = model.selectionStyle;
-    if (!model.selection || style.limited) return;
+    if (!model.hasStyleTarget || style.limited) return;
     const attribute = textAttributeNames[index];
     try {
       if (attribute) {

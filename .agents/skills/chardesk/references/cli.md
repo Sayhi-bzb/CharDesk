@@ -1,7 +1,8 @@
 # Local CLI workflow
 
 Use `chardesk canvas read`, `write`, or `code` for native `.chardesk` files and
-local TUI sessions. Pass `--file` or `--session` to target the requested Canvas.
+local TUI sessions. Pass `--file` or use the `canvasId` from `canvas manage` with
+`--session` to target the requested Canvas.
 If a running TUI owns the target, it handles the operation in that session.
 Follow the [CLI manual](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/docs/content/manual/cli.mdx#read-and-write-canvas-content)
 for JSON input, version checks, and safe retries. For browser Canvas and native

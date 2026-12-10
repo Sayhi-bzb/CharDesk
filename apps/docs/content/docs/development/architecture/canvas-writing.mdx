@@ -35,7 +35,7 @@ stroke. `content` and `sourceRef` are mutually exclusive. This lets a local
 script produce output once and write it to Canvas without the agent copying the
 output into a second tool call. Browser-only WebMCP calls must provide `content`.
 
-`format` defaults to `raw` and accepts `markdown`, `ansi`, and `auto`.
+`format` defaults to `text` and accepts `markdown` and `ansi`.
 `writeMode` defaults to `patch`. Whitespace is transparent in this mode when it
 has no visible style. `replace` writes whitespace in the input footprint. `style` supplies defaults for new
 Cells. Styles from the material take precedence for the fields they set.

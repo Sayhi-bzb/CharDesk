@@ -1,3 +1,4 @@
+import { layoutHeaderControls, layoutTerminalDialog, nextDockFocus, replayHeaderActions } from './viewportLayout.ts';
 import { TerminalShapePanel } from './shapePanel.ts';
 import { layoutCanvasViewport, toolPanelLayout, type CanvasViewportLayout, type ToolPanelId } from './toolPanels.ts';
 import { resolveContrastingColor } from '@chardesk/rendering/theme';
@@ -10,6 +11,7 @@ import { TerminalInputModifiers } from './inputModifiers.ts';
 import { TerminalInputContext } from './inputContext.ts';
 import { TerminalViewStatus } from './viewStatus.ts';
 import { TerminalShortcutsDialog } from './shortcutsDialog.ts';
+import { panelTabLabel, panelTabStyle } from './panelTabs.ts';
 import {
   mouseModifierSource,
   resolveTerminalPolicy,
@@ -37,7 +39,8 @@ import { getGraphemeCellWidth, iterateGraphemes, type CharDeskTextRow } from '@c
 import { localizedMessages, helpLines } from './copy.ts';
 import type { TerminalCanvas } from '@chardesk/local-runtime/model';
 import type { CanvasInspectionFrame } from '@chardesk/editor-core/runtime';
-import { TerminalMinimap, minimapPanel, projectMinimapObservation, type MinimapFrame } from './minimap.ts';
+import { paintMinimap } from './minimapPaint.ts';
+import { TerminalMinimap, minimapPanel, type MinimapFrame } from './minimap.ts';
 import { TerminalLinkText, type LinkedGlyph } from './linkText.ts';
 import type { TerminalContextMenu } from './contextMenu.ts';
 import { TerminalSettingsStore } from './settings.ts';
@@ -72,6 +75,7 @@ const CHROME_LABELS = {
   inspector: 'Style',
   shape: 'Shape',
   timeline: 'Timeline',
+  'replay-action': 'Action',
   new: 'New',
   open: 'Open',
   'confirm-placement': 'Place',
@@ -110,7 +114,7 @@ export type TerminalPanel = {
     resolveForeground?: (reference: string) => RGBA | undefined;
   };
   onSelectionChange?: () => void;
-  itemHints?: readonly string[];
+  itemHints?: readonly (string | { text: string; tone: 'warning' | 'danger' } | undefined)[];
   emptyMessage?: string;
   actions?: readonly { id: string; label: string; onPick: () => void }[];
   actionPlacement?: 'dialog-footer';
@@ -126,16 +130,15 @@ export type TerminalPanel = {
 type ReplayFrame = (viewport: CellRect, source: GridCellSource) => {
   regions: ActivityRegion[];
   labels: ActivityLabel[];
-  cursors: { bounds: CellRect; color: RGBA }[];
   presentations: MutationPresentation[];
 };
 
-type TerminalReplayRecord = { id: string; title: string; revision: string };
+type TerminalReplayRecord = { id: string; title: string; revision: string; live?: 'live' | 'interrupted' };
 type TerminalReplaySessions = {
   list: (query: string, archived: boolean) => readonly TerminalReplayRecord[];
   active: () => string | undefined;
   open: (id: string, signal?: AbortSignal) => Promise<void>;
-  manage: (record: TerminalReplayRecord, action: 'archive' | 'restore' | 'delete', signal?: AbortSignal) => Promise<void>;
+  manage: (record: TerminalReplayRecord, action: 'archive' | 'restore' | 'finish' | 'delete', signal?: AbortSignal) => Promise<void>;
   watch?: (update: (error?: string) => void, signal: AbortSignal) => void;
 };
 
@@ -171,8 +174,10 @@ export class CanvasSurface extends Renderable {
   replay?: {
     frame: ReplayFrame;
     togglePlayback?: () => void;
+    goLive?: () => (() => void) | undefined;
     toggleTimeline: () => void;
     timelineOpen: () => boolean;
+    actionOpen?: () => boolean;
     ownsInput: () => boolean;
     commands?: Partial<Record<TerminalAction, () => void>>;
     sessions?: TerminalReplaySessions;
@@ -248,17 +253,29 @@ export class CanvasSurface extends Renderable {
   #detachSettings: () => void;
   contextMenu: TerminalContextMenu | null = null;
   inspector: TerminalInspector | null = null;
-  readonly #toolPanels = new Set<ToolPanelId>(['inspector']);
+  readonly #editToolsByPage = new Map<string, { panels: Set<ToolPanelId>; suspendedTool?: string }>();
   readonly shape = new TerminalShapePanel(this);
-  get toolPanels(): ReadonlySet<ToolPanelId> { return this.#toolPanels; }
-  get toolPanelsVisible() {
-    return !this.replay && this.hasDocument && !this.panel && !this.help && !this.contextMenu?.isOpen &&
-      !this.placement && !this.closing;
+  get #editTools() {
+    const address = JSON.stringify(this.model.documents.getActiveAddress());
+    let state = this.#editToolsByPage.get(address);
+    if (!state) {
+      state = { panels: new Set(['inspector']) };
+      this.#editToolsByPage.set(address, state);
+    }
+    return state;
   }
-  toolPanelLayout(id: ToolPanelId) { return toolPanelLayout(this.canvasBounds, this.#toolPanels, id); }
+  get toolPanels(): ReadonlySet<ToolPanelId> { return this.#editTools.panels; }
+  get editToolsAvailable() {
+    return this.tool === 'edit' && this.canvasEditable && this.hasDocument && !this.placement;
+  }
+  get toolPanelsVisible() {
+    return this.editToolsAvailable && !this.panel && !this.help && !this.contextMenu?.isOpen && !this.closing;
+  }
+  toolPanelLayout(id: ToolPanelId) { return toolPanelLayout(this.canvasBounds, this.toolPanels, id); }
   setToolPanelOpen(id: ToolPanelId, open: boolean) {
-    if (open) this.#toolPanels.add(id);
-    else this.#toolPanels.delete(id);
+    const { panels } = this.#editTools;
+    if (open) panels.add(id);
+    else panels.delete(id);
     this.requestRender();
   }
   hasDocument = true;
@@ -357,7 +374,7 @@ export class CanvasSurface extends Renderable {
   readonly #edgeScroll: TerminalEdgeScroll;
   readonly #viewportPrewarm: TerminalViewportPrewarm;
   readonly #detachInteraction: () => void;
-  readonly inputModifiers = new TerminalInputModifiers();
+  readonly inputModifiers: TerminalInputModifiers;
   readonly viewStatus = new TerminalViewStatus(() => this.requestRender());
   setInputPolicy(policy: TerminalInputPolicy) {
     const changedSource = mouseModifierSource(this.#inputPolicy) !== mouseModifierSource(policy);
@@ -395,9 +412,20 @@ export class CanvasSurface extends Renderable {
 
   setTool(tool: 'edit' | 'hand') {
     this.model.editor.transact(() => {
+      const wasEditing = this.tool === 'edit';
+      const state = this.#editTools;
       this.cancelGesture();
-      if (tool === 'hand' && this.model.inserting) this.model.commands.escape();
-      this.model.setTool(tool === 'hand' ? 'pan' : 'select');
+      if (tool === 'hand') {
+        if (wasEditing) state.suspendedTool = this.model.currentTool;
+        this.shape.blur();
+        this.inspector?.blur();
+        if (this.model.inserting) this.model.commands.escape();
+        this.model.setTool('pan');
+      } else {
+        const next = wasEditing ? 'select' : state.suspendedTool ?? 'select';
+        delete state.suspendedTool;
+        if (!this.model.setTool(next)) this.model.setTool('select');
+      }
     });
     this.requestRender();
   }
@@ -456,32 +484,20 @@ export class CanvasSurface extends Renderable {
   }
 
   get #headerLayout() {
-    const left: ChromeAction[] = ['settings'];
-    if (this.replay) left.push('timeline');
-    left.push('minimap', 'documents');
+    const left: ChromeAction[] = this.replay
+      ? [...replayHeaderActions(Boolean(this.replay.actionOpen))]
+      : ['settings', 'minimap', 'documents'];
     if (this.historyAvailable && this.hasDocument) left.push('history');
     const right: ChromeAction[] = !this.hasDocument ? [] :
       this.replay ? ['edit', 'hand'] : ['edit', 'hand', 'inspector', 'shape'];
-    const end = (controls: ReadonlyArray<{ x: number; width: number }>) => {
-      const last = controls.at(-1);
-      return last ? last.x + last.width : 0;
+    const item = (id: ChromeAction) => {
+      const label = `[${this.#controlName(id)}]`;
+      return { id, label, width: this.#width(label) };
     };
-    const fullWidth = end(this.#controlRow(left, 0, Infinity)) +
-      end(this.#controlRow(right, 0, Infinity)) + (right.length ? 1 : 0);
-    const compact = fullWidth > this.width;
-    const moreWidth = this.#width(`[${this.#controlName('more')}]`);
-    const modes = this.#controlRow(right, 0, this.width - (compact ? moreWidth + 1 : 0));
-    const rightStart = this.width - end(modes);
-    const actions = this.#controlRow(
-      compact ? ['more', ...(this.replay ? ['timeline' as const] : []), ...left.filter((id) => id !== 'timeline')] : left,
-      0,
-      rightStart - (modes.length ? 1 : 0)
+    const layout = layoutHeaderControls(
+      this.width, left.map(item), right.map(item), item('more'), this.replay ? 'timeline' : undefined
     );
-    const controls = [...actions, ...modes.map((control) => ({ ...control, x: control.x + rightStart }))];
-    const overflow = [...left, ...right]
-      .filter((id) => !controls.some((control) => control.id === id))
-      .map((id) => ({ id, label: this.#controlName(id) }));
-    return { controls, overflow };
+    return { controls: layout.controls, overflow: layout.overflow.map(({ id }) => ({ id, label: this.#controlName(id) })) };
   }
 
   get headerControls() {
@@ -576,13 +592,9 @@ export class CanvasSurface extends Renderable {
     this.inspector?.blur();
     this.shape.blur();
     this.model.cancelPendingPaste();
-    const current = controls.findIndex((control) => control.id === this.input.dockFocus);
-    let next = current + direction;
-    if (current < 0) {
-      next = controls.findIndex((control) => control.id === (this.hasDocument ? this.tool : 'new'));
-      if (next < 0) next = direction > 0 ? 0 : controls.length - 1;
-    }
-    this.input.focusDock(controls[(next + controls.length) % controls.length]!.id);
+    const next = nextDockFocus(controls.map(control => control.id), this.input.dockFocus ?? undefined,
+      this.hasDocument ? this.tool : 'new', direction);
+    if (next !== undefined) this.input.focusDock(next);
     this.requestRender();
   }
   activateDock(id = this.focusedDockControl?.id) {
@@ -618,6 +630,7 @@ export class CanvasSurface extends Renderable {
     this.feedback = new TerminalFeedback(renderer.clock, () => this.requestRender());
     this.#detachSettings = settings.subscribe(() => this.requestRender());
     this.#inputPolicy = inputPolicy;
+    this.inputModifiers = new TerminalInputModifiers(() => renderer.clock.now());
     this.#edgeScroll = new TerminalEdgeScroll(renderer.clock, (x, y) => this.#panOnEdge(x, y));
     this.#viewportPrewarm = new TerminalViewportPrewarm(renderer.clock);
     this.#detachInteraction = model.subscribe(() => {
@@ -702,89 +715,22 @@ export class CanvasSurface extends Renderable {
   }
 
   #drawMinimap(buffer: OptimizedBuffer, frame: MinimapFrame, regions: readonly ActivityRegion[]) {
-    const p = frame.panel;
-    buffer.fillRect(p.x, p.y, p.width, p.height, this.colors.chrome);
-    const box = (x: number, y: number, width: number, height: number, color: RGBA) => {
-      buffer.drawText('┌' + '─'.repeat(width - 2) + '┐', x, y, color, this.colors.chrome);
-      buffer.drawText(
-        '└' + '─'.repeat(width - 2) + '┘',
-        x,
-        y + height - 1,
-        color,
-        this.colors.chrome
-      );
-      for (let row = y + 1; row < y + height - 1; row++) {
-        buffer.drawText('│', x, row, color, this.colors.chrome);
-        buffer.drawText('│', x + width - 1, row, color, this.colors.chrome);
-      }
-    };
-    box(p.x, p.y, p.width, p.height, this.colors.muted);
-    const view = frame.viewport;
-    const width = p.width - 2;
     const { palette, canvasTheme, artifactPalette } = this.appearance.getSnapshot();
-    const foregroundColor = canvasTheme?.foreground ?? palette?.foreground;
-    const backgroundColor = canvasTheme?.background ?? palette?.background;
-    const foreground = foregroundColor ? RGBA.fromHex(foregroundColor) : null;
-    const background = backgroundColor ? RGBA.fromHex(backgroundColor) : null;
-    const colors = frame.colors.map((color) =>
-      color.kind === 'literal' ? RGBA.fromHex(color.value) : foreground ?? this.colors.foreground
-    );
-    const luma = (c: RGBA) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
-    const tint = (color: RGBA) => {
-      let target: RGBA | null = null;
-      if (foreground && background)
-        target =
-          Math.abs(luma(color) - luma(foreground)) >= Math.abs(luma(color) - luma(background))
-            ? foreground
-            : background;
-      const pole = luma(color) < 0.5 ? 1 : 0;
-      return RGBA.fromValues(
-        color.r + ((target?.r ?? pole) - color.r) * 0.18,
-        color.g + ((target?.g ?? pole) - color.g) * 0.18,
-        color.b + ((target?.b ?? pole) - color.b) * 0.18
-      );
-    };
-    const native = (id: number) =>
-      Boolean(id && !foreground && frame.colors[id - 1]!.kind === 'foreground');
-    const highlighted = colors.map((color, i) => (native(i + 1) ? color : tint(color)));
-    const observations = regions.flatMap(({ observation, bounds, color }) =>
-      observation ? [{ ...projectMinimapObservation(frame, bounds), color }] : []);
-    const observationColors = observations.length
-      ? activityColorResolver(background ?? this.colors.background, !!artifactPalette)
-      : undefined;
-    for (let y = 0; y < p.height - 2; y++)
-      for (let x = 0; x < width; x++) {
-        const top = frame.pixels[y * 2 * width + x]!;
-        const bottom = frame.pixels[(y * 2 + 1) * width + x]!;
-        const inside = cellRectContainsPoint(view, { x, y });
-        const inks = inside ? highlighted : colors;
-        const backing = inside
-          ? (canvasTheme?.selection ? RGBA.fromHex(canvasTheme.selection) : this.colors.minimapViewport)
-          : background ?? this.colors.chrome;
-        const lowerInk = !top || (bottom && top !== bottom && native(bottom));
-        const ink = lowerInk ? bottom : top;
-        const paper = lowerInk ? top : bottom;
-        const full = top && top === bottom;
-        const observation = observations.findLast((area) => cellRectContainsPoint(area, { x, y }));
-        if (observation?.marker) {
-          buffer.drawText(observation.marker, p.x + 1 + x, p.y + 1 + y, observation.color, backing);
-          continue;
-        }
-        const text = ink ? inks[ink - 1]! : this.colors.foreground;
-        const fill = paper && !full ? inks[paper - 1]! : backing;
-        const overlay = observation && observationColors?.(observation.color, fill, text);
-        let glyph = ' ';
-        if (full) glyph = '█';
-        else if (ink) glyph = lowerInk ? '▄' : '▀';
-        buffer.drawText(
-          glyph,
-          p.x + 1 + x,
-          p.y + 1 + y,
-          overlay ? full ? overlay.background : overlay.foreground : text,
-          overlay?.background ?? fill,
-          createTextAttributes({ dim: inside && native(ink) })
-        );
-      }
+    const foreground = canvasTheme?.foreground ?? palette?.foreground;
+    const background = canvasTheme?.background ?? palette?.background;
+    const terminalBackground = background ? RGBA.fromHex(background) : null;
+    paintMinimap(frame, regions, {
+      foreground: this.colors.foreground,
+      chrome: this.colors.chrome,
+      muted: this.colors.muted,
+      viewport: canvasTheme?.selection ? RGBA.fromHex(canvasTheme.selection) : this.colors.minimapViewport,
+      terminalForeground: foreground ? RGBA.fromHex(foreground) : null,
+      terminalBackground,
+      fromHex: RGBA.fromHex,
+      components: color => [color.r, color.g, color.b],
+      fromComponents: RGBA.fromValues,
+      feedback: activityColorResolver(terminalBackground ?? this.colors.background, !!artifactPalette),
+    }, (text, x, y, fg, bg, dim) => buffer.drawText(text, x, y, fg, bg, createTextAttributes({ dim })));
   }
 
   #moveMinimap(frame: MinimapFrame, x: number, y: number) {
@@ -1066,21 +1012,6 @@ export class CanvasSurface extends Renderable {
           paintCell(x, y, cell, true);
       });
     this.#links.draw(buffer, linkedGlyphs, 'document');
-    for (const writeCursor of this.activityEffects?.writeCursors() ??
-      replay?.cursors.map(({ bounds, color }) => ({ ...bounds, color })) ?? []) {
-      if (!cellRectContainsPoint(viewport, writeCursor) ||
-          blockedByModal ||
-          ranges.some((range) => intersectCellRects(range, writeCursor)) ||
-          (focusRect ? intersectCellRects(writeCursor, focusRect) :
-            canvasTargetVisible && cellRectContainsPoint(writeCursor, model.cursor))) continue;
-      buffer.fillRect(
-        area.x + writeCursor.x - viewport.x,
-        area.y + writeCursor.y - viewport.y,
-        Math.min(writeCursor.width, viewport.x + viewport.width - writeCursor.x),
-        1,
-        writeCursor.color
-      );
-    }
     if (this.placement) {
       linkedGlyphs.length = 0;
       const placement = this.placement;
@@ -1155,10 +1086,12 @@ export class CanvasSurface extends Renderable {
         control.id === 'minimap'
           ? this.minimapOpen
           : control.id === 'inspector' || control.id === 'shape'
-            ? this.#toolPanels.has(control.id)
+            ? this.editToolsAvailable && this.toolPanels.has(control.id)
             : control.id === 'timeline'
               ? this.replay?.timelineOpen()
-              : control.id === this.tool;
+              : control.id === 'replay-action'
+                ? this.replay?.actionOpen?.()
+                : control.id === this.tool;
       const hasFocus = control.id === focused?.id;
       const enabled = model.editor.commands.canExecute(`terminal.${control.id}`, undefined);
       this.#line(
@@ -1397,19 +1330,19 @@ export class CanvasSurface extends Renderable {
           this.#line(buffer, '│', layout.x, y, this.colors.muted);
           this.#line(buffer, '│', layout.x + layout.width - 1, y, this.colors.muted);
         }
-        for (const tab of this.#panelTabs(panel))
+        for (const tab of this.#panelTabs(panel)) {
+          const { foreground, background, attributes } = panelTabStyle(this.colors, tab.index === panel.selectedTab);
           this.#line(
             buffer,
             tab.label,
             tab.x,
             tab.y,
-            tab.index === panel.selectedTab
-              ? this.colors.selectionForeground
-              : this.colors.foreground,
-            tab.index === panel.selectedTab ? this.colors.selection : this.colors.chrome,
+            foreground,
+            background,
             tab.width,
-            createTextAttributes({ bold: tab.index === panel.selectedTab })
+            attributes
           );
+        }
       }
       this.#line(
         buffer,
@@ -1467,7 +1400,8 @@ export class CanvasSurface extends Renderable {
           );
           continue;
         }
-        const hint = panel.itemHints?.[index];
+        const itemHint = panel.itemHints?.[index];
+        const hint = typeof itemHint === 'string' ? itemHint : itemHint?.text;
         const hintWidth = hint
           ? Math.min(this.#width(hint), Math.floor((layout.width - 6) / 2))
           : 0;
@@ -1501,13 +1435,14 @@ export class CanvasSurface extends Renderable {
         if (value !== undefined)
           this.#line(buffer, this.#fit(value, layout.bodyWidth - labelWidth - valueGap), valueX,
             layout.itemsY + row, color, background, layout.bodyWidth - labelWidth - valueGap, attributes);
-        if (hintWidth)
+        if (hint && hintWidth)
           this.#line(
             buffer,
             this.#fit(hint!, hintWidth),
             layout.x + layout.width - 2 - hintWidth,
             layout.itemsY + row,
-            selected ? this.colors.selectionForeground : this.colors.muted,
+            typeof itemHint === 'object' ? this.colors[itemHint.tone] :
+              selected ? this.colors.selectionForeground : this.colors.muted,
             selected ? this.colors.selection : this.colors.chrome,
             hintWidth
           );
@@ -1658,13 +1593,13 @@ export class CanvasSurface extends Renderable {
     const names = panel?.tabs ?? [];
     const trailing = panel?.trailingTab;
     const rightLabel =
-      trailing !== undefined && names[trailing] !== undefined ? ` ${names[trailing]} ` : undefined;
+      trailing !== undefined && names[trailing] !== undefined ? panelTabLabel(names[trailing]) : undefined;
     const rightX = rightLabel
       ? layout.x + layout.width - 2 - this.#width(rightLabel)
       : layout.x + layout.width;
     const leftTabs = names.flatMap((name, index) => {
       if (index === trailing) return [];
-      const label = ` ${name} `,
+      const label = panelTabLabel(name),
         width = this.#width(label);
       const control = { index, label, x, y: layout.tabsY, width, height: 1 };
       x += width + 1;
@@ -1678,7 +1613,7 @@ export class CanvasSurface extends Renderable {
       !leftTabs.some((tab) => tab.index === selected) &&
       names[selected]
     ) {
-      const label = ` ${names[selected]} `,
+      const label = panelTabLabel(names[selected]!),
         width = this.#width(label);
       if (leftX + width < rightX)
         leftTabs.splice(0, leftTabs.length, {
@@ -1749,26 +1684,10 @@ export class CanvasSurface extends Renderable {
 
   #layoutPanel(panel: TerminalPanel | null) {
     if (panel?.dialog) {
-      const width = Math.min(
-        panel.underlay
-          ? Math.min(
-              48,
-              Math.max(
-                20,
-                this.#width(panel.title) + 7,
-                ...panel.items.map((item) => this.#width(item) + 6)
-              )
-            )
-          : 76,
-        Math.max(0, this.width - (panel.underlay ? 8 : 4))
-      );
-      const height = Math.min(
-        panel.underlay ? 4 : 16,
-        Math.max(0, this.height - (panel.underlay ? 6 : 4))
-      );
-      const x = Math.floor((this.width - width) / 2);
-      const area = this.viewportBounds;
-      const y = area.y + Math.floor((area.height - height) / 2);
+      const compactWidth = panel.underlay
+        ? Math.max(20, this.#width(panel.title) + 7, ...panel.items.map((item) => this.#width(item) + 6))
+        : undefined;
+      const { x, y, width, height } = layoutTerminalDialog(this.viewportBounds, compactWidth);
       const tabsY = y + 1;
       const tabRows = panel.tabs?.length ? 1 : 0;
       const inputY = panel.input === undefined ? undefined : tabsY + tabRows;

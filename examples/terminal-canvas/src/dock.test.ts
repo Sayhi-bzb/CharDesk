@@ -225,6 +225,7 @@ test('dock Escape preserves a range even when held; canvas clicks restore immedi
 test('compact header opens hidden tools through More without moving the canvas selection', async () => {
   const f = await fixture();
   try {
+    f.surface.setTool('edit');
     f.model.commands.selectAll();
     const selection = structuredClone(f.model.selection);
     f.surface.settings.set('language', 'zh-CN');
@@ -235,7 +236,7 @@ test('compact header opens hidden tools through More without moving the canvas s
     expect(f.surface.headerControls.some(({ id }) => id === 'shape')).toBe(false);
     f.setup.mockInput.pressTab();
     const controls = f.surface.focusableDockControls.map(({ id }) => id);
-    const steps = (controls.indexOf('more') - controls.indexOf('hand') + controls.length) % controls.length;
+    const steps = (controls.indexOf('more') - controls.indexOf('edit') + controls.length) % controls.length;
     for (let step = 0; step < steps; step++) f.setup.mockInput.pressTab();
     expect(f.surface.focusedDockControl?.id).toBe('more');
     f.setup.mockInput.pressEnter();
@@ -485,10 +486,11 @@ test('Shape joins the Dock and stacks with Style in opening order', async () => 
   const f = await fixture();
   try {
     const { surface, model, setup } = f;
+    surface.setTool('edit');
     expect(surface.focusableDockControls.map(({ id }) => id)).toEqual([
       'edit', 'hand', 'inspector', 'shape',
     ]);
-    for (let i = 0; i < 3; i++) setup.mockInput.pressTab();
+    for (let i = 0; i < 4; i++) setup.mockInput.pressTab();
     expect(surface.focusedDockControl?.id).toBe('shape');
     setup.mockInput.pressEnter();
     await setup.renderOnce();
@@ -563,6 +565,7 @@ test('closing Shape from the Dock exits drawing and restores selection gestures'
   const f = await fixture();
   try {
     const { surface, model, setup } = f;
+    surface.setTool('edit');
     const clickShape = async () => {
       const button = surface.headerControls.find(({ id }) => id === 'shape')!;
       await setup.mockMouse.click(button.x + 1, button.y);
@@ -595,6 +598,47 @@ test('closing Shape from the Dock exits drawing and restores selection gestures'
     await clickShape();
     await clickShape();
     expect(model.currentTool).toBe('pan');
+    surface.setTool('edit');
+    expect(surface.shape.isVisible).toBe(false);
+    expect(model.currentTool).toBe('select');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Hand suspends Shape and Style per page and resumes the tool without its pending stroke', async () => {
+  const f = await fixture();
+  try {
+    const { surface, model, setup } = f;
+    const address = model.documents.getActiveAddress();
+    surface.activateDock('edit');
+    surface.activateDock('shape');
+    const box = surface.shape.controls.find(({ id }) => id === 'box')!;
+    await setup.mockMouse.click(box.x + 1, box.y);
+    const version = model.version;
+    await setup.mockMouse.pressDown(20, 6);
+    await setup.mockMouse.emitMouseEvent('drag', 29, 13);
+    expect(model.gestureState.type).toBe('shapePreview');
+    surface.activateDock('hand');
+    surface.activateDock('hand');
+    expect(model.gestureState.type).toBe('idle');
+    expect(model.version).toBe(version);
+    expect(surface.shape.isVisible).toBe(false);
+    expect(surface.inspector?.isVisible).toBe(false);
+    expect(surface.focusableDockControls.map(({ id }) => id)).toEqual(['edit', 'hand']);
+
+    model.documents.activateDocument('other', { grid: [] });
+    surface.activateDock('edit');
+    expect(model.currentTool).toBe('select');
+    expect(surface.shape.isVisible).toBe(false);
+    surface.activateDock('inspector');
+    model.switchDocument(address.documentId, address.pageId);
+    expect(surface.tool).toBe('hand');
+    setup.mockInput.pressKey('i');
+    expect(model.currentTool).toBe('box');
+    expect(surface.shape.isVisible).toBe(true);
+    expect(surface.inspector?.isVisible).toBe(true);
+    expect(model.version).toBe(version);
   } finally {
     await f.dispose();
   }

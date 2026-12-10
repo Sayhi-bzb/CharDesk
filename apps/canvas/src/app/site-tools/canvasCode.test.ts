@@ -65,7 +65,7 @@ describe("Canvas code tool", () => {
       clipboard: { readText: vi.fn(async () => "secret"), writeText: vi.fn(async () => {}) },
       history: { undoOperation },
     });
-    const names = ["canvas_read", "canvas_search", "canvas_write", "canvas_fill", "canvas_erase", "canvas_manage", "canvas_undo", "clipboard_read", "clipboard_write"];
+    const names = ["canvas_read", "canvas_search", "canvas_write", "canvas_fill", "canvas_erase", "canvas_manage", "canvas_history", "clipboard_read", "clipboard_write"];
     const authorize = vi.fn((name: string) => { throw new Error(name); });
     const script = `
       const failures = [];
@@ -203,9 +203,9 @@ describe("Canvas code tool", () => {
     const render = tool(async () => {await new Promise(resolve => setTimeout(resolve,10));return {persistence:"saved"};});
     const commit=vi.fn();
     const code=createCanvasCodeTool({read:tool(async()=>({})),search:tool(async()=>({})),manage:tool(async()=>({})),write:render,previewWrite:render,history:{beginCheckpoint:()=>({commit,cancel:vi.fn()})}});
-    expect(await code.execute({mode:"apply",script:`canvas.write({at:[0,0],content:"X",format:"raw"});`})).toMatchObject({writes:1,persistence:"saved",operationId:expect.any(String)});
+    expect(await code.execute({mode:"apply",script:`canvas.write({at:[0,0],content:"X",format:"text"});`})).toMatchObject({writes:1,persistence:"saved",operationId:expect.any(String)});
     expect(commit).toHaveBeenCalledOnce();
-    expect(await code.execute({script:`canvas.write({at:[0,0],content:"X",format:"raw"});`})).toMatchObject({writes:1});
+    expect(await code.execute({script:`canvas.write({at:[0,0],content:"X",format:"text"});`})).toMatchObject({writes:1});
   });
 
   it("reports script errors in user coordinates and identifies exact executed bytes", async () => {

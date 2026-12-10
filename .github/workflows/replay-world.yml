@@ -1,0 +1,31 @@
+name: Notify Web Replay
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/quality/replay-*.ts'
+      - 'packages/**'
+      - 'registry/cell-ui/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.bun-version'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Send the CharDesk commit to Web Replay verification
+        env:
+          GH_TOKEN: ${{ secrets.CHARDESK_WORLD_REPLAY_TOKEN }}
+          WORLD_REPOSITORY: ${{ vars.CHARDESK_WORLD_REPOSITORY }}
+        run: |
+          if [[ -z "$GH_TOKEN" || -z "$WORLD_REPOSITORY" ]]; then
+            echo "::notice::Web Replay dispatch is not configured."
+            exit 0
+          fi
+          gh api --method POST "repos/$WORLD_REPOSITORY/dispatches" \
+            --raw-field event_type=chardesk-replay \
+            --raw-field "client_payload[sha]=$GITHUB_SHA"

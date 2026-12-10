@@ -79,7 +79,7 @@ test('Replay settings expose shortcuts and switch Canvas animations without chan
   const replay: NonNullable<CanvasSurface['replay']> = {
     frame: () => {
       samples++;
-      return { regions: [], labels: [], presentations: [], cursors: [] };
+      return { regions: [], labels: [], presentations: [] };
     },
     toggleTimeline: () => {},
     timelineOpen: () => false,
@@ -96,10 +96,21 @@ test('Replay settings expose shortcuts and switch Canvas animations without chan
       'Refresh terminal colors', 'Reset this section',
     ]);
     f.setup.mockInput.pressTab();
-    expect(f.surface.panel?.items).toEqual(['Canvas animations']);
-    expect(f.surface.panel?.itemValues).toEqual(['‹ On ›']);
+    expect(f.surface.panel?.items).toEqual(['Canvas animations', 'Tool calls', 'Timeline animations']);
+    expect(f.surface.panel?.itemValues).toEqual(['‹ On ›', '‹ Off ›', '‹ On ›']);
+    f.setup.mockInput.pressArrow('down');
     f.setup.mockInput.pressEnter();
-    expect(f.surface.panel?.itemValues).toEqual(['‹ Off ›']);
+    expect(f.surface.panel?.itemValues).toEqual(['‹ On ›', '‹ On ›', '‹ On ›']);
+    expect(f.surface.settings.replayToolCalls).toBe(true);
+    f.setup.mockInput.pressArrow('down');
+    f.setup.mockInput.pressEnter();
+    expect(f.surface.panel?.itemValues).toEqual(['‹ On ›', '‹ On ›', '‹ Off ›']);
+    expect(f.surface.settings.replayTimelineAnimations).toBe(false);
+    expect(f.surface.settings.replayAnimations).toBe(true);
+    f.setup.mockInput.pressArrow('up');
+    f.setup.mockInput.pressArrow('up');
+    f.setup.mockInput.pressEnter();
+    expect(f.surface.panel?.itemValues).toEqual(['‹ Off ›', '‹ On ›', '‹ Off ›']);
     const samplesBeforeClose = samples;
     await f.escape();
     expect(samples).toBe(samplesBeforeClose);

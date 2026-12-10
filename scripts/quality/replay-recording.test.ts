@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestRenderer, ManualClock } from '@opentui/core/testing';
 import { RGBA, rgbToHex } from '@opentui/core';
-import { gridEntriesToCellPlaneOperation } from '@chardesk/cell-plane';
+import { CellPlaneIndex, gridEntriesToCellPlaneOperation } from '@chardesk/cell-plane';
 import { resolveAppPaths } from '../../packages/local-runtime/src/appPaths.ts';
 import { CanvasHistoryProjection, replaySnapshot } from '../../packages/local-runtime/src/canvasHistory.ts';
 import { callRunningSession, startLocalEndpoint } from '../../packages/local-runtime/src/ipc.ts';
@@ -12,13 +12,148 @@ import { LocalSessions } from '../../packages/local-runtime/src/sessions.ts';
 import { TerminalWorkspace } from '../../packages/local-runtime/src/workspace.ts';
 import { CanvasSurface } from '../../packages/terminal/src/surface.ts';
 import { attachControls } from '../../packages/terminal/src/controller.ts';
+import { writeActivityDuration } from '../../packages/terminal/src/activityTiming.ts';
 import { parseCanvasDocument } from '../../packages/editor-core/src/documentText.ts';
 import { parseTrace, readReplayInitial } from './replay-trace.ts';
 import {
-  createReplayEffects, DEFAULT_TIMELINE_ZOOM, playheadColor, TIMELINE_MIN_TICK_MS, timelineZoomSpan,
+  createReplayEffects, DEFAULT_TIMELINE_ZOOM, playheadColor,
+  TIMELINE_MIN_TICK_MS, timelineZoomSpan,
 } from './replay-effects.ts';
+import { createReplaySampler } from './replay-sampler.ts';
 import { ReplayTrackScroll } from './replay-scroll.ts';
-import { captureReplay, createRecordingDiscovery, createRecordingSearch, discoverRecordings, observeReplay, readRecording, removeReplayRecording, serializeRecording, setReplayArchived, versionAt, type ReplayActivity } from './replay-recording.ts';
+import { formatReplayActionDetails, replayDetailBounds, replayDetailRows, replayHistoricalReadText, replayActionDiff, wrapReplayActionDetails } from './replay-details.ts';
+import { liveCellStart, paintReplayLane, replayActionAt, replayActionLabel, replayActionTool, replayCallInterval, replayLiveActionColumns,
+  replayLiveCellDuration, replayRuler, resolveReplayAction, type ReplayTrackAction } from './replay-timeline.ts';
+import { manageInterruptedReplay, openLiveRecording, startLiveRecording } from './replay-live.ts';
+import { captureReplay, createRecordingDiscovery, createRecordingSearch, decodeReplayActivity, discoverRecordings, encodeReplayActivity, observeReplay, readRecording, removeReplayRecording, REPLAY_EVENTS, REPLAY_LIVE, REPLAY_STALE_MS, serializeRecording, setReplayArchived, versionAt, type ReplayActivity } from './replay-recording.ts';
+
+test.skipIf(process.platform === 'win32')('stopped recorders keep their writer lock and killed recorders can be kept or deleted', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'chardesk-replay-interrupt-'));
+  const library = join(root, 'recordings');
+  const discover = createRecordingDiscovery([library], false);
+  try {
+    for (const action of ['finish', 'delete'] as const) {
+      const directory = join(library, action);
+      const log = join(directory, REPLAY_EVENTS);
+      const child = Bun.spawn([
+        process.execPath, '--tsconfig-override', 'packages/cli/tsconfig.json',
+        'scripts/quality/replay-record.ts', '--out', directory, '--seconds', '60',
+      ], { env: { ...process.env, TMPDIR: root }, stdout: 'pipe', stderr: 'inherit' });
+      const output = child.stdout.getReader();
+      const decoder = new TextDecoder();
+      const ageLog = () => {
+        const at = new Date(Date.now() - REPLAY_STALE_MS - 100);
+        return utimes(log, at, at);
+      };
+      try {
+        let line = '';
+        while (!line.includes('Canvas file: ') || line.split('\n').length < 3) {
+          const chunk = await output.read();
+          if (chunk.done) throw new Error(`Recorder exited before opening: ${line}`);
+          line += decoder.decode(chunk.value, { stream: true });
+        }
+        const home = JSON.parse(line.match(/^CHARDESK_HOME=(.+)$/m)![1]!);
+        const file = line.match(/^Canvas file: (.+)$/m)![1]!;
+        const paths = resolveAppPaths({ environment: { CHARDESK_HOME: home } });
+        const result = await callRunningSession(paths, { file }, 'canvas_write',
+          { at: [1, 1], content: '你好', format: 'text' }, { id: 'agent', name: 'Agent' });
+        expect(result).toMatchObject({ found: true, result: { persistence: 'saved' } });
+        let captured = false;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          const events = (await readFile(log, 'utf8')).split('\n').slice(0, -1);
+          if (events.some((entry) => JSON.parse(entry).activities.length)) {
+            captured = true;
+            break;
+          }
+          await Bun.sleep(25);
+        }
+        expect(captured).toBe(true);
+        child.kill('SIGSTOP');
+        await Bun.sleep(120);
+        await ageLog();
+        const interrupted = (await discover()).find((entry) => entry.directory === directory)!;
+        expect(interrupted.live).toBe('interrupted');
+        await expect(manageInterruptedReplay(interrupted, action)).rejects.toThrow('recorder is still running');
+        child.kill('SIGCONT');
+        for (let attempt = 0; attempt < 60; attempt++) {
+          if ((await discover()).find((entry) => entry.directory === directory)?.live === 'live') break;
+          await Bun.sleep(25);
+        }
+        expect((await discover()).find((entry) => entry.directory === directory)?.live).toBe('live');
+        child.kill('SIGKILL');
+        await child.exited;
+        const source = await readFile(log, 'utf8');
+        const complete = source.slice(0, source.lastIndexOf('\n') + 1);
+        const last = JSON.parse(complete.split('\n').at(-2)!);
+        const pending = {
+          id: '2', agentId: 'a', tool: 'canvas_read', startedAt: last.at,
+          endedAt: last.at, status: 'working',
+        };
+        await writeFile(log, complete + JSON.stringify({
+          seq: last.seq + 1, at: last.at + 10, calls: [pending], versions: [], activities: [],
+        }) + '\n{"seq":');
+        await ageLog();
+        await manageInterruptedReplay(interrupted, action);
+        expect(await Bun.file(join(directory, REPLAY_LIVE)).exists()).toBe(false);
+        expect(await Bun.file(log).exists()).toBe(false);
+        const after = (await discover()).find((entry) => entry.directory === directory);
+        if (action === 'delete') {
+          expect(after).toBeUndefined();
+        } else {
+          expect(after).toMatchObject({ directory, archived: false });
+          expect(after!.live).toBeUndefined();
+          const recovered = await readRecording(directory);
+          expect(recovered.calls).toMatchObject([
+            { status: 'completed' }, { status: 'interrupted', endedAt: last.at + 10 },
+          ]);
+          expect(recovered.recordedThrough).toBe(last.at + 10);
+          expect(recovered.activities).toHaveLength(1);
+          expect(recovered.versions).toHaveLength(2);
+          const canvas = replaySnapshot(recovered.versions, 1);
+          expect(new Map(canvas!.pages[0]!.grid).get('1,1')?.char).toBe('你');
+          await removeReplayRecording(after!);
+          expect(await discover()).toEqual([]);
+        }
+      } finally {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+        await child.exited;
+        await output.cancel();
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 12000);
+
+test('Replay formats captured JSON inputs and preserves raw inputs', () => {
+  const call = { id: 'call', agentId: 'agent', tool: 'canvas_write', startedAt: 0, endedAt: 10 };
+  const details = formatReplayActionDetails({
+    ...call,
+    details: { input: '{"at":[2,3],"text":"你好"}', output: 'ok' },
+  }, 0);
+  expect(details).toContain('Input\n{\n  "at": [\n    2,\n    3\n  ],\n  "text": "你好"\n}\n\nOutput\nok');
+  expect(formatReplayActionDetails({ ...call, details: { input: '{incomplete' } }, 0))
+    .toContain('Input\n{incomplete');
+  expect(wrapReplayActionDetails('  "text": "abcdefghijkl"', 14))
+    .toEqual(['  "text":', '  "abcdefghijk', '  l"']);
+});
+
+test('write duration advances by 600 ms for each group of glyphs or rows', () => {
+  expect([1, 8, 9, 16, 17, 121].map(units => writeActivityDuration('character', units)))
+    .toEqual([600, 600, 1200, 1200, 1800, 9000]);
+  expect([1, 2, 3, 4, 5, 21].map(units => writeActivityDuration('line', units)))
+    .toEqual([600, 600, 1200, 1200, 1800, 6000]);
+});
+
+test('Action uses the space above Timeline and Minimap and preserves two body rows', () => {
+  const canvas = { x: 0, y: 1, width: 100, height: 26 };
+  expect(replayDetailBounds({ canvas, minimap: null })).toEqual({ x: 51, y: 2, width: 48, height: 18 });
+  const minimap = { x: 70, y: 14, width: 28, height: 10 };
+  expect(replayDetailBounds({ canvas, minimap })).toMatchObject({ y: 2, height: 12 });
+  expect(replayDetailBounds({ canvas, minimap: { ...minimap, x: 20 } })).toMatchObject({ height: 18 });
+  expect(replayDetailBounds({ canvas: { ...canvas, height: 5 }, minimap: null })).toMatchObject({ y: 1, height: 5 });
+  expect(replayDetailBounds({ canvas: { ...canvas, height: 4 }, minimap: null })).toBeUndefined();
+});
 
 test('legacy imports preserve action bounds and leave existing archives intact on conflict', async () => {
   const root = await mkdtemp(join(tmpdir(), 'chardesk-replay-import-'));
@@ -176,6 +311,27 @@ test('read-only frames publish matching Cells and Markdown across a copy and a s
     expect(writes[0]).toBe('## 界🦀');
     expect(versionAt(versions, timestamp)).toBe(1);
     model.setInspectionFrame(projection.seek(1));
+    const historical = { timestamp, event: {
+      kind: 'read', historical: true, canvasId: 'canvas', documentId: initial.id,
+      pageId: initial.activePageId, version: 'first', agent: { id: 'reader' }, bounds,
+    } } satisfies ReplayActivity;
+    const animation = { activity: historical, effect: 'highlight' as const, start: timestamp, end: timestamp + 600 };
+    const action = { kind: 'animation' as const, animation, start: animation.start, end: animation.end };
+    expect(resolveReplayAction(versions.map((version, sequence) => ({ ...version, sequence, actor: { action: 'edit' } })), action).version)
+      .toBeUndefined();
+    const historicalRead = {
+      read: (activity: ReplayActivity) => replayHistoricalReadText(versions, activity),
+      label: 'Historical content', unavailable: 'Historical version unavailable', empty: 'Empty range',
+    };
+    const detail = replayDetailRows([action], { historicalRead, start: 0, time: timestamp, width: 40, atPlayhead: '', empty: '' });
+    expect(detail.map(({ text }) => text)).toContain('界🦀');
+    expect(replayHistoricalReadText(versions.slice(1), historical)).toBeUndefined();
+    const history = { ...historical, event: {
+      ...historical.event, kind: 'history', operation: 'show', version: 'second',
+    } } satisfies ReplayActivity;
+    expect(replayActionDiff(versions, history)).toMatchObject({ before: ' 界🦀', after: ' X' });
+    expect(replayActionDiff(versions, { ...history, event: { ...history.event, operation: 'preview-revert' } }))
+      .toMatchObject({ before: ' X', after: ' 界🦀' });
     expect(model.contentReadIdentity).not.toBe(identity);
     expect(model.selection).toBeNull();
     select();
@@ -214,12 +370,79 @@ test('read-only frames publish matching Cells and Markdown across a copy and a s
   }
 });
 
-test('timeline zoom starts between the full recording and one activity highlight', () => {
+test('timeline zoom starts between the full recording and the minimum review window', () => {
   expect(TIMELINE_MIN_TICK_MS).toBe(100);
   expect(timelineZoomSpan(6100, 0)).toBe(6100);
   expect(timelineZoomSpan(6100, DEFAULT_TIMELINE_ZOOM)).toBe(2706);
   expect(timelineZoomSpan(6100, 1)).toBe(1200);
   expect(timelineZoomSpan(400, DEFAULT_TIMELINE_ZOOM)).toBe(400);
+});
+
+test('Live ranges advance at the same one-to-two cells per second at different widths', () => {
+  expect(replayLiveCellDuration(0)).toBe(1000);
+  expect(replayLiveCellDuration(1)).toBe(500);
+  const cellMs = replayLiveCellDuration(DEFAULT_TIMELINE_ZOOM);
+  expect(cellMs).toBe(750);
+  const origin = 100_000;
+  const ranges = (elapsed: number, width = 101) => replayLiveActionColumns([
+    { start: origin + 750, end: origin + 2250 },
+    { start: origin + 7500, end: origin + elapsed },
+  ], { origin, width, cellMs, time: origin + elapsed }).map(({ left, right }) => [left, right]);
+  expect(ranges(7500)).toEqual([[91, 93], [100, 100]]);
+  expect(ranges(8249)).toEqual(ranges(7500));
+  expect(ranges(8250)).toEqual([[90, 92], [99, 100]]);
+  expect(ranges(9000)).toEqual([[89, 91], [98, 100]]);
+  expect(ranges(80_000)).toEqual([[4, 100]]);
+  expect(ranges(7500, 151)).toEqual([[141, 143], [150, 150]]);
+  expect(ranges(8250, 151)).toEqual([[140, 142], [149, 150]]);
+});
+
+test('Pausing Live keeps the ruler, playhead and action placements on the same time grid', () => {
+  const start = 100_000;
+  const time = start + 8251;
+  const cellMs = 750;
+  const width = 82;
+  const span = (width - 2) * cellMs;
+  const left = liveCellStart(time, start, cellMs) - span;
+  const ranges = [{ start: start + 750, end: start + 2250 }, { start: start + 8245, end: time }];
+  const window = { origin: start, width: width - 1, cellMs };
+  const following = replayLiveActionColumns(ranges, { ...window, time });
+  expect(replayLiveActionColumns(ranges, { ...window, time: left + span, through: time })).toEqual(following);
+  const liveRuler = replayRuler(start, left, span, width, time, true, cellMs);
+  const pausedRuler = replayRuler(start, left, span, width, time, false, cellMs);
+  expect(liveRuler.head).toBe(width - 1);
+  expect(pausedRuler.head).toBe(liveRuler.head);
+  expect(pausedRuler.marks).toContain('0ms');
+});
+
+test('Timeline fits whole labels before painting the playhead over them', () => {
+  const call = { id: '1', agentId: 'a', tool: 'canvas_write', startedAt: 0, endedAt: 1 };
+  expect(replayActionLabel(call, 4, false)).toBe('');
+  expect(replayActionLabel(call, 5, false)).toBe('write');
+  expect(replayActionLabel({ ...call, tool: '写入' }, 3, false)).toBe('');
+  expect(replayActionLabel({ ...call, tool: '写入' }, 4, false)).toBe('写入');
+
+  const labels = (actions: ReplayTrackAction[], head = -1, showOrigin = false) => {
+    const drawn: [string, number][] = [];
+    paintReplayLane(actions, { gutter: 0, head, live: false, showOrigin }, {
+      range: 'range', label: 'label', accent: 'accent', muted: 'muted',
+      foreground: 'foreground', background: 'background',
+    }, (text, x, fg) => { if (fg === 'label') drawn.push([text, x]); }, () => {});
+    return drawn;
+  };
+  const write = { left: 0, right: 5, label: 'write' };
+  expect(labels([write, { left: 3, right: 6, label: 'read' }])).toEqual([['read', 3]]);
+  expect(labels([write], 1)).toEqual([['write', 0]]);
+  expect(labels([write], 0)).toEqual([['write', 0]]);
+  expect(labels([write], -1, true)).toEqual([['write', 1]]);
+  expect(labels([{ left: 0, right: 4, label: '× read' }], 2)).toEqual([['×', 2]]);
+
+  const cells = Array<string>(4).fill(' ');
+  paintReplayLane([{ left: 0, right: 3, label: 'read' }], { gutter: 0, head: 2, live: true, showOrigin: false }, {
+    range: 'range', label: 'label', accent: 'accent', muted: 'muted',
+    foreground: 'foreground', background: 'background',
+  }, (text, x) => { cells.splice(x, text.length, ...text); }, () => {});
+  expect(cells.join('')).toBe('re┃d');
 });
 
 test('track scrolling drops cross-axis motion until a new gesture starts', () => {
@@ -396,10 +619,95 @@ test('replay titles follow the sampled animations, agent visibility and floating
     effects.seek(35);
     await setup.renderOnce();
     expect(setup.captureCharFrame()).toEqual(frame);
+    const historical = event('a', 50, 2);
+    if (historical.event.kind !== 'read') throw new Error('Expected a read event.');
+    effects.setEvents([{ ...historical, event: { ...historical.event, historical: true } }]);
+    effects.seek(50);
+    const { viewport, plane } = workspace.model;
+    expect(effects.frame(viewport, plane).regions).toHaveLength(1);
+    effects.seek(650);
+    expect(effects.frame(viewport, plane).regions).toEqual([]);
+    const timed = { ...historical, highlightDurationMs: 1200 };
+    const restored = decodeReplayActivity(encodeReplayActivity(timed));
+    expect(restored.highlightDurationMs).toBe(1200);
+    effects.setEvents([restored, event('b', 800, 2)]);
+    expect(effects.animationIntervals('a')[0]?.end).toBe(1250);
+    expect(effects.animationIntervals('b')[0]?.end).toBe(1400);
+    effects.seek(1249);
+    expect(effects.frame(viewport, plane).regions).toHaveLength(2);
+    effects.seek(1250);
+    expect(effects.frame(viewport, plane).regions).toHaveLength(1);
+    effects.seek(1400);
+    expect(effects.frame(viewport, plane).regions).toEqual([]);
   } finally {
     await setup.dispose();
     workspace.dispose();
   }
+});
+
+test('Replay schedules only the matching Code apply after its preview and protects later edits', () => {
+  const bounds = { x: 4, y: 3, width: 2, height: 1 };
+  const operation = (text: string) => gridEntriesToCellPlaneOperation(text, Array.from(text, (char, index) =>
+    [`${bounds.x + index},${bounds.y}`, { char, color: '#eeeeee' }] as const))!;
+  const write = (units: number, duration: number) => ({
+    advance: (elapsed: number) => Math.floor(elapsed * units / duration), dispose() {}, tail: () => 0,
+  });
+  const effects = createReplaySampler(index => index, write);
+  const target = {
+    canvasId: 'canvas', documentId: 'document', pageId: 'page', bounds, agent: { id: 'a' },
+  };
+  const preview: ReplayActivity = { timestamp: 100, event: {
+    ...target, kind: 'code-preview', version: 'original', previewKey: 'matching', regions: [bounds],
+  } };
+  const code: ReplayActivity = { timestamp: 300, event: {
+    ...target, kind: 'code', version: 'applied', previewKey: 'matching',
+    before: operation('AB'), after: operation('CD'),
+  } };
+  const later: ReplayActivity = { timestamp: 400, event: {
+    ...target, kind: 'write', agent: { id: 'b' }, version: 'newest', writtenCells: 1,
+    before: operation('C'), after: operation('X'),
+  } };
+  effects.setEvents([preview, code, later]);
+  const [highlight, apply] = effects.animationIntervals('a');
+  expect([highlight!.start, highlight!.end, apply!.start]).toEqual([100, 700, 700]);
+  expect(resolveReplayAction([], {
+    kind: 'animation', animation: apply!, start: apply!.start, end: apply!.end,
+  }).time).toBe(700);
+  const current = new CellPlaneIndex([operation('XD')]);
+  try {
+    const viewport = { x: 0, y: 0, width: 20, height: 10 };
+    const displayed = (time: number) => {
+      effects.seek(time);
+      const frame = effects.frame(viewport, current, undefined, () => true);
+      const row = ['X', 'D'];
+      for (const present of frame.presentations)
+        present.visit((x, _y, cell) => { row[x - bounds.x] = cell.char; });
+      return { row: row.join(''), frame };
+    };
+    const waiting = displayed(699);
+    expect(waiting.row).toBe('XB');
+    expect(waiting.frame.regions.filter(region => region.observation)).toHaveLength(1);
+    expect(displayed(1300).row).toBe('XD');
+    expect(displayed(699).row).toBe('XB');
+  } finally {
+    current.dispose();
+  }
+  const rewritten = new CellPlaneIndex([operation('CD')]);
+  try {
+    const old = new Set(['b']);
+    effects.seek(699);
+    const waiting = effects.frame({ x: 0, y: 0, width: 20, height: 10 }, rewritten, old,
+      () => true, version => version === 'applied' ? [{ ...bounds, width: 1 }] : []);
+    expect(waiting.presentations[0]?.group(4, 3, 1)).toBeUndefined();
+    expect(waiting.presentations[0]?.group(5, 3, 1)).toBeDefined();
+  } finally {
+    rewritten.dispose();
+  }
+
+  if (code.event.kind !== 'code') throw new Error('Expected Code apply.');
+  const unrelated: ReplayActivity = { ...code, event: { ...code.event, previewKey: 'different' } };
+  effects.setEvents([preview, unrelated]);
+  expect(effects.animationIntervals('a')[1]?.start).toBe(300);
 });
 
 test('overlapping agent requests retain their actual commit order and allow seeking in both directions', async () => {
@@ -409,7 +717,11 @@ test('overlapping agent requests retain their actual commit order and allow seek
   const sessions = await LocalSessions.open(paths);
   const saved = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
+  const secondSaved = Promise.withResolvers<void>();
+  const resumeSecond = Promise.withResolvers<void>();
   let stop: (() => Promise<void>) | undefined;
+  let finishLive: Awaited<ReturnType<typeof startLiveRecording>> | undefined;
+  let live: Awaited<ReturnType<typeof openLiveRecording>>;
 
   try {
     await sessions.attach(workspace);
@@ -417,22 +729,32 @@ test('overlapping agent requests retain their actual commit order and allow seek
     const canvasId = sessions.forFile(file)!.id;
     const events: ReplayActivity[] = [];
     observeReplay(sessions, events);
+    const liveDir = join(root, 'library', 'live-run');
+    await mkdir(liveDir, { recursive: true });
+    finishLive = await startLiveRecording(liveDir, 'Concurrent replay', sessions, canvasId, events);
+    live = await openLiveRecording(liveDir);
+    expect(await createRecordingDiscovery([join(root, 'library')], false)()).toMatchObject([
+      { directory: liveDir, live: 'live' },
+    ]);
     const saveFile = workspace.saveFile.bind(workspace);
-    let firstSave = true;
+    let saves = 0;
     workspace.saveFile = async (...args) => {
-      const hold = firstSave;
-      firstSave = false;
+      const save = saves++;
       const result = await saveFile(...args);
-      if (hold) {
+      if (save === 0) {
         saved.resolve();
         await resume.promise;
+      }
+      if (save === 1) {
+        secondSaved.resolve();
+        await resumeSecond.promise;
       }
       return result;
     };
     stop = await startLocalEndpoint(paths, workspace, sessions);
 
     const slow = callRunningSession(paths, { file: file.path }, 'canvas_write', {
-      at: [1, 1], content: 'A', format: 'raw',
+      at: [1, 1], content: 'A', format: 'text',
     }, { id: 'agent-a', name: 'Agent A' }, {
       argv: ['chardesk', 'canvas', 'write', '--agent', 'agent-a', '--agent-name=Agent A', '--json'],
     });
@@ -440,9 +762,19 @@ test('overlapping agent requests retain their actual commit order and allow seek
       saved.promise,
       slow.then((reply) => { throw new Error(`Agent A finished early: ${JSON.stringify(reply)}`); }),
     ]);
-    const fast = await callRunningSession(paths, { file: file.path }, 'canvas_write', {
-      at: [120, 2], content: 'B', format: 'raw',
+    const second = callRunningSession(paths, { file: file.path }, 'canvas_write', {
+      at: [120, 2], content: 'B', format: 'text',
     }, { id: 'agent-b', name: 'Agent B' });
+    await secondSaved.promise;
+    for (let attempt = 0; attempt < 25; attempt++) {
+      await live!.refresh();
+      if (live!.recording.calls.length === 2 && live!.recording.versions.length === 3) break;
+      await Bun.sleep(30);
+    }
+    expect(live!.recording.calls.map(({ status }) => status)).toEqual(['working', 'working']);
+    expect(live!.recording.versions).toHaveLength(3);
+    resumeSecond.resolve();
+    const fast = await second;
     resume.resolve();
     const late = await slow;
     expect(fast).toMatchObject({ found: true, result: { persistence: 'saved' } });
@@ -462,8 +794,8 @@ test('overlapping agent requests retain their actual commit order and allow seek
     const [last, first, baseline] = entries;
     expect(history.versionForActivity(canvasId, a.id)).toBe(first!.version);
     expect(history.versionForActivity(canvasId, b.id)).toBe(last!.version);
-    expect(last!.version).toBe(fast.result.version);
-    expect(first!.version).toBe(late.result.version);
+    expect(last!.version).toBe(sessions.content.resolveToolReference(canvasId, 'v', String(fast.result.version)));
+    expect(first!.version).toBe(sessions.content.resolveToolReference(canvasId, 'v', String(late.result.version)));
     const chars = (version: string) => {
       const grid = new Map(history.snapshot(canvasId, version)!.pages[0]!.grid);
       return [grid.get('1,1')?.char, grid.get('120,2')?.char];
@@ -473,6 +805,27 @@ test('overlapping agent requests retain their actual commit order and allow seek
     expect(chars(last!.version)).toEqual(['A', 'B']);
     expect(chars(first!.version)).toEqual(['A', undefined]);
     const archive = captureReplay(sessions, canvasId, 'Concurrent replay', events);
+    await finishLive();
+    await live!.refresh();
+    expect(live!.recording.calls.map(({ startedAt, endedAt, status }) => [startedAt, endedAt, status]))
+      .toEqual(archive.calls.map(({ startedAt, endedAt, status }) => [startedAt, endedAt, status]));
+    expect(live!.recording.versions.map(({ version }) => version))
+      .toEqual(archive.versions.map(({ version }) => version));
+    expect(live!.recording.activities).toHaveLength(archive.activities!.length);
+    const lastHeartbeat = live!.at;
+    await writeFile(join(liveDir, REPLAY_EVENTS), '{"seq":', { flag: 'a' });
+    expect(await live!.refresh()).toEqual([]);
+    expect(live!.at).toBe(lastHeartbeat);
+    const stoppedAt = new Date(Date.now() - REPLAY_STALE_MS - 100);
+    await utimes(join(liveDir, REPLAY_EVENTS), stoppedAt, stoppedAt);
+    expect(await createRecordingDiscovery([join(root, 'library')], false)()).toMatchObject([
+      { directory: liveDir, live: 'interrupted' },
+    ]);
+    await writeFile(join(liveDir, 'recording.json'), serializeRecording(archive));
+    expect(await live!.archived()).toBe(true);
+    const [finished] = await createRecordingDiscovery([join(root, 'library')], false)();
+    expect(finished?.live).toBeUndefined();
+    expect(finished?.directory).toBe(liveDir);
     const archiveDir = join(root, 'replay');
     await mkdir(archiveDir);
     const archiveText = serializeRecording(archive);
@@ -520,12 +873,41 @@ test('overlapping agent requests retain their actual commit order and allow seek
     const effects = createReplayEffects(surface);
     effects.setEvents(replay.activities!, replay.calls.map(({ agentId }) => agentId));
     const write = replay.calls.find((call) => call.activityId === action.activityId)!;
-    expect(effects.actionEnd(write)).toBe(action.timestamp + 1500);
-    expect(effects.actionEnd(write, action.timestamp + 600)).toBe(action.timestamp + 600);
-    expect(effects.actionEnd({ ...write, endedAt: action.timestamp + 2000 })).toBe(action.timestamp + 2000);
-    expect(effects.actionEnd({ ...write, activityId: undefined })).toBe(write.endedAt);
-    expect(effects.animationWindows(write.activityId)).toEqual([{ activity: action, end: action.timestamp + 1500 }]);
-    expect(effects.animationWindows(undefined)).toEqual([]);
+    const animation = { start: action.timestamp, end: action.timestamp + 1200, activity: action, effect: 'character' as const };
+    const call = replayCallInterval(write);
+    expect(call).toEqual({ kind: 'call', start: write.startedAt, end: write.endedAt, call: write });
+    const shortCall = replayCallInterval({ ...write, endedAt: write.startedAt });
+    expect(replayActionAt(shortCall, shortCall.start - 1)).toBe(false);
+    expect(replayActionAt(shortCall, shortCall.start)).toBe(true);
+    expect(replayActionAt(shortCall, shortCall.start + 1)).toBe(false);
+    const activeAnimation = { kind: 'animation' as const, ...animation, animation };
+    expect(replayActionTool(activeAnimation)).toBe('write');
+    expect(replayActionTool({ ...activeAnimation, sourceTool: 'canvas_undo' })).toBe('canvas_undo');
+    expect(replayActionTool(replayCallInterval({
+      ...write, tool: 'canvas_history', details: { input: '{"action":"undo","operationId":"op-existing"}' },
+    }))).toBe('undo');
+    expect(replayActionAt(activeAnimation, animation.end - 1)).toBe(true);
+    expect(replayActionAt(activeAnimation, animation.end)).toBe(false);
+    expect(effects.animationIntervals(write.agentId)).toEqual([animation]);
+    expect(effects.animationIntervals(write.agentId, action.timestamp + 300))
+      .toEqual([{ ...animation, end: action.timestamp + 300 }]);
+    expect(effects.animationIntervals(write.agentId, action.timestamp - 1)).toEqual([]);
+    expect(resolveReplayAction(replay.versions, call).time).toBe(write.startedAt);
+    expect(resolveReplayAction(replay.versions, { kind: 'animation', ...animation, animation }))
+      .toMatchObject({ time: action.timestamp, version: 2, bounds: action.event.bounds });
+
+    const toolOnly = { ...write, agentId: 'tool-only', activityId: undefined };
+    expect(replayCallInterval(toolOnly).end).toBe(toolOnly.endedAt);
+    expect(effects.animationIntervals(toolOnly.agentId)).toEqual([]);
+    const { canvasId: activityCanvasId, documentId, pageId, version, bounds } = action.event;
+    const agent = { id: 'animation-only' };
+    const animationTime = action.timestamp + 2000;
+    effects.appendEvents([{ timestamp: animationTime,
+      event: { kind: 'read', canvasId: activityCanvasId, documentId, pageId, version, bounds, agent } }]);
+    expect(effects.animationIntervals(agent.id)[0]).toMatchObject({ start: animationTime, effect: 'highlight' });
+    const working = replayCallInterval({ ...toolOnly, status: 'working' }, write.endedAt + 500);
+    expect(working.end).toBe(write.endedAt + 500);
+    expect(replayActionAt(working, working.end)).toBe(true);
     surface.replay = { frame: effects.frame, toggleTimeline: () => {}, timelineOpen: () => false, ownsInput: () => false };
     const copied: string[] = [];
     const detach = attachControls(surface, () => {}, {
@@ -540,14 +922,15 @@ test('overlapping agent requests retain their actual commit order and allow seek
       surface.setInspectionFrame(projection.seek(index));
       if (x !== undefined) model.viewport = { ...model.viewport, x, y: 0 };
     };
+    const includesVersion = (version: string) => projection.includesVersion(version);
     try {
       hold(2, 114);
       effects.seek(action.timestamp);
       await setup.renderOnce();
-      expect(effects.frame(model.viewport, model.plane).cursors.some((cursor) => cursor.bounds.x === 120)).toBe(true);
-      expect(effects.frame(model.viewport, model.plane, new Set(['b'])).cursors.some(
-        (cursor) => cursor.bounds.x === 120
-      )).toBe(false);
+      effects.seek(action.timestamp + 900);
+      expect(effects.frame(model.viewport, model.plane).regions).toMatchObject([{ bounds: { x: 120, width: 1 } }]);
+      expect(effects.frame(model.viewport, model.plane, new Set(['b'])).regions).toEqual([]);
+      effects.seek(action.timestamp);
       expect(model.plane.get({ x: 120, y: 2 })?.char).toBe('B');
       expect(surface.headerControls.map(({ label }) => label)).toEqual(
         expect.arrayContaining(['[Select]', '[Hand]'])
@@ -558,6 +941,15 @@ test('overlapping agent requests retain their actual commit order and allow seek
       expect(model.editor.commands.canExecute('terminal.shape', undefined)).toBe(false);
       const firstFrame = setup.captureCharFrame();
       expect(firstFrame).toContain('002');
+      hold(1);
+      const otherVersion = effects.frame(model.viewport, model.plane, undefined, includesVersion);
+      expect(otherVersion.regions).toMatchObject([{ bounds: { x: 120, y: 2, width: 1, height: 1 } }]);
+      expect(otherVersion.presentations).toEqual([]);
+      expect(model.plane.get({ x: 120, y: 2 })).toBeUndefined();
+      expect(replayActionDiff(replay.versions, action)).toMatchObject({ before: '', after: ' B' });
+      hold(2);
+      const matching = effects.frame(model.viewport, model.plane, undefined, includesVersion);
+      expect(matching.presentations).toHaveLength(1);
       hold(versionAt(replay.versions, action.timestamp - 1));
       effects.seek(action.timestamp - 1);
       await setup.renderOnce();
@@ -566,6 +958,21 @@ test('overlapping agent requests retain their actual commit order and allow seek
       effects.seek(action.timestamp);
       await setup.renderOnce();
       expect(setup.captureCharFrame()).toEqual(firstFrame);
+      const concurrentEffects = createReplayEffects(surface);
+      const firstAction = replay.activities!.find(({ event }) => event.agent.id === 'a')!;
+      concurrentEffects.setEvents([{ ...firstAction, timestamp: 0 }, { ...action, timestamp: 100 }]);
+      concurrentEffects.seek(100);
+      hold(1, 0);
+      const beforeNextCommit = concurrentEffects.frame(model.viewport, model.plane, undefined, includesVersion);
+      expect(beforeNextCommit.regions).toEqual([]);
+      expect(beforeNextCommit.presentations).toHaveLength(1);
+      hold(2, 0);
+      expect(projection.editsAfter(replay.versions[1]!.version, { x: 119, y: 2, width: 3, height: 1 }))
+        .toEqual([{ x: 120, y: 2, width: 1, height: 1 }]);
+      const afterNextCommit = concurrentEffects.frame(model.viewport, model.plane, undefined, includesVersion);
+      expect(afterNextCommit.regions).toEqual(beforeNextCommit.regions);
+      expect(afterNextCommit.presentations).toHaveLength(1);
+      hold(2, 114);
       effects.seek(action.timestamp + 2000);
       await setup.renderOnce();
       const revealedFrame = setup.captureCharFrame();
@@ -637,7 +1044,10 @@ test('overlapping agent requests retain their actual commit order and allow seek
     }
   } finally {
     resume.resolve();
+    resumeSecond.resolve();
     await stop?.();
+    await finishLive?.();
+    await live?.close();
     await sessions.dispose();
     workspace.dispose();
     await rm(root, { recursive: true, force: true });

@@ -18,7 +18,7 @@ Canvas, checked_read, collect, kill, receipt = (
 )
 QUERIES = {"search-a": {"query": "START"}, "search-b": {"query": "TAR"}, "search-c": {"query": "ART"}}
 READS = {"read-a": VIEW, "read-b": VIEW}
-NEW_TEXT = {"at": [0, 1], "content": "NEW", "format": "raw", "writeMode": "replace"}
+NEW_TEXT = {"at": [0, 1], "content": "NEW", "format": "text", "writeMode": "replace"}
 
 
 def digest(path):

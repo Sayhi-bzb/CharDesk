@@ -38,13 +38,15 @@ Ordinary `/` and `?` remain text input.
 The shortcut dialog groups actions into Edit, Canvas and App tabs. Use Tab to
 switch groups, arrows or the mouse wheel to browse, and Esc to return to the canvas.
 
-- Hand: drag to pan the view. Press `i` to enter Edit.
+- Hand: drag to pan the view. Shape and Style recede while you pan. Press `i`
+  to return to Edit with the same tool, selection, and toolbar layout.
 - Edit: click to highlight a cell, then type to edit. **Text cursor** in Appearance
   sets the input cursor shape. Drag to select or move a range.
 - Esc: close the current panel, cancel a drag, or clear the selection. When Edit
   has no active interaction, Esc returns to Hand. On macOS, Ctrl+C cancels the
   current operation without exiting.
-- Style: change selection colors and text styles.
+- Copy and Style act on the selection or, in Edit, the active cell. Copying a
+  blank active cell leaves the clipboard unchanged. Style can color its background.
 - F1: open help.
 - F8: open search.
 - `q`: quit from Hand when the canvas has keyboard focus. Ctrl+Q also works

@@ -38,6 +38,15 @@ export function formatAgentCommand(argv: readonly string[], platform: NodeJS.Pla
     })
     .join(' ');
 }
+
+export function formatAgentInput(input: string) {
+  try {
+    return JSON.stringify(JSON.parse(input), null, 2);
+  } catch {
+    return input;
+  }
+}
+
 export function wrapAgentDetail(text: string, width: number) {
   const rows: string[] = [];
   for (const line of text.split('\n')) {

@@ -3,23 +3,24 @@ import type { Point } from '@chardesk/cell-plane/types';
 import { getTextCellWidth } from '@chardesk/protocol';
 import { CanvasWriteError, type CanvasStrokeStyle, type CanvasWriteMode } from '@chardesk/editor-core/writeText';
 import type { RichTextRow } from '@chardesk/editor-core/textCommandTypes';
+import { canvasWriteFormats } from './contracts.mjs';
 
 export function parseCanvasWriteMaterial(input: Record<string, unknown>): {
   content: string;
-  format: 'raw' | 'markdown' | 'ansi' | 'auto';
+  format: (typeof canvasWriteFormats)[number];
   writeMode: CanvasWriteMode;
   style: CanvasStrokeStyle | undefined;
 } {
   const { content } = input;
-  const format = input.format === undefined ? 'raw' : input.format;
+  const format = input.format === undefined ? 'text' : canvasWriteFormats.find(value => value === input.format);
   const writeMode = input.writeMode === undefined
     ? 'patch'
     : input.writeMode;
   if (
     typeof content !== 'string' || !isCanvasStrokeStyle(input.style) ||
-    (format !== 'raw' && format !== 'auto' && format !== 'markdown' && format !== 'ansi') ||
+    !format ||
     (writeMode !== 'patch' && writeMode !== 'replace')
-  ) throw new CanvasWriteError('invalid_input', 'Expected text, an optional style, format raw|auto|markdown|ansi, and writeMode patch|replace.');
+  ) throw new CanvasWriteError('invalid_input', 'Expected text, an optional style, format text|markdown|ansi, and writeMode patch|replace.');
   return { content, format, writeMode, style: input.style };
 }
 

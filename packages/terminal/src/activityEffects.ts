@@ -1,10 +1,11 @@
 import { RGBA } from '@opentui/core';
 import { intersectCellRects, type CellRect } from '@chardesk/cell-core';
-import type { CanvasActivityEvent, CanvasAgents } from '@chardesk/local-runtime/agents';
+import { observationRegions, type CanvasActivityEvent, type CanvasAgents } from '@chardesk/local-runtime/agents';
 import type { CanvasSurface } from './surface.ts';
 import { MAX_WRITE_UNITS, TachyonEffects, type WriteSweep } from './tachyonfx.ts';
 import { activityBadges } from './activityBadges.ts';
 import { MutationPresentation } from './mutationPresentation.ts';
+import { ActivitySchedule } from './activitySchedule.ts';
 import { ACTIVITY_FRAMES_PER_SECOND, ACTIVITY_HIGHLIGHT_MS } from './activityTiming.ts';
 
 export type ActivityRegion = { bounds: CellRect; color: RGBA; observation?: true };
@@ -16,7 +17,8 @@ type Entry = {
   expires: number;
   mutation?: {
     presentation: MutationPresentation;
-    sweep: WriteSweep;
+    sweep?: WriteSweep;
+    startedAt: number;
     time: number;
   };
 };
@@ -35,7 +37,14 @@ export function terminalAgentColor(surface: CanvasSurface, id: string) {
 }
 
 export function terminalRoleColor(surface: CanvasSurface, index: number) {
-  return roleColor(surface, ROLE_SLOTS[index % ROLE_SLOTS.length]!);
+  return replayRoleColor(surface.appearance.getSnapshot(), index);
+}
+
+export function replayRoleColor(appearance: ReturnType<CanvasSurface['appearance']['getSnapshot']>, index: number) {
+  const slot = ROLE_SLOTS[index % ROLE_SLOTS.length]!;
+  const { palette, canvasTheme, contentTheme } = appearance;
+  if (canvasTheme) return RGBA.fromHex(contentTheme[ROLE_COLORS[slot]]);
+  return RGBA.fromIndex(slot, palette ? (palette.slots[slot] ?? palette.foreground) : undefined);
 }
 
 function roleColor(surface: CanvasSurface, slot: typeof ROLE_SLOTS[number]) {
@@ -45,6 +54,7 @@ function roleColor(surface: CanvasSurface, slot: typeof ROLE_SLOTS[number]) {
 }
 
 export class TerminalActivityEffects {
+  #schedule = new ActivitySchedule();
   #effects?: TachyonEffects;
   #entries: Entry[] = [];
   #revision?: { documentId: string; pageId: string; version: string };
@@ -73,32 +83,37 @@ export class TerminalActivityEffects {
   }
   #activity(event: CanvasActivityEvent) {
     if (!this.#onActivePage(event) ||
-        event.version !== this.surface.model.documents.getContentVersion()) return;
+        (event.kind !== 'history' && event.version !== this.surface.model.documents.getContentVersion())) return;
     this.#validate();
     this.#entries = this.#entries.filter((entry) =>
-      entry.mutation || entry.event.agent.id !== event.agent.id
+      entry.mutation || entry.event.kind === 'code-preview' ||
+      (entry.event.kind === 'history' && !!entry.event.previewKey) || entry.event.agent.id !== event.agent.id
     );
-    if (this.#entries.length === MAX_ACTIVITIES) this.#entries.shift()?.mutation?.sweep.dispose();
+    if (this.#entries.length === MAX_ACTIVITIES) this.#entries.shift()?.mutation?.sweep?.dispose();
     const presentation =
       'before' in event ? new MutationPresentation(event, this.surface.model.viewport) : undefined;
     if (presentation && this.#resolved.length) presentation.resolveOverlaps(this.#resolved);
     const time = this.surface.renderer.clock.now();
-    const mutation =
-      presentation?.active && presentation.units <= MAX_WRITE_UNITS
-        ? {
+    const canAnimate = presentation?.active && presentation.units <= MAX_WRITE_UNITS;
+    const { start, end } = this.#schedule.place(
+      event, time, presentation ? (canAnimate ? presentation.duration : 0) : ACTIVITY_HIGHLIGHT_MS
+    );
+    const mutation = canAnimate
+      ? {
             presentation,
-            sweep: (this.#effects ??= new TachyonEffects()).write(
+            sweep: presentation.timedReveal ? undefined : (this.#effects ??= new TachyonEffects()).write(
               presentation.units,
-              presentation.duration
+              presentation.revealDuration
             ),
-            time,
+            startedAt: start,
+            time: start,
           }
         : undefined;
     this.#entries.push({
       event,
-      highlightUntil: 'before' in event ? undefined : time + ACTIVITY_HIGHLIGHT_MS,
+      highlightUntil: 'before' in event ? undefined : end,
       mutation,
-      expires: time + RECENT_MS,
+      expires: Math.max(time + RECENT_MS, end),
     });
     if (mutation) this.#stop ??= this.surface.renderer.onAnimationTick(ACTIVITY_FRAMES_PER_SECOND, () => this.#tick());
     else this.#idle();
@@ -118,8 +133,9 @@ export class TerminalActivityEffects {
     }
     this.#entries = this.#entries.filter((entry) => {
       if (!this.#onActivePage(entry.event) || entry.expires <= now ||
-          (!('before' in entry.event) && entry.event.version !== version)) {
-        entry.mutation?.sweep.dispose();
+          (!('before' in entry.event) && entry.event.kind !== 'history' &&
+            entry.event.kind !== 'code-preview' && entry.event.version !== version)) {
+        entry.mutation?.sweep?.dispose();
         return false;
       }
       if (entry.highlightUntil !== undefined && entry.highlightUntil <= now)
@@ -129,7 +145,7 @@ export class TerminalActivityEffects {
         const resolved = mutation.presentation.reconcile(this.surface.model.plane);
         if (resolved.length) this.#resolved = this.#resolved.concat(resolved);
         if (!mutation.presentation.active) {
-          mutation.sweep.dispose();
+          mutation.sweep?.dispose();
           entry.mutation = undefined;
         }
       }
@@ -167,11 +183,17 @@ export class TerminalActivityEffects {
     const now = this.surface.renderer.clock.now();
     for (const entry of this.#entries) {
       const mutation = entry.mutation;
-      if (!mutation) continue;
-      const visible = mutation.sweep.advance(Math.max(0, now - mutation.time));
+      if (!mutation || now < mutation.startedAt) continue;
+      const { presentation } = mutation;
+      const elapsed = Math.max(0, now - mutation.startedAt);
+      const holding = presentation.duration > presentation.revealDuration && elapsed >= presentation.revealDuration;
+      if (holding) mutation.sweep?.dispose();
+      const visible = holding || presentation.timedReveal
+        ? elapsed < presentation.duration ? presentation.units : null
+        : mutation.sweep?.advance(Math.max(0, now - mutation.time)) ?? null;
       mutation.time = now;
       if (visible === null) entry.mutation = undefined;
-      else mutation.presentation.visible = visible;
+      else presentation.sample(visible, elapsed);
     }
     this.#idle();
     this.surface.requestRender();
@@ -181,7 +203,7 @@ export class TerminalActivityEffects {
   }
   #feedbackRegions(entry: Entry) {
     return entry.highlightUntil !== undefined
-      ? [entry.event.bounds]
+      ? observationRegions(entry.event)
       : entry.mutation?.presentation.feedbackRegions ?? [];
   }
   frame(viewport: CellRect) {
@@ -194,7 +216,7 @@ export class TerminalActivityEffects {
         if (entry.highlightUntil !== undefined) regions.push({ bounds, color, observation: true });
         else if (intersectCellRects(bounds, viewport)) regions.push({ bounds, color });
       }
-      if (entry.mutation || entry.highlightUntil !== undefined)
+      if ((entry.mutation && this.surface.renderer.clock.now() >= entry.mutation.startedAt) || entry.highlightUntil !== undefined)
         labels.unshift({
           id: agent.id,
           name: agent.name,
@@ -207,21 +229,11 @@ export class TerminalActivityEffects {
   get presentations() {
     return this.#entries.flatMap(({ mutation }) => mutation ? [mutation.presentation] : []);
   }
-  *writeCursors() {
-    for (const entry of this.#entries) {
-      const cursor = entry.mutation?.presentation.cursor;
-      if (cursor)
-        yield {
-          ...cursor,
-          color: this.#agentColor(entry.event.agent.id),
-        };
-    }
-  }
   finishMutations() {
     let changed = false;
     for (const entry of this.#entries)
       if (entry.mutation) {
-        entry.mutation.sweep.dispose();
+        entry.mutation.sweep?.dispose();
         entry.mutation = undefined;
         changed = true;
       }
@@ -257,7 +269,7 @@ export class TerminalActivityEffects {
     this.surface.inspector?.blur();
     this.surface.model.editor.transact(() => this.surface.model.focusPoint(badge.target));
     if (!this.#entries.includes(entry)) return;
-    entry.mutation?.sweep.dispose();
+    entry.mutation?.sweep?.dispose();
     entry.mutation = undefined;
     entry.highlightUntil = this.surface.renderer.clock.now() + ACTIVITY_HIGHLIGHT_MS;
     this.#idle();
@@ -269,7 +281,7 @@ export class TerminalActivityEffects {
     this.#stop = undefined;
     if (this.#expiry !== undefined) this.surface.renderer.clock.clearTimeout(this.#expiry);
     this.#expiry = undefined;
-    for (const entry of this.#entries) entry.mutation?.sweep.dispose();
+    for (const entry of this.#entries) entry.mutation?.sweep?.dispose();
     this.#entries = [];
     this.#resolved = [];
     this.#effects = undefined;

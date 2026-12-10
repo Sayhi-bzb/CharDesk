@@ -15,8 +15,8 @@ import { measureCanvasMutationImpact, prepareCanvasErase, prepareCanvasRowsWrite
 import { captureCanvasAgentMutation } from "../canvasActivity";
 import { CanvasVersionConflict } from '@chardesk/editor-core/contentVersion';
 
-import { CANVAS_READ_TOOL, CANVAS_WRITE_TOOL, CANVAS_SEARCH_TOOL, CANVAS_MANAGE_TOOL, CANVAS_ERASE_TOOL, CANVAS_FILL_TOOL, CANVAS_UNDO_TOOL } from "./canvasToolDefinitions";
-export { CANVAS_READ_TOOL_NAME, CANVAS_WRITE_TOOL_NAME, CANVAS_SEARCH_TOOL_NAME, CANVAS_MANAGE_TOOL_NAME, CANVAS_ERASE_TOOL_NAME, CANVAS_FILL_TOOL_NAME, CANVAS_UNDO_TOOL_NAME } from "./canvasToolDefinitions";
+import { CANVAS_READ_TOOL, CANVAS_WRITE_TOOL, CANVAS_SEARCH_TOOL, CANVAS_MANAGE_TOOL, CANVAS_ERASE_TOOL, CANVAS_FILL_TOOL, CANVAS_HISTORY_TOOL } from "./canvasToolDefinitions";
+export { CANVAS_READ_TOOL_NAME, CANVAS_WRITE_TOOL_NAME, CANVAS_SEARCH_TOOL_NAME, CANVAS_MANAGE_TOOL_NAME, CANVAS_ERASE_TOOL_NAME, CANVAS_FILL_TOOL_NAME, CANVAS_HISTORY_TOOL_NAME } from "./canvasToolDefinitions";
 
 type CanvasTargetHost = Pick<CanvasRuntime, "getState">;
 
@@ -448,16 +448,17 @@ export const createCanvasFillTool = (
   },
 });
 
-export const createCanvasUndoTool = (
+export const createCanvasHistoryTool = (
   canvas: CanvasMutationHost,
 ): AgentToolDefinition => ({
-  ...CANVAS_UNDO_TOOL,
+  ...CANVAS_HISTORY_TOOL,
   execute: async (input, context) => {
-    if (Object.keys(input).some((key) => !["operationId", "canvasId", "pageId"].includes(key))
+    if (input.action !== "undo"
+      || Object.keys(input).some((key) => !["action", "operationId", "canvasId", "pageId"].includes(key))
       || typeof input.operationId !== "string" || !input.operationId
       || (input.canvasId !== undefined && (typeof input.canvasId !== "string" || !input.canvasId))
       || (input.pageId !== undefined && (typeof input.pageId !== "string" || !input.pageId))) {
-      return { ok: false, code: "invalid_input", message: "Expected { operationId, canvasId?, pageId? }." };
+      return { ok: false, code: "invalid_input", message: 'Expected { action: "undo", operationId, canvasId?, pageId? }.' };
     }
     const target = resolveCanvasTarget(canvas, input);
     if ("error" in target) return { ok: false, code: target.error, message: target.error === "canvas_not_found" ? "Canvas not found." : "Open a Canvas first." };
@@ -494,7 +495,7 @@ function prepareBrowserWrite(
   color: string,
   rendering: CanvasToolRendering | undefined,
 ) {
-  if (material.format === "raw") {
+  if (material.format === "text") {
     return { rows: literalRows(material.content, material.style ?? {}, color), rendered: undefined };
   }
   if (!rendering) throw new Error("Canvas material renderer is unavailable.");

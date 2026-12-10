@@ -27,6 +27,9 @@ const readSuccessful = async (...args: Parameters<typeof readCanvasSurface>) => 
 
 describe('shared Canvas read pipeline', () => {
   it('validates the new inputs without coercion', () => {
+    for (const level of ['projection', 'density']) {
+      expect(parseCanvasReadRequest({ level, bounds: [0, 0, 20, 1] })).toBeNull();
+    }
     expect(parseCanvasReadRequest({})).toMatchObject({ format: 'markdown', include: [], detail: 'auto' });
     expect(parseCanvasReadRequest({
       viewport: [-2, 1, 4, 3], include: ['storedStyle', 'semantics', 'storedStyle'], detail: 'original',
@@ -73,7 +76,7 @@ describe('shared Canvas read pipeline', () => {
     expect(await readCanvasSurface(surface, request({}), options)).toMatchObject({ viewport: [0, 0, 100, 40] });
   });
 
-  it('caps expansion, widens left when needed, and preserves legacy overview levels', async () => {
+  it('caps exact expansion and widens left when needed', async () => {
     const grid = new Map<string, GridCell>([
       ['-110,0', { char: 'L', color: '#111111' }],
       ['20,0', { char: 'A', color: '#111111' }],
@@ -86,11 +89,6 @@ describe('shared Canvas read pipeline', () => {
       .toMatchObject({ level: 'exact', viewport: [-110, 0, 300, 40], markdownBlock: { clipped: { left: false, right: true } } });
     expect(await readCanvasSurface(surface, request({ viewport: [0, 0, 301, 40], level: 'exact' }), options))
       .toMatchObject({ ok: false, code: 'read_limit', nextViewport: [0, 0, 100, 40] });
-    for (const level of ['projection', 'density']) {
-      const view = await readCanvasSurface(surface, request({ level, viewport: [0, 0, 20, 1] }), options);
-      expect(view).toMatchObject({ level, viewport: [0, 0, 20, 1], nextViewport: [0, 0, 20, 1] });
-      expect(view).not.toMatchObject({ content: expect.stringContaining('sampleSize') });
-    }
   });
 
   it('switches overview rendering by scale and gives an absolute viewport for a sparse corner', async () => {

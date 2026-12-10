@@ -110,7 +110,7 @@ export async function readCanvasSurface(
   const exactWindow = level === 'exact'
     ? resolveExactCanvasRead(surface, request.viewport, host.origin, host.markdownBlocks) : undefined;
   const projection = level === 'exact' ? undefined : readCanvasViewport(surface, request.viewport, {
-    includeStyles: false, includeSamplingDetails: false, overviewMode: level,
+    includeStyles: false, includeSamplingDetails: false, overview: true,
   });
   const exact = exactWindow?.viewport ?? null;
   const viewport = exact ?? projection?.viewport ?? null;

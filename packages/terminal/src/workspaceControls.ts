@@ -340,35 +340,49 @@ export class WorkspaceControls {
       },
       input: query,
       hint: '',
+      actionPlacement: 'dialog-footer',
       items: entries.map(({ title }) => title),
       activeItem: active(),
       selected: listSelectionIndex(entries, selection ?? { id: source.active(), index: 0 }),
     });
     const selectedItem = (): ListSelection => ({ id: entries[panel.selected]?.id, index: panel.selected });
+    panel.onSelectionChange = () => {
+      const shortcuts = this.surface.shortcuts;
+      const remove = [shortcuts.delete, ...(panel.input ? [] : [shortcuts.backspace])]
+        .filter(({ keys }) => keys.length).map(({ label }) => label).join(' / ') || '—';
+      const open = shortcuts['dock-activate'];
+      const live = entries[panel.selected]?.live;
+      const archiveKey = shortcuts['record-archive'];
+      panel.actions = live === 'interrupted'
+        ? [{ id: 'finish-recording', label: t('Keep recorded content'), onPick: archive }]
+        : undefined;
+      panel.hint = live === 'live' ? t`${open.label} open`
+        : t`${archiveKey.label} ${t(live === 'interrupted' ? 'keep' : action)} · ${remove} delete · ${open.label} open`;
+    };
     const update = (search: string, preserveSelection: boolean) => {
       const focused = preserveSelection ? selectedItem() : { id: search.trim() ? undefined : source.active(), index: 0 };
       entries = source.list(search, archived);
       panel.items = entries.map(({ title }) => title);
+      panel.itemHints = entries.some(({ live }) => live) ? entries.map(({ live }) =>
+        live === 'live' ? { text: 'LIVE', tone: 'danger' } :
+          live === 'interrupted' ? t('Interrupted') : undefined) : undefined;
       panel.activeItem = active();
       panel.selected = listSelectionIndex(entries, focused);
       panel.emptyMessage = t(search.trim() ? 'No matching recordings' :
         archived ? 'No archived recordings' : 'No recordings');
-      const shortcuts = this.surface.shortcuts;
-      const remove = [shortcuts.delete, ...(search ? [] : [shortcuts.backspace])]
-        .filter(({ keys }) => keys.length).map(({ label }) => label).join(' / ') || '—';
-      const open = shortcuts['dock-activate'];
-      panel.hint = t`${shortcuts['record-archive'].label} ${t(action)} · ${remove} delete · ${open.label} open`;
+      panel.onSelectionChange?.();
     };
     const archive = () => {
       const record = entries[panel.selected];
-      if (!record) return;
+      if (!record || record.live === 'live') return;
+      const operation = record.live === 'interrupted' ? 'finish' : action;
       const focused = selectedItem();
-      this.#async(panel, ({ signal }) => source.manage(record, action, signal),
+      this.#async(panel, ({ signal }) => source.manage(record, operation, signal),
         () => this.#replaySessionList(panel.input ?? '', focused));
     };
     const remove = () => {
       const record = entries[panel.selected];
-      if (!record) return;
+      if (!record || record.live === 'live') return;
       const focused = selectedItem();
       const query = panel.input ?? '';
       const restoreList = () => this.#replaySessionList(query, focused);
@@ -383,6 +397,7 @@ export class WorkspaceControls {
     };
     panel.onInput = (search) => update(search, false);
     const pick = () => {
+      panel.onSelectionChange?.();
       const entry = entries[panel.selected];
       if (entry) this.#async(panel, ({ signal }) => source.open(entry.id, signal),
         () => update(panel.input ?? '', true));
@@ -394,8 +409,14 @@ export class WorkspaceControls {
       'dock-next': switchTab,
       'dock-previous': switchTab,
       'dock-activate': pick,
-      Up: () => this.#moveListSelection(panel, -1),
-      Down: () => this.#moveListSelection(panel, 1),
+        Up: () => {
+          this.#moveListSelection(panel, -1);
+          panel.onSelectionChange?.();
+        },
+        Down: () => {
+          this.#moveListSelection(panel, 1);
+          panel.onSelectionChange?.();
+        },
       escape: () => this.dismiss(),
       'record-archive': archive,
       delete: remove,

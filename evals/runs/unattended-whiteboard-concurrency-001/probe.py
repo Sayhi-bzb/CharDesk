@@ -219,7 +219,7 @@ def attempt(mode, name, iteration):
         base = snapshots[0]["version"]
         assert snapshots[1]["version"] == base and snapshots[0]["content"] == snapshots[1]["content"]
         payloads = {
-            agent: {"at": at, "content": mark, "format": "raw", "writeMode": "replace",
+            agent: {"at": at, "content": mark, "format": "text", "writeMode": "replace",
                     **({"baseVersion": base} if conditional else {})}
             for agent, at, mark in zip(pair, positions, marks)
         }

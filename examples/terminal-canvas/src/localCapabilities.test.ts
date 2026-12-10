@@ -33,12 +33,13 @@ test('local Code Mode preserves scriptRef, render patch mode and one undo checkp
     const call = (name: string, input: Record<string, unknown>) =>
       executeLocal(name, input, { file: path });
     const script =
-      "await canvas.write({at:[0,0],content:'X X',format:'raw',writeMode:'patch'});\nawait canvas.write({at:[0,1],content:'NOTE'});\nreturn 42;";
+      "await canvas.write({at:[0,0],content:'X X',format:'text',writeMode:'patch'});\nawait canvas.write({at:[0,1],content:'NOTE'});\nreturn 42;";
     await writeFile(scriptRef, script);
     const preview = await call('canvas_code', { scriptRef });
     expect(preview).toMatchObject({ mode: 'preview', writes: 2, result: 42 });
+    expect(preview).not.toHaveProperty('scriptHash');
     expect(workspace.model.plane.get({ x: 0, y: 0 })?.char).toBe('O');
-    const applied = (await call('canvas_code', { mode: 'apply', scriptRef })) as {
+    const applied = (await call('canvas_code', { mode: 'apply', scriptRef, diagnostics: true })) as {
       operationId: string;
     };
     expect(applied).toMatchObject({
@@ -50,7 +51,7 @@ test('local Code Mode preserves scriptRef, render patch mode and one undo checkp
     const row = () => [0, 1, 2].map((x) => workspace!.model.plane.get({ x, y: 0 })?.char).join('');
     expect(row()).toBe('XLX');
     expect(workspace.model.plane.get({ x: 0, y: 1 })?.char).toBe('N');
-    expect(await call('canvas_undo', { operationId: applied.operationId })).toMatchObject({
+    expect(await call('canvas_history', { action: 'undo', operationId: applied.operationId })).toMatchObject({
       ok: true,
     });
     expect(row()).toBe('OLD');
@@ -66,10 +67,13 @@ test('local Code Mode preserves scriptRef, render patch mode and one undo checkp
       error: { name: 'Error', frames: [{ line: 2 }] },
     });
     expect(row()).toBe('OLD');
-    await expect(call('canvas_code', { scriptRef, script: 'return 1' })).rejects.toThrow(
-      'not both'
-    );
-    await call('canvas_write', { at: [0, 0], content: 'Y Y', format: 'raw', writeMode: 'replace' });
+    expect(await call('canvas_code', { scriptRef, script: 'return 1' })).toMatchObject({
+      ok: false,
+      code: 'invalid_input',
+      fields: ['/script', '/scriptRef'],
+      message: expect.stringContaining('not both'),
+    });
+    await call('canvas_write', { at: [0, 0], content: 'Y Y', format: 'text', writeMode: 'replace' });
     expect(row()).toBe('Y Y');
     expect(await call('canvas_read', { format: 'text', viewport: [0, 0, 3, 1] }))
       .toMatchObject({ content: 'Y Y', level: 'exact' });
@@ -245,16 +249,16 @@ test('local capabilities save files and route live edits into the owning history
     expect(applied.result).toBe(42);
     expect(applied.persistence).toBe('saved');
     const codeUndo = (await executeLocal(
-      'canvas_undo',
-      { operationId: applied.operationId },
+      'canvas_history',
+      { action: 'undo', operationId: applied.operationId },
       { file: path }
     )) as { ok: boolean };
     expect(codeUndo.ok).toBe(true);
     expect(workspace.model.plane.get({ x: 0, y: 6 })).toBeUndefined();
     expect(workspace.model.plane.get({ x: 0, y: 7 })).toBeUndefined();
     const undo = (await executeLocal(
-      'canvas_undo',
-      { operationId: live.operationId },
+      'canvas_history',
+      { action: 'undo', operationId: live.operationId },
       { file: path }
     )) as { ok: boolean };
     expect(undo.ok).toBe(true);
@@ -312,24 +316,23 @@ test('independent local clients share a live version, reject stale writes and re
     const winner = results.find((result) => result.persistence === 'saved')!;
     expect(results.filter((result) => result.persistence === 'saved')).toHaveLength(1);
     expect(results.filter((result) => result.code === 'version_conflict')).toHaveLength(1);
-    expect(winner.version).toBe(
+    expect(sessions.content.resolveToolReference(sessions.forFile(workspace.requireActive())!.id, 'v', winner.version)).toBe(
       workspace.model.documents.getContentVersion(workspace.requireActive().address!.documentId)
     );
     expect(workspace.model.viewAt(workspace.requireActive().address!)).toEqual(view);
     expect(
       await executeLocal(
-        'canvas_undo',
-        { operationId: winner.operationId, baseVersion: read.version },
+        'canvas_history',
+        { action: 'undo', operationId: winner.operationId, baseVersion: read.version },
         { file: path }
       )
     ).toMatchObject({ ok: false, code: 'version_conflict' });
-    expect(
-      await executeLocal(
-        'canvas_undo',
-        { operationId: winner.operationId, baseVersion: winner.version },
-        { file: path }
-      )
-    ).toMatchObject({ ok: true, persistence: 'saved' });
+    const undoInput = { action: 'undo', operationId: winner.operationId, baseVersion: winner.version, requestId: 'undo-once' };
+    const undone = await executeLocal('canvas_history', undoInput, { file: path });
+    expect(undone).toMatchObject({ ok: true, persistence: 'saved' });
+    expect(await executeLocal('canvas_history', undoInput, { file: path })).toEqual(undone);
+    expect(await executeLocal('canvas_history', { action: 'undo', operationId: winner.operationId }, { file: path }))
+      .toMatchObject({ ok: false, code: 'operation_not_undoable' });
     expect(workspace.model.plane.getCell({ x: 0, y: 2 })).toBeUndefined();
     expect(await readFile(path, 'utf8')).toContain('ORIGINAL');
     workspace.model.commands.insert('H');

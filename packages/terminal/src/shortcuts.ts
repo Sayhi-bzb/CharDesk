@@ -20,12 +20,14 @@ export type TerminalAction =
   | 'inspector'
   | 'shape'
   | 'timeline'
+  | 'replay-action'
   | 'playback'
   | 'replay-speed'
   | 'replay-calls'
   | 'replay-previous-action'
   | 'replay-next-action'
   | 'replay-timeline-help'
+  | 'replay-go-live'
   | 'record-archive'
   | 'escape'
   | 'delete'
@@ -118,12 +120,14 @@ export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: Term
     tools: key(['Shift+F2']),
     shape: key([]),
     timeline: key(replay ? ['t'] : []),
+    'replay-action': key([]),
     playback: key(['Ctrl+Shift+Space', 'Ctrl+P'], 'Ctrl+Shift+Space / Ctrl+P'),
     'replay-speed': key(['s']),
     'replay-calls': key(['c']),
     'replay-previous-action': key(['[']),
     'replay-next-action': key([']']),
     'replay-timeline-help': key(['Shift+/'], '?'),
+    'replay-go-live': key(['g']),
     'record-archive': key(['F4']),
     escape: key(['Escape'], 'Esc'),
     delete: key(['Delete'], 'Del', true),

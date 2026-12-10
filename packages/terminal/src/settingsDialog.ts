@@ -24,6 +24,12 @@ const replaySections: readonly SettingsTab[] = [
   { id: 'shortcuts', label: 'Shortcuts' },
 ];
 
+const replayPlaybackOptions = [
+  { label: 'Canvas animations', key: 'replayAnimations', set: 'setReplayAnimations' },
+  { label: 'Tool calls', key: 'replayToolCalls', set: 'setReplayToolCalls' },
+  { label: 'Timeline animations', key: 'replayTimelineAnimations', set: 'setReplayTimelineAnimations' },
+] as const;
+
 export class TerminalSettingsDialog {
   #section = 0;
   #closingKey: string | null = null;
@@ -154,9 +160,9 @@ export class TerminalSettingsDialog {
       this.#change(1);
     };
     if (this.#sectionId === 'playback') {
-      panel.items = [this.surface.t('Canvas animations')];
-      const enabled = this.surface.settings.replayAnimations;
-      panel.itemValues = [`‹ ${this.surface.t(enabled ? 'On' : 'Off')} ›`];
+      panel.items = replayPlaybackOptions.map(({ label }) => this.surface.t(label));
+      panel.itemValues = replayPlaybackOptions.map(({ key }) =>
+        `‹ ${this.surface.t(this.surface.settings[key] ? 'On' : 'Off')} ›`);
       panel.status = undefined;
       panel.error = undefined;
       this.surface.requestRender();
@@ -273,8 +279,9 @@ export class TerminalSettingsDialog {
     if (!panel) return;
     const section = this.#sectionId;
     if (section === 'playback') {
+      const option = replayPlaybackOptions[panel.selected];
       const settings = this.surface.settings;
-      settings.setReplayAnimations(!settings.replayAnimations);
+      if (option) settings[option.set](!settings[option.key]);
       return;
     }
     if (section === 'updates') {

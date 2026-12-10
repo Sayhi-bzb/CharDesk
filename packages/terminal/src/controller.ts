@@ -140,13 +140,18 @@ export function attachControls(
     clipboardRequest = 0;
   let dockClosingKey: string | null = null;
   const dockActions = new Set(['dock-next', 'dock-previous', 'dock-activate']);
-  const replayWorkspaceActions = new Set(['documents', 'timeline']);
+  const replayWorkspaceActions = new Set(['documents', 'timeline', 'replay-action', 'replay-go-live']);
   const dockKeys = new Set([...dockActions, 'escape', 'help', 'quit',
     ...(surface.replay ? replayWorkspaceActions : [])]);
   const timelineCommand = (id: string) =>
     surface.replay?.ownsInput() ? surface.replay.commands?.[id as TerminalAction] : undefined;
+  const replayCommandFromCanvas = (id: string) => {
+    if (surface.panel || surface.help || surface.contextMenu?.isOpen) return undefined;
+    if (id === 'escape' || (id === 'dock-activate' && !surface.focusedDockControl))
+      return surface.replay?.commands?.[id];
+  };
   const focusedCommand = (id: string) =>
-    workspaceControls?.recordCommand(id) ?? timelineCommand(id);
+    workspaceControls?.recordCommand(id) ?? timelineCommand(id) ?? replayCommandFromCanvas(id);
   const editOnly = () => surface.tool === 'edit';
   const canEdit = () => surface.canvasEditable;
   const canEditInPlace = () => canEdit() && editOnly();
@@ -172,6 +177,7 @@ export function attachControls(
     'new',
     'documents',
     'timeline',
+    'replay-action',
     'escape',
   ]);
   const bind = (
@@ -209,7 +215,7 @@ export function attachControls(
       editor.keymap.register('terminal', {
         id: commandId,
         label: id === 'edit' && !canEdit() ? 'Select' : id === 'inspector' ? 'Style' :
-          id === 'documents' && surface.replay ? 'Records' : undefined,
+          id === 'documents' && surface.replay ? 'Records' : id === 'replay-action' ? 'Action' : undefined,
         shortcuts: keys,
         target: { type: 'command', id: commandId },
         scope: application ? 'application' : 'canvas',
@@ -311,13 +317,17 @@ export function attachControls(
   action('hand', () => surface.setTool('hand'));
   if (surface.replay) {
     action('timeline', () => surface.replay?.toggleTimeline(), () => !surface.placement);
+    action('replay-action', () => surface.replay?.commands?.['replay-action']?.(),
+      () => Boolean(surface.replay?.commands?.['replay-action']));
     if (surface.replay.togglePlayback) action('playback', () => surface.replay?.togglePlayback?.());
+    if (surface.replay.goLive) action('replay-go-live', () => surface.replay?.goLive?.()?.(),
+      () => Boolean(surface.replay?.goLive?.()));
     for (const id of ['replay-speed', 'replay-calls', 'replay-previous-action',
       'replay-next-action', 'replay-timeline-help'] as const)
       action(id);
   } else {
-    action('shape', () => surface.shape.toggle(), () => !surface.placement);
-    action('inspector', () => inspector.toggle(), () => !surface.placement);
+    action('shape', () => surface.shape.toggle(), () => surface.editToolsAvailable);
+    action('inspector', () => inspector.toggle(), () => surface.editToolsAvailable);
   }
   action(
     'context-menu',
@@ -441,7 +451,7 @@ export function attachControls(
             attributes: { [attribute]: style.attributes[attribute] !== 'on' },
           });
       },
-      () => canEdit() && Boolean(!surface.placement && model.selectionStyle.attributes)
+      () => surface.editToolsAvailable && Boolean(model.selectionStyle.attributes)
     );
   const cancelCanvas = () => {
     if (surface.clearDockFocus()) return true;
@@ -465,7 +475,7 @@ export function attachControls(
     action(
       kind,
       () => clipboardAction(kind),
-      () => Boolean(inspector.colorInput || surface.panel || ((kind === 'copy' || canEdit()) && model.selection))
+      () => Boolean(inspector.colorInput || surface.panel || (kind === 'copy' ? model.canCopy : canEdit() && model.selection))
     );
   action(
     'paste',
@@ -478,12 +488,12 @@ export function attachControls(
     () => model.commands.erase(),
     () => canEdit() && Boolean(model.selection)
   );
-  bind('copy-markdown', [], () => clipboardAction('copy', undefined, 'markdown'), () => Boolean(model.selection));
+  bind('copy-markdown', [], () => clipboardAction('copy', undefined, 'markdown'), () => model.canCopy);
   bind(
     'copy-ansi',
     [],
     () => clipboardAction('copy', undefined, 'ansi'),
-    () => Boolean(model.selection)
+    () => model.canCopy
   );
   bind(
     'snapshot-png',
@@ -763,7 +773,7 @@ export function attachControls(
       if (key.defaultPrevented) return false;
       const id = binding.id.slice('terminal.'.length);
       if (id === 'dock-activate' && isUnmodifiedKey(key, 'space') &&
-          (surface.replay.ownsInput() || workspaceControls?.recordCommand(id))) return false;
+          (surface.replay.ownsInput() || workspaceControls?.recordCommand(id) || replayCommandFromCanvas(id))) return false;
       return !surface.replay.ownsInput() || binding.scope === 'application' ||
         replayWorkspaceActions.has(id) || Boolean(timelineCommand(id));
     },

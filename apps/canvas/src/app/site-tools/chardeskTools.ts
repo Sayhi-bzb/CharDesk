@@ -1,4 +1,6 @@
 import { createCanvasCapabilities } from '@chardesk/canvas-capabilities/index';
+import { canvasFailure } from '@chardesk/canvas-capabilities/contracts';
+import { ToolReferenceScopeError } from '@chardesk/canvas-capabilities/toolReferences';
 import type { AgentToolDefinition } from './contracts';
 import type { CanvasRuntime } from '@/domains/canvas/public';
 import {
@@ -6,13 +8,14 @@ import {
   createCanvasWriteTool,
   createCanvasEraseTool,
   createCanvasFillTool,
-  createCanvasUndoTool,
+  createCanvasHistoryTool,
   createCanvasSearchTool,
   createCanvasManageTool,
 } from './canvasTools';
 import { createTransactionalCanvasCodeTool } from './canvasCode';
 import { createChardeskMaterialsTool } from './materialsTools';
 import type { CanvasToolRendering } from './canvasRendering';
+import { presentBrowserToolReferences, resolveBrowserToolReferences } from './toolReferenceStore';
 
 type ChardeskAgentToolDependencies = Readonly<{
   canvas: Parameters<typeof createCanvasManageTool>[0] &
@@ -20,7 +23,7 @@ type ChardeskAgentToolDependencies = Readonly<{
     Parameters<typeof createCanvasWriteTool>[0] &
     Parameters<typeof createCanvasEraseTool>[0] &
     Parameters<typeof createCanvasFillTool>[0] &
-    Parameters<typeof createCanvasUndoTool>[0] &
+    Parameters<typeof createCanvasHistoryTool>[0] &
     Pick<CanvasRuntime, 'materializeSession' | 'documents'> & {
       commands: {
         history?: {
@@ -51,7 +54,7 @@ export const createChardeskAgentToolGroups = (
           createCanvasWriteTool(dependencies.canvas, dependencies.rendering),
           createCanvasEraseTool(dependencies.canvas),
           createCanvasFillTool(dependencies.canvas),
-          createCanvasUndoTool(dependencies.canvas),
+          createCanvasHistoryTool(dependencies.canvas),
           createTransactionalCanvasCodeTool(dependencies.canvas, dependencies.rendering, createCanvasManageTool(dependencies.canvas)),
         ]),
   ],
@@ -66,10 +69,30 @@ export const createChardeskAgentTools = (
     ...groups.materials,
     ...groups.canvas.map((tool) => ({
       ...tool,
-      execute: (
+      execute: async (
         input: Record<string, unknown>,
         context?: Parameters<typeof capabilities.execute>[2]
-      ) => capabilities.execute(tool.name, input, context),
+      ) => {
+        if (!input || typeof input !== 'object' || Array.isArray(input))
+          return capabilities.execute(tool.name, input, context);
+        await dependencies.canvas.ready;
+        const active = dependencies.canvas.getState().activeCanvasId;
+        const supplied = input.canvasId;
+        const target = typeof supplied === 'string' ? supplied : active;
+        const broadcast = tool.name === 'canvas_manage' && (input.action === 'list' || input.action === 'create');
+        const bound = !broadcast && supplied === undefined && target ? { ...input, canvasId: target } : input;
+        let resolved = bound;
+        try {
+          if (target) resolved = await resolveBrowserToolReferences(target, bound);
+        } catch (error) {
+          if (error instanceof ToolReferenceScopeError) return canvasFailure(error.code, error.message);
+          throw error;
+        }
+        const result = await capabilities.execute(tool.name, resolved, context);
+        const resultCanvas = result && typeof result === 'object' && 'canvasId' in result ? result.canvasId : undefined;
+        const scope = typeof resultCanvas === 'string' ? resultCanvas : target;
+        return presentBrowserToolReferences(scope ?? '', tool.name, result, input.diagnostics === true);
+      },
     })),
   ];
 };

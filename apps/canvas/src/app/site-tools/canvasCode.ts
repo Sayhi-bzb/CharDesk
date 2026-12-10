@@ -9,6 +9,7 @@ import { CanvasWriteError, prepareCanvasErase, prepareCanvasRowsWrite } from '@/
 import { CanvasVersionConflict } from '@chardesk/editor-core/contentVersion';
 import { isSourceBackedCanvasSession } from '@/domains/sessions/public';
 import { captureCanvasAgentMutation } from '../canvasActivity';
+import { presentBrowserToolReferences, resolveBrowserToolReferences } from './toolReferenceStore';
 import {
   canvasAddress,
   canvasVersionConflict,
@@ -97,6 +98,8 @@ export const createTransactionalCanvasCodeTool = (
       let undoId: string | undefined;
       const tool = createCanvasCodeTool({
         draft: true,
+        resolveReferences: (input) => resolveBrowserToolReferences(canvasId, input),
+        presentReferences: (name, result) => presentBrowserToolReferences(canvasId, name, result),
         onClipboardWrite: () => { clipboardWriteStarted = true; },
         read: createCanvasReadTool(port, rendering),
         search: createCanvasSearchTool(port),

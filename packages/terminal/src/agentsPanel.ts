@@ -6,6 +6,7 @@ import {
   activityAction,
   activityTime,
   formatAgentCommand,
+  formatAgentInput,
   wrapAgentDetail,
 } from './agentActivityFormat.ts';
 import { agentSetupText } from './agentSetup.ts';
@@ -220,7 +221,7 @@ export class TerminalAgentsPanel {
       entry,
       selected: index,
       command: details?.argv ? formatAgentCommand(details.argv, this.surface.platform) : null,
-      input: details?.input ? JSON.stringify(JSON.parse(details.input), null, 2) : null,
+      input: details?.input ? formatAgentInput(details.input) : null,
     };
     this.#detailAction = -1;
     this.#panel!.selected = 0;

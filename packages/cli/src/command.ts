@@ -120,6 +120,7 @@ const CLI_USAGE = [
   "  chardesk tui [files.chardesk…]    Open the terminal Canvas",
   "  chardesk tui --stop [--workspace path]  Save and stop the running terminal Canvas",
   "  chardesk canvas <operation> [--file path | --session id] --json",
+  '    Undo the latest edit: send {"action":"undo","operationId":"…"} to canvas history.',
   "    Agent identity: --agent <id> [--agent-name <name>] or CHARDESK_AGENT_ID",
   "  chardesk init <file.chardesk> [--mode <freeform|slide>] [--title <title>]",
   "  chardesk migrate <blackboard.yaml|directory> --output <file.chardesk>",

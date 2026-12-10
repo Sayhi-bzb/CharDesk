@@ -62,7 +62,7 @@ const toRenderCell = (cell: Cell): CharDeskCellFrameCell => {
     visual,
     backgroundWidth: 1 as const,
     drawBackground: cell.style.backgroundColor !== undefined,
-    drawText: !cell.continuation,
+    drawText: !cell.continuation && (cell.text !== " " || !!cell.style.underline || !!cell.style.strike),
   });
   renderCellCache.set(cell, result);
   return result;
@@ -86,7 +86,10 @@ export const createCellUiRenderFrame = (
         return cell ? toRenderCell(cell) : undefined;
       },
       visit(bounds, visitor) {
-        source.visit(bounds, (x, y, cell) => visitor(x, y, toRenderCell(cell)));
+        source.visit(bounds, (x, y, cell) => {
+          const rendered = toRenderCell(cell);
+          if (rendered.drawBackground || rendered.drawText) visitor(x, y, rendered);
+        });
       },
       getContentBounds: () => source.getContentBounds(),
     };

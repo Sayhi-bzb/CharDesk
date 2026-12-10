@@ -5,7 +5,7 @@ import type { LocalCanvasHost, LocalCodeDraft } from './host.ts';
 import type { LocalRequestContext } from './request.ts';
 import type { LocalSessions } from './sessions.ts';
 import { contentFailure } from './request.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { observeCanvasMutation } from './agents.ts';
 
 export async function runCodeTransaction(
@@ -54,8 +54,23 @@ export async function runCodeTransaction(
     );
     if (!result || typeof result !== 'object') return result;
     if ('ok' in result && result.ok === false) return { ...target, ...result };
-    const { patch, bounds, changed } = fork.summarize();
-    if (input.mode !== 'apply') return { ...result, canvasId, version: baseVersion, bounds, changed };
+    const preview = input.mode !== 'apply';
+    const agent = context?.agent;
+    const observe = !!agent && !!canvasId && sessions.agents.hasActivityListeners;
+    const { patch, bounds, changed, footprint } = fork.summarize(preview && observe);
+    const previewKey = observe && patch.rows.length && !draft.undo.length
+      ? createHash('sha256').update(JSON.stringify([
+        canvasId, address.documentId, address.pageId, agent.id, baseVersion, patch.rows,
+      ], (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(key => [key, (value as Record<string, unknown>)[key]]))
+        : value)).digest('hex')
+      : undefined;
+    if (preview) {
+      if (footprint && agent && canvasId && !context?.signal?.aborted &&
+          host.files.includes(file) && live.getContentVersion(address.documentId) === baseVersion)
+        sessions.agents.publishActivity({ kind: 'code-preview', canvasId, ...address, version: baseVersion, agent, ...footprint, previewKey });
+      return { ...result, canvasId, version: baseVersion, bounds, changed };
+    }
     if (context?.signal?.aborted)
       return canvasFailure('request_cancelled', 'Canvas Code cancelled before committing the draft.', target);
     if (
@@ -69,7 +84,7 @@ export async function runCodeTransaction(
     const { receipt, transition } = observeCanvasMutation(
       live,
       address,
-      !!context?.agent && !!canvasId && sessions.agents.hasActivityListeners,
+      observe,
       () => {
         if (draft.undo.length) {
           for (const operationId of draft.undo)
@@ -90,6 +105,7 @@ export async function runCodeTransaction(
         agent: { ...context.agent },
         bounds: transition.before.bounds,
         ...transition,
+        previewKey,
       });
     const mutation = { ...result, canvasId, bounds, operationId: undefined, ...receipt };
     try {

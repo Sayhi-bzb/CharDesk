@@ -1,4 +1,5 @@
 import type { CellPlaneOperation } from '@chardesk/cell-plane';
+import type { CellRect } from '@chardesk/cell-core';
 import type { TerminalCanvas } from './model.ts';
 
 export type AgentIdentity = { id: string; name: string };
@@ -17,10 +18,20 @@ export type CanvasMutationActivityEvent = CanvasActivityTarget &
   }> &
   (
     | Readonly<{ kind: 'write' | 'render' | 'erase' | 'fill'; writtenCells: number }>
-    | Readonly<{ kind: 'code' }>
+    | Readonly<{ kind: 'code' | 'restore'; previewKey?: string }>
   );
+export type CanvasHistoryActivityEvent = CanvasActivityTarget &
+  Readonly<{ kind: 'history'; operation: 'show' | 'preview-revert'; previewKey?: string }>;
 export type CanvasActivityEvent =
-  (CanvasActivityTarget & Readonly<{ kind: 'read' | 'search' }>) | CanvasMutationActivityEvent;
+  | (CanvasActivityTarget & Readonly<{ kind: 'read'; historical?: true }>)
+  | (CanvasActivityTarget & Readonly<{ kind: 'search' }>)
+  | (CanvasActivityTarget & Readonly<{ kind: 'code-preview'; regions: readonly CellRect[]; previewKey?: string }>)
+  | CanvasHistoryActivityEvent
+  | CanvasMutationActivityEvent;
+
+export function observationRegions(event: CanvasActivityEvent): readonly CellRect[] {
+  return event.kind === 'code-preview' ? event.regions : [event.bounds];
+}
 
 export function observeCanvasMutation<T>(
   documents: TerminalCanvas['documents'],
@@ -103,6 +114,15 @@ export type CanvasAgentActivity = {
   readRevision: number;
 };
 export type ActivityReceipt = { id: number; revision: number };
+export type AgentCallUpdate = {
+  canvasId: string;
+  id: number;
+  agentId: string;
+  operation: string;
+  startedAt: number;
+  updatedAt: number;
+  status: AgentActivityStatus;
+};
 export interface AgentInboxStorage {
   create(
     canvasId: string,
@@ -124,6 +144,7 @@ export class CanvasAgents {
   #store?: AgentInboxStorage;
   #listeners = new Set<() => void>();
   #activityListeners = new Set<(event: CanvasActivityEvent) => void>();
+  #callListeners = new Set<(event: AgentCallUpdate) => void>();
   #disposed = false;
   error?: string;
   constructor(
@@ -148,6 +169,15 @@ export class CanvasAgents {
     return () => {
       this.#activityListeners.delete(listener);
     };
+  }
+  subscribeCalls(listener: (event: AgentCallUpdate) => void) {
+    this.#callListeners.add(listener);
+    return () => { this.#callListeners.delete(listener); };
+  }
+  #publishCall(event: AgentCallUpdate) {
+    for (const listener of this.#callListeners) {
+      try { listener(event); } catch { continue; }
+    }
   }
   get hasActivityListeners() {
     return this.#activityListeners.size > 0;
@@ -195,18 +225,26 @@ export class CanvasAgents {
     operation: string,
     invocation?: AgentInvocation
   ): ((status?: Exclude<AgentActivityStatus, 'working'>) => void) & { activityId?: number } {
+    const startedAt = this.now();
     const id = this.#access(
-      (store) => store.create(canvasId, identity, operation, this.now(), invocation),
+      (store) => store.create(canvasId, identity, operation, startedAt, invocation),
       null,
       true
     );
     if (id === null) return () => {};
+    const call = { canvasId, id, agentId: identity.id, operation, startedAt };
+    this.#publishCall({ ...call, status: 'working', updatedAt: startedAt });
     this.#emit();
     let finished = false;
     const finish = (status: Exclude<AgentActivityStatus, 'working'> = 'completed') => {
       if (finished || this.#disposed) return;
       finished = true;
-      this.#access((store) => store.finish(id, status, this.now()), undefined, true);
+      const updatedAt = Math.max(startedAt, this.now());
+      const saved = this.#access((store) => {
+        store.finish(id, status, updatedAt);
+        return true;
+      }, false, true);
+      if (saved) this.#publishCall({ ...call, status, updatedAt });
       this.#emit();
     };
     return Object.assign(finish, { activityId: id });
@@ -241,6 +279,7 @@ export class CanvasAgents {
     this.#disposed = true;
     this.#listeners.clear();
     this.#activityListeners.clear();
+    this.#callListeners.clear();
     try {
       this.#store?.close();
     } catch (error) {

@@ -219,19 +219,26 @@ test('macOS Ctrl+C closes the focused dialog before showing the current Quit sho
   }
 });
 
-test('Ctrl+C copies a selection where bound and hints at Quit when Copy is unavailable', async () => {
+test('Ctrl+C copies the active glyph or selection and hints at Quit on an empty cell', async () => {
   const f = await fixture('linux', true, 'A界B');
   try {
     f.surface.settings.set('language', 'en');
     f.surface.setTool('edit');
+    f.model.commands.pointAt({ x: 10, y: 0 });
     f.setup.mockInput.pressKey('c', { ctrl: true });
     expect(f.surface.feedbackControl?.message).toBe('Ctrl+Q to quit');
+    expect(f.writes).toBe(0);
+
+    f.model.commands.pointAt({ x: 0, y: 0 });
+    f.setup.mockInput.pressKey('c', { ctrl: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(f.text).toBe('A');
 
     f.model.commands.selectAll();
     f.setup.mockInput.pressKey('c', { ctrl: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(f.text).toBe('A界B');
-    expect(f.writes).toBe(1);
+    expect(f.writes).toBe(2);
     expect(f.surface.feedbackControl?.message).toBe('Copied');
   } finally {
     await f.dispose();

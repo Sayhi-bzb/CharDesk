@@ -5,6 +5,7 @@ import { getGraphemeCellWidth, getTextCellWidth } from '@chardesk/protocol';
 import type { CanvasMutationActivityEvent } from '@chardesk/local-runtime/agents';
 import { CANVAS_READ_CAMERA } from '@chardesk/editor-core/viewport';
 import { areJsonValuesEqual } from '@chardesk/editor-core/equality';
+import { ACTIVITY_DURATION_UNIT_MS, eraseCharacterActivityDuration, writeActivityDuration } from './activityTiming.ts';
 
 type PlacedCell = { x: number; y: number; cell: GridCell };
 type Group = {
@@ -15,48 +16,92 @@ type Group = {
   before: PlacedCell[];
   after: PlacedCell[];
 };
+type MutationActivity = Pick<CanvasMutationActivityEvent, 'kind' | 'before' | 'after'> & {
+  writtenCells?: number;
+};
+const MAX_PRESENTED_CELLS = 32768;
+
+type Columns = { x: number; end: number };
+
+function mergeColumns(ranges: Columns[]) {
+  const merged: Columns[] = [];
+  for (const range of ranges.sort((left, right) => left.x - right.x)) {
+    const last = merged.at(-1);
+    if (last && range.x <= last.end) last.end = Math.max(last.end, range.end);
+    else merged.push(range);
+  }
+  return merged;
+}
+
+function intersectsColumns(ranges: readonly Columns[], x: number, end: number) {
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (ranges[middle]!.end <= x) low = middle + 1;
+    else high = middle;
+  }
+  return low < ranges.length && ranges[low]!.x < end;
+}
+
 export class MutationPresentation {
   readonly mode: 'character' | 'line';
   readonly units: number;
   readonly duration: number;
+  readonly revealDuration: number;
+  readonly timedReveal: boolean;
   readonly #rows = new Map<number, Group[]>();
   readonly #resolved = new Map<number, CellRect[]>();
+  readonly #highlightChangedOnly: boolean;
+  readonly #rightToLeft: boolean;
+  #elapsed = 0;
   visible = 0;
   constructor(template: MutationPresentation);
-  constructor(event: Pick<CanvasMutationActivityEvent, 'kind' | 'before' | 'after'> & { writtenCells?: number }, viewport: CellRect);
-  constructor(
-    event: MutationPresentation | (Pick<CanvasMutationActivityEvent, 'kind' | 'before' | 'after'> & { writtenCells?: number }),
-    viewport?: CellRect
-  ) {
+  constructor(event: MutationActivity, viewport: CellRect);
+  constructor(event: MutationPresentation | MutationActivity, viewport?: CellRect) {
     if (event instanceof MutationPresentation) {
       this.mode = event.mode;
       this.units = event.units;
       this.duration = event.duration;
+      this.revealDuration = event.revealDuration;
+      this.timedReveal = event.timedReveal;
       this.#rows = new Map(event.#rows);
+      this.#highlightChangedOnly = event.#highlightChangedOnly;
+      this.#rightToLeft = event.#rightToLeft;
       return;
     }
     if (!viewport) throw new Error('Mutation presentation requires a viewport.');
-    this.mode =
-      event.kind === 'write' &&
-      (event.writtenCells ?? Infinity) <= CANVAS_READ_CAMERA.width * CANVAS_READ_CAMERA.height
-        ? 'character'
-        : 'line';
+    const restore = event.kind === 'restore';
+    const code = event.kind === 'code';
+    this.#highlightChangedOnly = restore || code;
+    const erase = event.kind === 'erase';
+    const beforeRows = code || viewport.width * viewport.height <= MAX_PRESENTED_CELLS
+      ? decodeCellPlaneOperationRows(event.before)
+      : [];
+    const changed = new Map(beforeRows
+      .filter(row => code || (row.y >= viewport.y && row.y < viewport.y + viewport.height))
+      .map(row => [
+        row.y,
+        mergeColumns([
+          ...row.erase.map(range => ({ x: range.from, end: range.to + 1 })),
+          ...row.spans.map(span => ({ x: span.x, end: span.x + getTextCellWidth(span.text) })),
+        ]),
+      ] as const));
+    let fullCode = false;
+    if (code) {
+      let cells = 0;
+      for (const ranges of changed.values())
+        for (const range of ranges) cells += range.end - range.x;
+      fullCode = cells <= MAX_PRESENTED_CELLS;
+    }
+    const bounds = fullCode ? event.before.bounds : viewport;
+    let erasedCells = 0;
     let groups: Group[] = [];
-    if (viewport.width * viewport.height <= 32768) {
-      const changed = new Map(
-        decodeCellPlaneOperationRows(event.before)
-          .filter((row) => row.y >= viewport.y && row.y < viewport.y + viewport.height)
-          .map((row) => [
-            row.y,
-            [
-              ...row.erase.map((range) => ({ x: range.from, end: range.to + 1 })),
-              ...row.spans.map((span) => ({
-                x: span.x,
-                end: span.x + getTextCellWidth(span.text),
-              })),
-            ],
-          ])
-      );
+    if (fullCode || bounds.width * bounds.height <= MAX_PRESENTED_CELLS) {
+      if (erase) {
+        for (const row of beforeRows)
+          for (const span of row.spans) erasedCells += getTextCellWidth(span.text);
+      }
       const cells: Array<PlacedCell & { before: boolean }> = [];
       for (const [operation, before] of [
         [event.before, true],
@@ -65,10 +110,11 @@ export class MutationPresentation {
         const source = new CellPlaneIndex([operation]);
         try {
           source.visit(
-            { ...viewport, x: viewport.x - 1, width: viewport.width + 2 },
+            { ...bounds, x: bounds.x - 1, width: bounds.width + 2 },
             (x, y, cell) => {
               const width = getGraphemeCellWidth(cell.char);
-              if (changed.get(y)?.some((range) => x < range.end && range.x < x + width))
+              const ranges = changed.get(y);
+              if (ranges && intersectsColumns(ranges, x, x + width))
                 cells.push({ x, y, cell: structuredClone(cell), before });
             }
           );
@@ -89,31 +135,57 @@ export class MutationPresentation {
       groups = groups.filter((group) => !areJsonValuesEqual(group.before, group.after));
     }
     const rowOrder = [...new Set(groups.map((group) => group.y))];
-    if (event.kind === 'erase') rowOrder.reverse();
-    const rowUnits = new Map(rowOrder.map((y, index) => [y, index]));
-    groups.forEach((group, index) => {
-      group.unit = this.mode === 'character' ? index : rowUnits.get(group.y)!;
-      const row = this.#rows.get(group.y) ?? [];
-      row.push(group);
-      this.#rows.set(group.y, row);
-    });
-    this.units = this.mode === 'character' ? groups.length : rowOrder.length;
-    this.duration =
-      this.mode === 'character'
-        ? Math.min(9000, Math.max(1500, this.units * 75))
-        : Math.min(
-            6000,
-            Math.max(
-              { write: 1800, render: 2400, erase: 2600, fill: 2300, code: 2400 }[event.kind],
-              this.units * 350
-            )
-          );
+    const write = event.kind === 'write' || event.kind === 'render';
+    const cellCount = fullCode ? groups.reduce((total, group) => total + group.width, 0) :
+      erase ? erasedCells : write ? event.writtenCells : undefined;
+    const characterSweep = (cellCount ?? Infinity) <= CANVAS_READ_CAMERA.width * CANVAS_READ_CAMERA.height;
+    const shortRestore = restore && event.before.bounds.height === 1 &&
+      event.before.bounds.width <= CANVAS_READ_CAMERA.width;
+    this.mode = characterSweep || shortRestore ? 'character' : 'line';
+    this.#rightToLeft = erase && characterSweep;
+    this.timedReveal = erase || this.mode === 'line';
+    if (erase) rowOrder.reverse();
+    this.#rows = new Map(rowOrder.map(y => [y, []]));
+    for (const group of groups) this.#rows.get(group.y)!.push(group);
+    const character = this.mode === 'character';
+    let unit = 0;
+    for (const row of this.#rows.values()) {
+      if (character) {
+        for (const group of this.#rightToLeft ? row.toReversed() : row) group.unit = unit++;
+      } else {
+        for (const group of row) group.unit = unit;
+        unit++;
+      }
+    }
+    this.units = unit;
+    this.revealDuration = erase && character
+      ? eraseCharacterActivityDuration(this.units)
+      : writeActivityDuration(this.mode, this.units);
+    this.duration = this.revealDuration + ACTIVITY_DURATION_UNIT_MS;
+  }
+  sample(visible: number, elapsed: number) {
+    this.visible = this.timedReveal
+      ? Math.min(this.units, Math.floor(elapsed * this.units / this.revealDuration))
+      : visible;
+    this.#elapsed = elapsed;
   }
   group(x: number, y: number, width: number) {
     return this.#rows.get(y)?.find((group) => group.x < x + width && x < group.x + group.width);
   }
   rowNumbers() {
     return this.#rows.keys();
+  }
+  changedRegions(): CellRect[] {
+    const regions: CellRect[] = [];
+    for (const groups of this.#rows.values()) {
+      for (const { x, y, width } of groups) {
+        const previous = regions.at(-1);
+        if (previous?.y === y && previous.x + previous.width === x)
+          regions[regions.length - 1] = { ...previous, width: previous.width + width };
+        else regions.push({ x, y, width, height: 1 });
+      }
+    }
+    return regions;
   }
   get active() {
     return this.#rows.size > 0;
@@ -165,8 +237,9 @@ export class MutationPresentation {
     );
   }
   get feedbackRegions(): CellRect[] {
-    const feedback = this.feedback;
-    if (!feedback) return [];
+    return this.#sweepFeedback().flatMap(bounds => this.#withoutResolved(bounds));
+  }
+  #withoutResolved(feedback: CellRect): CellRect[] {
     const cuts = this.#resolved.get(feedback.y);
     if (!cuts) return [feedback];
     const regions: CellRect[] = [];
@@ -180,6 +253,36 @@ export class MutationPresentation {
     if (start < end) regions.push({ ...feedback, x: start, width: end - start });
     return regions;
   }
+  #sweepFeedback(): CellRect[] {
+    const regions: CellRect[] = [];
+    for (const groups of this.#rows.values()) {
+      const leftmost = groups[0]!;
+      const rightmost = groups.at(-1)!;
+      const first = this.#rightToLeft ? rightmost : leftmost;
+      const last = this.#rightToLeft ? leftmost : rightmost;
+      const start = this.revealDuration * first.unit / this.units;
+      const end = this.revealDuration * (last.unit + 1) / this.units;
+      if (this.#elapsed <= start || this.#elapsed >= end + ACTIVITY_DURATION_UNIT_MS) continue;
+      const revealed = (group: Group) => group.unit < this.visible;
+      const reached = this.#elapsed >= end ? last :
+        this.#rightToLeft ? groups.find(revealed) : groups.findLast(revealed);
+      if (!reached) continue;
+      if (this.#highlightChangedOnly) {
+        for (const group of groups) {
+          if (group.unit > reached.unit) break;
+          const previous = regions.at(-1);
+          if (previous?.y === group.y && previous.x + previous.width === group.x)
+            regions[regions.length - 1] = { ...previous, width: previous.width + group.width };
+          else regions.push({ x: group.x, y: group.y, width: group.width, height: 1 });
+        }
+      } else {
+        const x = Math.min(first.x, reached.x);
+        const right = Math.max(first.x + first.width, reached.x + reached.width);
+        regions.push({ x, y: first.y, width: right - x, height: 1 });
+      }
+    }
+    return regions;
+  }
   visit(visitor: (x: number, y: number, cell: GridCell) => void) {
     for (const groups of this.#rows.values())
       for (const group of groups) {
@@ -188,26 +291,7 @@ export class MutationPresentation {
           visitor(x, y, revealed ? cell : { ...cell, href: undefined });
       }
   }
-  get cursor() {
-    if (this.mode !== 'character' || this.visible >= this.units) return null;
-    for (const groups of this.#rows.values()) {
-      const group = groups.find((group) => group.unit === this.visible);
-      if (group) return { x: group.x, y: group.y, width: group.width, height: 1 };
-    }
-    return null;
-  }
   get feedback(): CellRect | null {
-    if (this.visible <= 0 || !this.units) return null;
-    const unit = Math.min(this.visible, this.units) - 1;
-    for (const groups of this.#rows.values()) {
-      if (!groups.some((group) => group.unit === unit)) continue;
-      const active = groups.filter((group) =>
-        this.mode === 'line' ? group.unit === unit : group.unit <= unit && group.unit > unit - 12
-      );
-      const x = active[0]!.x;
-      const end = Math.max(...active.map((group) => group.x + group.width));
-      return { x, y: groups[0]!.y, width: end - x, height: 1 };
-    }
-    return null;
+    return this.#sweepFeedback().at(-1) ?? null;
   }
 }

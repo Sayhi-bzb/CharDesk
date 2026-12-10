@@ -6,7 +6,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { BrokerConnection } from './bootstrap.mjs';
 import { requestJson } from './http.mjs';
 import { BridgeError, cancelled, isWrite, readConfig, requestTimeout, unknownExecution } from './protocol.mjs';
-import { browserTools, toolNames, tools } from './tools.mjs';
+import { browserTools, supportsBrowserToolCall, toolNames, tools } from './tools.mjs';
 import { announceUpdateIfAvailable, MCP_NAME, MCP_VERSION } from './version.mjs';
 import { canvasFailure, canvasRequestIdentity } from '@chardesk/canvas-capabilities/contracts';
 
@@ -50,7 +50,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: advertisedTo
 mcp.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
   const input = params.arguments || {};
   try {
-    if (!toolNames.has(params.name) || (!local && params.name === 'canvas_history'))
+    if (local ? !toolNames.has(params.name) : !supportsBrowserToolCall(params.name, input))
       throw new BridgeError('invalid_request', 'Unknown Canvas tool.', 400);
     const signal = AbortSignal.any([lifecycle.signal, extra.signal]);
     if (signal.aborted) throw cancelled();

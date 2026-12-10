@@ -20,6 +20,7 @@ export const terminalActionLabels: Readonly<Record<string, string>> = {
   'replay-previous-action': 'Previous action',
   'replay-next-action': 'Next action',
   'replay-timeline-help': 'Timeline shortcuts',
+  'replay-go-live': 'Go Live',
   'record-archive': 'Archive or restore recording',
   settings: 'Settings',
   more: 'More',

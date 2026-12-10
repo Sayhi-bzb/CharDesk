@@ -566,14 +566,16 @@ export class FreeformEditorSession {
       getMarkdownBlocks: () => this.#inspectionFrame
         ? this.#inspectionFrame.markdownBlocks ?? []
         : this.documents.getMarkdownBlocksAt(this.documents.getActiveAddress()),
-      getState: () => ({
+      getState: (operation) => ({
         target: JSON.stringify({
           content: this.contentReadIdentity,
           staticGrid: this.#interaction,
           generation: this.#targetGeneration,
         }),
         reader: this.plane,
-        selections: getGridSelectionRanges(getStaticGridSelection(this.#interaction)),
+        selections: operation === 'copy' && !this.inserting
+          ? this.#copyRanges
+          : getGridSelectionRanges(getStaticGridSelection(this.#interaction)),
         cursor: this.inserting ? this.cursor : null,
         foreground: FOREGROUND,
         selectResult: true,
@@ -759,7 +761,7 @@ export class FreeformEditorSession {
       'selection.style': (input) => {
         const change = readSelectionStyleChange(input);
         this.apply(
-          planSelectionStyle(this.plane, this.selectionRanges, change, this.#drawing.foreground)
+          planSelectionStyle(this.plane, this.#copyStyleRanges, change, this.#drawing.foreground)
         );
       },
       'text.backspace': () => this.deleteBackward(),
@@ -1258,8 +1260,26 @@ export class FreeformEditorSession {
   get selectionRanges() {
     return this.selection ? getGridSelectionRanges(getStaticGridSelection(this.#interaction)) : [];
   }
-  get selectionStyle() {
+  get #copyStyleRanges() {
     const ranges = this.selectionRanges;
+    if (ranges.length || this.currentTool !== 'select' || this.inserting) return ranges;
+    const cell = this.cursor;
+    return [{ start: cell, end: cell }];
+  }
+  get #copyRanges() {
+    const ranges = this.#copyStyleRanges;
+    if (this.selection) return ranges;
+    const cell = ranges[0]?.start;
+    return cell && resolveGridSlot(this.plane, cell)?.cell.char.trim() ? ranges : [];
+  }
+  get canCopy() {
+    return this.#copyRanges.length > 0;
+  }
+  get hasStyleTarget() {
+    return this.#copyStyleRanges.length > 0;
+  }
+  get selectionStyle() {
+    const ranges = this.#copyStyleRanges;
     const key = JSON.stringify([
       this.contentReadIdentity,
       ranges,

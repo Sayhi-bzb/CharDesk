@@ -236,7 +236,7 @@ test('the replay timeline reserves viewport space and the minimap remains inside
     setup.renderer.root.add(surface);
     let rows: number | undefined;
     surface.replay = {
-      frame: () => ({ regions: [], labels: [], cursors: [], presentations: [] }),
+      frame: () => ({ regions: [], labels: [], presentations: [] }),
       toggleTimeline: () => { rows = rows === undefined ? 6 : undefined; },
       timelineOpen: () => rows !== undefined,
       timelineRows: () => rows,
@@ -321,7 +321,7 @@ test('replay overlays keep the timeline layout and capture input above it', asyn
   try {
     const surface = new CanvasSurface(setup.renderer, model, 'Replay');
     surface.replay = {
-      frame: () => ({ regions: [], labels: [], cursors: [], presentations: [] }),
+      frame: () => ({ regions: [], labels: [], presentations: [] }),
       toggleTimeline: () => {},
       timelineOpen: () => true,
       timelineRows: () => 6,

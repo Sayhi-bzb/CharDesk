@@ -285,7 +285,7 @@ test('catalog migrations retain existing sessions and interrupted removals', asy
       await f.sessions.dispose();
       f.workspace.dispose();
       const db = new Database(f.sessions.paths.catalog);
-      db.exec('DROP TABLE removed_sessions;');
+      db.exec('DROP TABLE canvas_references; DROP TABLE removed_sessions;');
       if (version === 1) db.exec('DROP TABLE session_deletions;');
       db.exec(`PRAGMA user_version = ${version};`);
       db.close();

@@ -14,6 +14,8 @@ import {
 import { CHARDESK_CONTENT_THEMES } from '@chardesk/rendering/theme';
 import { COLOR_PRIMARY_TEXT } from '@chardesk/cell-plane/constants';
 import { createCanvasCodeTool } from '../../canvas-capabilities/src/code.ts';
+import { isCanvasReference } from '../../canvas-capabilities/src/canvasReference.ts';
+import { presentToolReferences, resolveToolReferences, ToolReferenceScopeError } from '../../canvas-capabilities/src/toolReferences.ts';
 import {
   createTextProfileMarkdownOptions,
   DEFAULT_TEXT_RENDER_PROFILE,
@@ -23,12 +25,12 @@ import {
   type CharDeskTextRenderProfile,
 } from '@chardesk/chargraph/profile';
 import { compileCharDeskText } from '@chardesk/chargraph';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   createCanvasCapabilities,
   type AgentToolDefinition,
 } from '../../canvas-capabilities/src/index.ts';
-import { canvasFailure, canvasRequestIdentity, tools as contracts } from '../../canvas-capabilities/src/contracts.mjs';
+import { canvasFailure, canvasRequestIdentity, isCanvasHistoryMutation, tools as contracts } from '../../canvas-capabilities/src/contracts.mjs';
 import { invalidCanvasBounds, normalizeCanvasRegionInput } from '../../canvas-capabilities/src/regionInput.ts';
 import { isCanvasSearchContext, searchCanvasWithContext } from '../../canvas-capabilities/src/search.ts';
 import {
@@ -39,7 +41,9 @@ import {
 import type { LocalCanvasHost, LocalCodeDraft } from './host.ts';
 import type { LocalSessions } from './sessions.ts';
 import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
-import { observeCanvasMutation } from './agents.ts';
+import { intersectCellRects, type CellRect } from '@chardesk/cell-core';
+import type { CanvasDocumentAddress } from '@chardesk/editor-core/canvasDocumentModel';
+import { observeCanvasMutation, type AgentIdentity, type CanvasHistoryActivityEvent } from './agents.ts';
 import { historyActor, historySurface, withHistoryActor } from './canvasHistory.ts';
 import { WelcomeAppearance } from '@chardesk/canvas-templates/welcome-appearance';
 import { normalizeContentRgb } from '@chardesk/rendering/theme';
@@ -49,7 +53,7 @@ import type { CanvasReadOrigin } from '../../canvas-capabilities/src/readWindow.
 
 type Material = ReturnType<typeof parseCanvasWriteMaterial>;
 type WriteRows = Parameters<typeof styleCanvasWriteRows>[0];
-export type LocalMaterialCompiler = (content: string, format: Exclude<Material['format'], 'raw'>, foreground?: string) => Promise<WriteRows>;
+export type LocalMaterialCompiler = (content: string, format: Exclude<Material['format'], 'text'>, foreground?: string) => Promise<WriteRows>;
 
 export function createLocalMaterialCompiler(
   profile: CharDeskTextRenderProfile = DEFAULT_TEXT_RENDER_PROFILE
@@ -84,7 +88,7 @@ function prepareLocalWrite(input: Record<string, unknown>, compile?: LocalMateri
   const material = parseCanvasWriteMaterial(input);
   const { content, format, style, writeMode } = material;
   const position = { x: at[0], y: at[1] };
-  if (format === 'raw')
+  if (format === 'text')
     return prepareCanvasRowsWrite(position, literalRows(content, style ?? {}, COLOR_PRIMARY_TEXT), writeMode);
   const rows = (compile ?? defaultMaterialCompiler)(content, format, style?.color);
   return rows.then(rows => prepareCanvasRowsWrite(
@@ -133,6 +137,55 @@ function buildLocalCapabilities(
     },
   };
   const model = workspace.model;
+  const resolveCanvasId = (id: string) =>
+    (isCanvasReference(id) ? sessions.catalog.resolve(id)?.id : undefined) ?? id;
+  function presentCanvasResult(name: string, result: unknown, fallbackCanvas?: string, diagnostics = false) {
+    if (!result || typeof result !== 'object') return result;
+    const fields = result as Record<string, unknown>;
+    const scope = typeof fields.canvasId === 'string' ? resolveCanvasId(fields.canvasId) : fallbackCanvas;
+    const map = scope && sessions.content?.toolReference
+      ? (kind: Parameters<typeof sessions.content.toolReference>[1], value: string) => sessions.content.toolReference(scope, kind, value)
+      : undefined;
+    let presented: unknown;
+    try {
+      presented = presentToolReferences(name, result, map ?? ((_kind, value) => value), diagnostics);
+    } catch {
+      presented = presentToolReferences(name, result, (_kind, value) => value, diagnostics);
+    }
+    const references: Record<string, string> = {};
+    for (const key of ['canvasId', 'recoveredCanvasId']) {
+      const id = fields[key];
+      const reference = typeof id === 'string' ? sessions.catalog?.referenceFor(id) : undefined;
+      if (reference) references[key] = reference;
+    }
+    return Object.keys(references).length ? { ...presented as object, ...references } : presented;
+  }
+  function publishRestore(
+    canvasId: string | undefined, address: CanvasDocumentAddress, version: string,
+    agent?: AgentIdentity, previewKey?: string
+  ) {
+    if (!canvasId || !agent || !sessions.agents.hasActivityListeners) return;
+    const transition = sessions.content.history.activityTransition(canvasId, version);
+    if (transition) sessions.agents.publishActivity({
+      kind: 'restore',
+      canvasId,
+      ...address,
+      version,
+      agent,
+      bounds: transition.before.bounds,
+      ...transition,
+      previewKey,
+    });
+  }
+  function publishHistoryRange(
+    canvasId: string, address: CanvasDocumentAddress, version: string,
+    operation: CanvasHistoryActivityEvent['operation'], bounds: CellRect | null,
+    agent?: AgentIdentity, previewKey?: string
+  ) {
+    if (agent && bounds) sessions.agents.publishActivity({
+      kind: 'history', operation, canvasId, ...address, version, agent, bounds, previewKey,
+    });
+  }
   const retainedReceipt = (result: unknown, file?: LocalCanvasHost['active']) => {
     if (result && typeof result === 'object' && 'code' in result && result.code === 'version_conflict' && file) {
       const canvasId = sessions.forFile(file)?.id;
@@ -168,16 +221,21 @@ function buildLocalCapabilities(
               };
               if (draft && input.action !== 'list')
                 throw new Error('Canvas lifecycle changes must run outside a Code transaction.');
+              const target = typeof input.canvasId === 'string' ? sessions.catalog.resolve(input.canvasId) : undefined;
+              if (input.canvasId !== undefined && !target)
+                return canvasFailure('canvas_not_found', 'Canvas not found.');
               if (input.action === 'list') {
                 const activeId = workspace.active ? sessions.forFile(workspace.active)?.id : undefined;
-                const canvases = sessions.list(input.includeArchived === true).map((record) => ({
-                  canvasId: record.id,
-                  name: record.name,
-                  mode: 'freeform',
-                  active: record.id === activeId,
-                  archived: record.archived,
-                  editable: !record.archived,
-                }));
+                const canvases = sessions.list(input.includeArchived === true)
+                  .filter((record) => !target || record.id === target.id)
+                  .map((record) => ({
+                    canvasId: record.reference,
+                    name: record.name,
+                    mode: 'freeform',
+                    active: record.id === activeId,
+                    archived: record.archived,
+                    editable: !record.archived,
+                  }));
                 const currentCanvas = canvases.find((canvas) => canvas.active && !canvas.archived) ?? null;
                 return { canvases, currentCanvas, currentCanvasId: currentCanvas?.canvasId ?? null };
               }
@@ -191,12 +249,7 @@ function buildLocalCapabilities(
                 const record = await sessions.createManaged(input.name as string | undefined);
                 return { canvasId: record.id, name: record.name };
               }
-              const record =
-                typeof input.canvasId === 'string'
-                  ? sessions.catalog.get(input.canvasId)
-                  : workspace.active
-                    ? sessions.forFile(workspace.active)
-                    : undefined;
+              const record = target ?? (workspace.active ? sessions.forFile(workspace.active) : undefined);
               if (!record)
                 return { ok: false, code: 'canvas_not_found', message: 'Canvas not found.' };
               if (input.action === 'rename') {
@@ -243,7 +296,7 @@ function buildLocalCapabilities(
                 message: 'Local Slide operations are unavailable.',
               };
             const plane = model.documents.getContentReader(address.documentId, address.pageId)!;
-            if (contract.name === 'canvas_history') {
+            if (contract.name === 'canvas_history' && input.action !== 'undo') {
               const canvasId = sessions.forFile(file)?.id;
               if (draft || !canvasId)
                 return { ok: false, code: 'unsupported_capability', message: 'History requires a local Canvas.' };
@@ -257,8 +310,17 @@ function buildLocalCapabilities(
                 return { ok: false, code: 'invalid_input', message: 'Pass a version from history list.' };
               if (input.action === 'show') {
                 const viewport = input.viewport as number[] | undefined;
-                return history.show(canvasId, input.version, (input.offset as number | undefined) ?? 0,
-                  (input.limit as number | undefined) ?? 20, viewport) ??
+                const result = history.show(canvasId, input.version, (input.offset as number | undefined) ?? 0,
+                  (input.limit as number | undefined) ?? 20, viewport);
+                if (result?.bounds && context?.agent) {
+                  const [x, y, width, height] = result.bounds as [number, number, number, number];
+                  const bounds = { x, y, width, height };
+                  const range = viewport ? intersectCellRects(bounds, {
+                    x: viewport[0]!, y: viewport[1]!, width: viewport[2]!, height: viewport[3]!,
+                  }) : bounds;
+                  publishHistoryRange(canvasId, address, input.version, 'show', range, context.agent);
+                }
+                return result ??
                   { ok: false, code: 'history_version_not_found', message: 'Saved history version not found.' };
               }
               const currentVersion = model.documents.getContentVersion(address.documentId);
@@ -271,7 +333,16 @@ function buildLocalCapabilities(
               const prepared = history.prepareRevert(canvasId, input.version, currentVersion, current);
               if (!prepared)
                 return { ok: false, code: 'history_version_not_found', message: 'This saved version has no recorded change to revert.' };
-              if (input.mode !== 'apply') return prepared.report;
+              const agent = context?.agent;
+              const previewKey = agent && prepared.report.canRevert && prepared.bounds
+                ? createHash('sha256').update(JSON.stringify([
+                  'history-revert', canvasId, address.pageId, agent.id, currentVersion, input.version,
+                ])).digest('hex')
+                : undefined;
+              if (input.mode !== 'apply') {
+                publishHistoryRange(canvasId, address, input.version, 'preview-revert', prepared.bounds, agent, previewKey);
+                return prepared.report;
+              }
               if (!prepared.patch)
                 return { ...prepared.report, ok: false, code: 'history_conflict', message: 'Later edits prevent reverting this change.' };
               if (context?.signal?.aborted)
@@ -282,6 +353,7 @@ function buildLocalCapabilities(
                   baseVersion: currentVersion, operationId: persistentHistory ? `op-${randomUUID()}` : undefined,
                 })
               );
+              if (receipt.changed) publishRestore(canvasId, address, receipt.version, agent, previewKey);
               try {
                 await workspace.saveFile(file);
                 return { ...receipt, persistence: 'saved', persistedVersion: file.persistedVersion };
@@ -351,7 +423,7 @@ function buildLocalCapabilities(
                 if ('ok' in result) return result;
                 if (
                   !draft &&
-                  !historical &&
+                  request.scope !== 'canvas' &&
                   context?.agent &&
                   canvasId &&
                   result.viewport &&
@@ -360,6 +432,7 @@ function buildLocalCapabilities(
                   const [x, y, width, height] = result.viewport;
                   sessions.agents.publishActivity({
                     kind: 'read',
+                    ...(historical ? { historical: true } : {}),
                     canvasId,
                     ...address,
                     version: snapshot.version,
@@ -375,7 +448,7 @@ function buildLocalCapabilities(
                 snapshot.dispose();
               }
             }
-            if (contract.name === 'canvas_undo') {
+            if (contract.name === 'canvas_history' && input.action === 'undo') {
               if (!persistentHistory)
                 return {
                   ok: false,
@@ -401,6 +474,7 @@ function buildLocalCapabilities(
                 version,
               };
               const canvasId = sessions.forFile(file)?.id;
+              if (version !== baseVersion) publishRestore(canvasId, address, version, context?.agent);
               try {
                 await workspace.saveFile(file);
                 return {
@@ -507,7 +581,7 @@ function buildLocalCapabilities(
             if (transition && receipt && context?.agent && canvasId)
               sessions.agents.publishActivity({
                 kind:
-                  contract.name === 'canvas_write' && input.format !== undefined && input.format !== 'raw'
+                  contract.name === 'canvas_write' && input.format !== undefined && input.format !== 'text'
                     ? 'render'
                     : contract.name === 'canvas_erase'
                       ? 'erase'
@@ -563,8 +637,14 @@ function buildLocalCapabilities(
       execute: (input, context) => dispatch.execute(implementation.name, input, context),
     };
   };
+  const draftScope = draft && workspace.active ? sessions.forFile(workspace.active)?.id : undefined;
   const code = createCanvasCodeTool({
     draft: Boolean(draft),
+    resolveCanvasId,
+    resolveReferences: draftScope && sessions.content?.resolveToolReference
+      ? (input) => resolveToolReferences(input, (kind, value) => sessions.content.resolveToolReference(draftScope, kind, value))
+      : undefined,
+    presentReferences: draft ? (name, result) => presentCanvasResult(name, result, draftScope) : undefined,
     read: tool('read'),
     search: tool('search'),
     write: tool('write'),
@@ -647,7 +727,12 @@ function buildLocalCapabilities(
   ) => {
     if (!input || typeof input !== 'object' || Array.isArray(input))
       return dispatch.execute(name, input, context);
-    const { baseVersion, requestId, ...rawParameters } = input;
+    const file = input.canvasId === undefined
+      ? workspace.active : workspace.files.find((file) => sessions.forFile(file)?.id === input.canvasId);
+    const scope = file && sessions.forFile(file)?.id;
+    const canonical = scope && sessions.content?.resolveToolReference
+      ? resolveToolReferences(input, (kind, value) => sessions.content.resolveToolReference(scope, kind, value)) : input;
+    const { baseVersion, requestId, ...rawParameters } = canonical;
     const parameters = normalizeCanvasRegionInput(name, rawParameters);
     if (!parameters) return invalidCanvasBounds(name, rawParameters);
     if (baseVersion !== undefined && (typeof baseVersion !== 'string' || !baseVersion))
@@ -664,10 +749,6 @@ function buildLocalCapabilities(
     if (name === 'canvas_history' && parameters.action === 'revert' && parameters.mode === 'apply' &&
         !requestContext.baseVersion)
       return { ok: false, code: 'invalid_input', message: 'Preview the revert and pass its baseVersion.' };
-    const file =
-      parameters.canvasId === undefined
-        ? workspace.active
-        : workspace.files.find((file) => sessions.forFile(file)?.id === parameters.canvasId);
     if (requestId !== undefined) {
       if (draft || typeof requestId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(requestId))
         return {
@@ -682,12 +763,11 @@ function buildLocalCapabilities(
           'canvas_write',
           'canvas_erase',
           'canvas_fill',
-          'canvas_undo',
           'canvas_code',
           'canvas_history',
         ].includes(name) ||
         (name === 'canvas_code' && parameters.mode !== 'apply') ||
-        (name === 'canvas_history' && (parameters.action !== 'revert' || parameters.mode !== 'apply'))
+        (name === 'canvas_history' && !isCanvasHistoryMutation(parameters))
       )
         return {
           ok: false,
@@ -708,6 +788,11 @@ function buildLocalCapabilities(
       const acceptedVersion =
         requestContext.baseVersion ?? model.documents.getContentVersion(file.address.documentId);
       const bound = { ...parameters, canvasId: record.id };
+      const fingerprint: Record<string, unknown> = {
+        ...bound,
+        ...(baseVersion !== undefined ? { baseVersion } : {}),
+      };
+      if (name === 'canvas_code') delete fingerprint.diagnostics;
       const acceptedContext: LocalRequestContext = {
         ...requestContext,
         baseVersion: acceptedVersion,
@@ -715,10 +800,7 @@ function buildLocalCapabilities(
       const result = await sessions.content.runRequest(
         record.id,
         requestId,
-        requestFingerprint(name, {
-          ...bound,
-          ...(baseVersion !== undefined ? { baseVersion } : {}),
-        }),
+        requestFingerprint(name, fingerprint),
         () => dispatch.execute(name, bound, acceptedContext)
       );
       return retainedReceipt(result, file);
@@ -734,15 +816,14 @@ function buildLocalCapabilities(
   return {
     ...dispatch,
     async execute(name: string, input: Record<string, unknown>, context?: LocalRequestContext) {
-      const file =
-        !draft && context?.agent && input && typeof input === 'object'
-          ? input.canvasId === undefined
-            ? workspace.active
-            : workspace.files.find((file) => sessions.forFile(file)?.id === input.canvasId)
-          : undefined;
+      const id = input?.canvasId;
+      const canvasTarget = typeof id === 'string' ? resolveCanvasId(id) : id;
+      const normalizedInput = canvasTarget === id ? input : { ...input, canvasId: canvasTarget };
+      const file = canvasTarget === undefined
+        ? workspace.active : workspace.files.find((file) => sessions.forFile(file)?.id === canvasTarget);
       const canvasId = file && sessions.forFile(file)?.id;
       const finish =
-        canvasId &&
+        !draft && canvasId &&
         context?.agent &&
         name !== 'canvas_manage' &&
         contracts.some((contract) => contract.name === name)
@@ -753,16 +834,17 @@ function buildLocalCapabilities(
           : undefined;
       try {
         const result = await withHistoryActor({ action: name, agent: context?.agent, activityId: finish?.activityId }, () =>
-          execute(name, input, context)
+          execute(name, normalizedInput, context)
         );
         finish?.(
           result && typeof result === 'object' && 'ok' in result && result.ok === false
             ? 'failed'
             : 'completed'
         );
-        return result;
+        return draft && name === 'canvas_code' ? result : presentCanvasResult(name, result, canvasId, input?.diagnostics === true);
       } catch (error) {
         finish?.('failed');
+        if (error instanceof ToolReferenceScopeError) return canvasFailure(error.code, error.message);
         throw error;
       }
     },

@@ -1,14 +1,15 @@
 import { resolveAppPaths, terminalSettingsPath } from './appPaths.ts';
 import { resolveCanvasFilePath } from './document.ts';
 import { LocalSessions } from './sessions.ts';
-import { CanvasOwnershipBusy } from './sessionCatalog.ts';
+import { CanvasOwnershipBusy, LocalSessionCatalog } from './sessionCatalog.ts';
+import { isCanvasReference } from '../../canvas-capabilities/src/canvasReference.ts';
 import { TerminalWorkspace } from './workspace.ts';
 import { normalizeCharDeskTextRenderProfile } from '@chardesk/chargraph/profile';
 import { readTerminalSettingsFile } from './terminalSettingsFile.ts';
 import { createLocalMaterialCompiler, localCapabilities } from './capabilities.ts';
 import { callRunningSession } from './ipc.ts';
 import { CanvasRecoveryRequired } from './recovery.ts';
-import { canvasFailure } from '../../canvas-capabilities/src/contracts.mjs';
+import { canvasFailure, isCanvasHistoryMutation, toolNames } from '../../canvas-capabilities/src/contracts.mjs';
 import {
   parseAgentIdentity,
   parseAgentInvocation,
@@ -31,6 +32,8 @@ export async function executeLocal(
 ) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     return canvasFailure('invalid_input', 'Expected an object.');
+  if (!toolNames.has(name))
+    return canvasFailure('invalid_input', 'Unknown Canvas operation.');
   if (input.canvasId !== undefined && (target.file || target.session))
     return canvasFailure('invalid_input', 'Choose canvasId or a command-line target.', { fields: ['/canvasId'] });
   const paths = resolveAppPaths();
@@ -39,6 +42,26 @@ export async function executeLocal(
     originalInput = input;
   target = { file: target.file, session: target.session };
   if (target.file) target = { file: await resolveCanvasFilePath(target.file) };
+  if (name !== 'canvas_manage' && input.canvasId !== undefined) {
+    if (typeof input.canvasId !== 'string' || !input.canvasId)
+      return canvasFailure('invalid_input', 'Expected a nonempty canvasId.', { fields: ['/canvasId'] });
+    const { canvasId, ...parameters } = input;
+    target = { session: canvasId };
+    input = parameters;
+  }
+  const reference = target.session && isCanvasReference(target.session) ? target.session : undefined;
+  if (reference) {
+    const notFound = () => canvasFailure('canvas_not_found', 'Canvas not found.', { canvasId: reference });
+    if (!await Bun.file(paths.catalog).exists()) return notFound();
+    const catalog = new LocalSessionCatalog(paths.catalog);
+    try {
+      const record = catalog.resolve(reference);
+      if (!record) return notFound();
+      target = { session: record.id };
+    } finally {
+      catalog.close();
+    }
+  }
   const refKey = name === 'canvas_code' ? 'scriptRef' : 'sourceRef';
   if (input[refKey] !== undefined) {
     const invalidReference = (message: string) => canvasFailure('invalid_input', message, { fields: [`/${refKey}`] });
@@ -69,17 +92,21 @@ export async function executeLocal(
   const metadata = agent
     ? { ...invocation, ...(input !== originalInput ? { input: originalInput } : {}) }
     : undefined;
+  const presentOwnerResult = (result: Record<string, unknown>) => reference && result.canvasId === target.session
+    ? { ...result, canvasId: reference } : result;
   const remote = await callRunningSession(paths, target, name, input, agent, metadata);
-  if (remote.found) return remote.result;
+  if (remote.found) return presentOwnerResult(remote.result);
   const sessions = await LocalSessions.open(paths);
   const workspace = TerminalWorkspace.empty();
   try {
     await sessions.attach(workspace);
-    if (target.file || target.session) {
+    if (name === 'canvas_manage' && target.session) {
+      input = { ...input, canvasId: target.session };
+    } else if (target.file || target.session) {
       const path = target.file ?? sessions.catalog.get(target.session!)?.path;
       const deadline = performance.now() + LOCAL_OPEN_WAIT_MS;
       const readsSnapshot = name === 'canvas_read' || name === 'canvas_search' ||
-        (name === 'canvas_history' && !(input.action === 'revert' && input.mode === 'apply'));
+        (name === 'canvas_history' && !isCanvasHistoryMutation(input));
       for (;;) {
         if (readsSnapshot && (await sessions.openSavedSnapshot(target))) break;
         try {
@@ -93,7 +120,7 @@ export async function executeLocal(
           if (remaining <= 0) throw error;
           await new Promise((resolve) => setTimeout(resolve, Math.min(LOCAL_OPEN_RETRY_MS, remaining)));
           const resumed = await callRunningSession(paths, target, name, input, agent, metadata);
-          if (resumed.found) return resumed.result;
+          if (resumed.found) return presentOwnerResult(resumed.result);
         }
       }
     } else if (name !== 'canvas_manage') {
@@ -113,7 +140,8 @@ export async function executeLocal(
       invocation: agent ? { ...invocation, input: originalInput } : undefined,
     });
   } catch (error) {
-    if (error instanceof CanvasRecoveryRequired) return error.result();
+    if (error instanceof CanvasRecoveryRequired)
+      return error.result((id) => sessions.catalog.referenceFor(id) ?? id);
     throw error;
   } finally {
     await sessions.dispose();

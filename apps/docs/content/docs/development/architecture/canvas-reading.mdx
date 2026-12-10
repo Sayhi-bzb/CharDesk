@@ -42,9 +42,6 @@ zero-indexed map column and row, add `column × sampleSize` and `row × sampleSi
 to the returned viewport origin. The last tiles can be smaller at the edges.
 An empty Canvas returns `viewport: null` and `regions: []`.
 
-Explicit `projection` and `density` requests retain their original rendering and
-return their requested level for compatibility.
-
 | `format` | Result |
 | --- | --- |
 | `markdown` (default) | Markdown from fully covered, verified blocks and from the retained semantics of visible Cells. |
@@ -98,7 +95,7 @@ return { markdown: view.content, rows: view.rows(), firstColumn: view.columns()[
 ```
 
 For a plain-text copy, join `rows()` with a newline and write with
-`format: "raw"` and `writeMode: "replace"`.
+`format: "text"` and `writeMode: "replace"`.
 
 ## Implementation ownership
 

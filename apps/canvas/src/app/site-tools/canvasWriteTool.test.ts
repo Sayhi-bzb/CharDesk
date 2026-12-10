@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CHARDESK_DARK_CONTENT_THEME } from "@chardesk/rendering/theme";
 import { createSelectionCommandFactory } from "@/domains/actions/public";
 import { createCanvasRuntime, type CanvasRuntime } from "@/domains/canvas/public";
-import { createCanvasReadTool, createCanvasWriteTool, createCanvasSearchTool, createCanvasPreviewWriteTool, createCanvasEraseTool, createCanvasFillTool, createCanvasUndoTool, createCanvasManageTool } from "./canvasTools";
+import { createCanvasReadTool, createCanvasWriteTool, createCanvasSearchTool, createCanvasPreviewWriteTool, createCanvasEraseTool, createCanvasFillTool, createCanvasHistoryTool, createCanvasManageTool } from "./canvasTools";
 import { createTextRenderingRuntime, DEFAULT_TEXT_RENDER_PROFILE } from "@/domains/document/public";
 const runtime = createTextRenderingRuntime();
 runtime.setProfile({ ...DEFAULT_TEXT_RENDER_PROFILE, mode: "raw" });
@@ -35,7 +35,7 @@ describe("Canvas writing tool", () => {
     expect(canvasId).not.toBe("welcome");
     expect(result).toMatchObject({ canvasId, changed: true, operationId: expect.any(String) });
     const { operationId } = result as { operationId: string };
-    expect(await createCanvasUndoTool(canvas).execute({ canvasId, operationId })).toMatchObject({ undone: true });
+    expect(await createCanvasHistoryTool(canvas).execute({ action: "undo", canvasId, operationId })).toMatchObject({ undone: true });
     expect(canvas.getState().contentSurface.reader.get({ x: 0, y: 0 })).toMatchObject({ char: "A", color: "#000000" });
   });
 
@@ -102,7 +102,7 @@ describe("Canvas writing tool", () => {
     const canvas = host();
     await createCanvasWriteTool(canvas).execute({ at: [0,0], content: "ABC" });
     const render = createCanvasWriteTool(canvas, rendering);
-    expect(await render.execute({ at:[0,0], content:" X ", format:"raw", writeMode:"patch" })).toMatchObject({ writtenCells:1, skippedWhitespaceCells:2 });
+    expect(await render.execute({ at:[0,0], content:" X ", format:"text", writeMode:"patch" })).toMatchObject({ writtenCells:1, skippedWhitespaceCells:2 });
     const reader = canvas.getState().contentSurface.reader;
     expect([0,1,2].map(x=>reader.getCell({x,y:0})?.char).join("")).toBe("AXC");
     for (const tool of [render, createCanvasPreviewWriteTool(canvas,rendering)]) {
@@ -112,7 +112,7 @@ describe("Canvas writing tool", () => {
   });
 
   it.each([createCanvasWriteTool, createCanvasPreviewWriteTool])(
-    "distinguishes explicit Auto from an omitted format", async (createTool) => {
+    "rejects retired formats and defaults to literal text", async (createTool) => {
       const canvas = host();
       const runtime = createTextRenderingRuntime({ storage: false });
       runtime.setProfile({ ...DEFAULT_TEXT_RENDER_PROFILE, mode: "raw" });
@@ -122,23 +122,25 @@ describe("Canvas writing tool", () => {
         getContext: () => ({ themeMode: "light" as const }),
       });
       const content = "**Body**";
-      expect(await tool.execute({ at: [0, 0], content, format: "auto" }))
-        .toMatchObject({ bounds: [0, 0, 4, 1] });
+      for (const format of ["auto", "raw"]) {
+        expect(await tool.execute({ at: [0, 0], content, format }))
+          .toMatchObject({ ok: false, code: "invalid_input" });
+      }
       expect(await tool.execute({ at: [10, 0], content }))
         .toMatchObject({ bounds: [10, 0, 8, 1] });
     },
   );
 
   it.each([createCanvasWriteTool, createCanvasPreviewWriteTool])(
-    "preserves diagram indentation through Auto, Raw and fenced text", async (createTool) => {
+    "preserves diagram indentation in literal and fenced text", async (createTool) => {
       const canvas = host();
       const tool = createTool(canvas, rendering);
       const content = "    ┌─┐\n    │A│\n    └─┘";
-      expect(await tool.execute({ at: [0, 0], content, format: "auto" }))
+      expect(await tool.execute({ at: [0, 0], content, format: "text" }))
         .toMatchObject({ bounds: [4, 0, 3, 3] });
-      expect(await tool.execute({ at: [10, 0], content, format: "raw", writeMode: "replace" }))
+      expect(await tool.execute({ at: [10, 0], content, format: "text", writeMode: "replace" }))
         .toMatchObject({ bounds: [10, 0, 7, 3] });
-      expect(await tool.execute({ at: [20, 0], content: ["```text", content, "```"].join("\n"), format: "auto", writeMode: "replace" }))
+      expect(await tool.execute({ at: [20, 0], content: ["```text", content, "```"].join("\n"), format: "markdown", writeMode: "replace" }))
         .toMatchObject({ bounds: [20, 0, 7, 3] });
     },
   );
@@ -151,7 +153,7 @@ describe("Canvas writing tool", () => {
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
   });
 
-  it("uses the same placement rules for preview and apply and preserves raw patch defaults", async () => {
+  it("uses the same placement rules for preview and apply and preserves literal patch defaults", async () => {
     const canvas = host();
     const write = createCanvasWriteTool(canvas, rendering);
     const preview = createCanvasPreviewWriteTool(canvas, rendering);
@@ -159,7 +161,7 @@ describe("Canvas writing tool", () => {
     await write.execute({ at: [0, 0], content: "ABCDE" });
     await write.execute({ at: [0, 0], content: "X   Y" });
     expect([0, 1, 2, 3, 4].map(x => read.getCell({ x, y: 0 })?.char).join("")).toBe("XBCDY");
-    const replace = { at: [0, 0], content: "X   Y", format: "raw", writeMode: "replace" };
+    const replace = { at: [0, 0], content: "X   Y", format: "text", writeMode: "replace" };
     expect(await preview.execute(replace)).toMatchObject({ writtenCells: 5, skippedWhitespaceCells: 0 });
     expect(await write.execute(replace)).toMatchObject({ impact: { clearedCells: 3 } });
 
@@ -221,7 +223,7 @@ describe("Canvas writing tool", () => {
   it("reports overwritten Cells and exposes a latest-only direct undo", async () => {
     const canvas = host();
     const write = createCanvasWriteTool(canvas);
-    const undo = createCanvasUndoTool(canvas);
+    const undo = createCanvasHistoryTool(canvas);
     await write.execute({ at: [2, 1], content: "ABCDE" });
     const result = await write.execute({ at: [3, 1], content: "XY" });
     expect(result).toMatchObject({
@@ -229,9 +231,9 @@ describe("Canvas writing tool", () => {
       operationId: expect.stringMatching(/^op-/),
     });
     const operationId = (result as { operationId: string }).operationId;
-    expect(await undo.execute({ operationId })).toMatchObject({ operationId, undone: true });
+    expect(await undo.execute({ action: "undo", operationId })).toMatchObject({ operationId, undone: true });
     expect(canvas.getState().contentSurface.reader.getCell({ x: 3, y: 1 })?.char).toBe("B");
-    expect(await undo.execute({ operationId })).toMatchObject({ code: "operation_not_undoable" });
+    expect(await undo.execute({ action: "undo", operationId })).toMatchObject({ code: "operation_not_undoable" });
   });
 
   it("validates the whole write before modifying content and treats empty text as a no-op", async () => {
@@ -399,7 +401,7 @@ describe("Canvas writing tool", () => {
     const view = await createCanvasReadTool(canvas, rendering).execute({ viewport: [-10, 5, 60, 10] });
     expect(view).toMatchObject({ content: expect.stringContaining("**Hello**") });
     runtime.setProfile({ ...runtime.getProfile(), mode: "raw" });
-    expect(await tool.execute({ at: [0, 30], content: "**Hello**", format: "raw" })).toMatchObject({ bounds: [0, 30, 9, 1] });
+    expect(await tool.execute({ at: [0, 30], content: "**Hello**", format: "text" })).toMatchObject({ bounds: [0, 30, 9, 1] });
     expect(reader.getCell({ x: 0, y: 30 })?.char).toBe("*");
     canvas.commands.history.undo();
     expect(reader.getCell({ x: 0, y: 30 })).toBeUndefined();

@@ -7,7 +7,7 @@ import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraft
 import frameHelpers from "../../../../../.agents/skills/chardesk/assets/procedural-frame.js?raw";
 import miniatureRaster from "../../../../../.agents/skills/chardesk/assets/miniature-raster.js?raw";
 import cafeScene from "../../../../../.agents/skills/chardesk/assets/miniature-cafe.js?raw";
-import { createCanvasFillTool, createCanvasManageTool, createCanvasReadTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
+import { createCanvasFillTool, createCanvasManageTool, createCanvasReadTool, createCanvasSearchTool, createCanvasHistoryTool, createCanvasWriteTool } from "./canvasTools";
 
 describe("Code Mode material projection", () => {
   const canvases: CanvasRuntime[] = [];
@@ -35,7 +35,7 @@ describe("Code Mode material projection", () => {
       const result = await code.execute({ mode: 'apply', script: canvasCodeOriginScript(x, y) });
       expect(result).toMatchObject({ changed: true, result: canvasCodeOriginResult(x, y) });
       const { operationId } = result as { operationId: string };
-      expect(await createCanvasUndoTool(canvas).execute({ operationId })).toMatchObject({ undone: true });
+      expect(await createCanvasHistoryTool(canvas).execute({ action: "undo", operationId })).toMatchObject({ undone: true });
       expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
     }
   });
@@ -56,7 +56,7 @@ describe("Code Mode material projection", () => {
     const { operationId } = result as { operationId: string };
     expect(await createCanvasReadTool(canvas, rendering).execute({ canvasId, viewport: [0, 0, 5, 1] }))
       .toMatchObject({ canvasId, content: 'FIRST' });
-    expect(await createCanvasUndoTool(canvas).execute({ canvasId, operationId })).toMatchObject({ undone: true });
+    expect(await createCanvasHistoryTool(canvas).execute({ action: "undo", canvasId, operationId })).toMatchObject({ undone: true });
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
   });
 
@@ -129,7 +129,7 @@ describe("Code Mode material projection", () => {
     const result = await code.execute({ mode: 'apply', script: canvasCodeDraftScript });
     expect(result).toMatchObject({ changed: true, operationId: expect.any(String), result: canvasCodeDraftCells });
     for (const cell of canvasCodeDraftCells) expect(reader.getCell(cell)).toMatchObject({ color: cell.color });
-    expect(await createCanvasUndoTool(canvas).execute({ operationId: (result as { operationId: string }).operationId }))
+    expect(await createCanvasHistoryTool(canvas).execute({ action: "undo", operationId: (result as { operationId: string }).operationId }))
       .toMatchObject({ undone: true });
     expect(reader.materialize()).toEqual(before);
     const caught = await code.execute({ script: `
@@ -166,7 +166,7 @@ describe("Code Mode material projection", () => {
   it("copies exact rows and uses write receipts to conditionally erase a draft region", async () => {
     const { canvas, code } = host();
     await createCanvasWriteTool(canvas).execute({
-      at: [-4, -2], content: canvasCodeRows.join("\n"), format: "raw", writeMode: "replace",
+      at: [-4, -2], content: canvasCodeRows.join("\n"), format: "text", writeMode: "replace",
     });
     expect(await code.execute({ mode: "apply", script: canvasCodeRowsScript })).toMatchObject({
       changed: true, result: { source: canvasCodeRows, copy: canvasCodeRows, bounds: [10, 6, 8, 3] },
@@ -229,7 +229,7 @@ describe("Code Mode material projection", () => {
     await canvas.ready;
     await createCanvasWriteTool(canvas).execute({at:[0,0],content:"OLD"});
     const script = `
-      await canvas.write({at:[0,0],content:"X X",format:"raw",writeMode:"patch"});
+      await canvas.write({at:[0,0],content:"X X",format:"text",writeMode:"patch"});
       await canvas.write({at:[0,1],content:"NOTE"});
     `;
     const applied=await code.execute({mode:"apply",script});
@@ -237,7 +237,7 @@ describe("Code Mode material projection", () => {
     const reader=canvas.getState().contentSurface.reader;
     expect([0,1,2].map(x=>reader.getCell({x,y:0})?.char).join("")).toBe("XLX");
     expect(reader.getCell({x:0,y:1})?.char).toBe("N");
-    expect(await createCanvasUndoTool(canvas).execute({operationId:(applied as {operationId:string}).operationId})).toMatchObject({undone:true});
+    expect(await createCanvasHistoryTool(canvas).execute({action: "undo", operationId:(applied as {operationId:string}).operationId})).toMatchObject({undone:true});
     expect([0,1,2].map(x=>reader.getCell({x,y:0})?.char).join("")).toBe("OLD");
     expect(reader.getCell({x:0,y:1})).toBeUndefined();
     expect(await code.execute({mode:"apply",script:script+'throw new Error("stop");'})).toMatchObject({ok:false,message:"stop"});
@@ -273,7 +273,7 @@ describe("Code Mode material projection", () => {
     expect(reader.getCell({ x: 75, y: 23 })?.bgColor).toBeUndefined();
 
     const operationId = (applied as { operationId: string }).operationId;
-    expect(await createCanvasUndoTool(canvas).execute({ operationId })).toMatchObject({ undone: true });
+    expect(await createCanvasHistoryTool(canvas).execute({ action: "undo", operationId })).toMatchObject({ undone: true });
     expect(reader.getContentBounds()).toBeNull();
     expect(canvas.getState().canUndo).toBe(false);
   }, 20000);

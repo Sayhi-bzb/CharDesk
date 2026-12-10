@@ -7,8 +7,25 @@ import type { LocalSessions } from '../../packages/local-runtime/src/sessions.ts
 import type { CanvasActivityEvent } from '../../packages/local-runtime/src/agents.ts';
 import { atomicWrite } from '../../packages/local-runtime/src/storage.ts';
 
+import { decodeReplayActivity } from './replay-data.ts';
+export { decodeReplayActivity, versionAt } from './replay-data.ts';
+
 export const REPLAY_LIBRARY = 'test-results/recordings';
 export const REPLAY_ARCHIVE = 'recording.json';
+export const REPLAY_LIVE = 'live.json';
+export const REPLAY_EVENTS = 'events.jsonl';
+export const REPLAY_HEARTBEAT_MS = 1000;
+export const REPLAY_STALE_MS = REPLAY_HEARTBEAT_MS * 4;
+
+export async function readLiveManifest(directory: string) {
+  const source = await optionalText(join(directory, REPLAY_LIVE));
+  if (source === undefined) return;
+  const value = JSON.parse(source);
+  if (value?.schemaVersion !== 1 || typeof value.title !== 'string' || !Number.isFinite(value.startedAt))
+    throw new Error('Unsupported live recording format.');
+  return { title: value.title as string, startedAt: value.startedAt as number,
+    writerLock: value.writerLock === true };
+}
 
 export type ReplayCall = {
   id: string;
@@ -30,17 +47,23 @@ export type ReplayRecording = {
   versions: ReplayVersion[];
   activities?: ReplayActivity[];
   historyThrough?: number;
+  recordedThrough?: number;
   initialViewport?: [number, number, number, number];
   sourceArchiveDigest?: string;
 };
 
-type ReplayVersion = Omit<CanvasReplayVersion, 'actor'> & {
+export type ReplayVersion = Omit<CanvasReplayVersion, 'actor'> & {
   actor: Omit<HistoryActor, 'agent'> & { agent?: { id: string } };
 };
 type ReplayEvent<Event = CanvasActivityEvent> = Event extends CanvasActivityEvent
   ? Omit<Event, 'agent'> & { agent: { id: string } }
   : never;
-export type ReplayActivity = { timestamp: number; activityId?: number; event: ReplayEvent };
+export type ReplayActivity = {
+  timestamp: number;
+  activityId?: number;
+  event: ReplayEvent;
+  highlightDurationMs?: number;
+};
 
 export function shortAgentIds(ids: Iterable<string>) {
   const aliases = new Map<string, string>();
@@ -95,7 +118,7 @@ function alignReconstructedVersions(recording: ReplayRecording): ReplayRecording
   return { ...recording, versions };
 }
 
-type ArchivedOperation = Exclude<CellPlaneOperation, { payload: Uint8Array }> |
+export type ArchivedOperation = Exclude<CellPlaneOperation, { payload: Uint8Array }> |
   (Omit<Extract<CellPlaneOperation, { payload: Uint8Array }>, 'payload' | 'foregroundModes'> & {
     payload: string;
     foregroundModes?: number[] | Record<string, number>;
@@ -103,28 +126,32 @@ type ArchivedOperation = Exclude<CellPlaneOperation, { payload: Uint8Array }> |
 type ArchivedEvent<Event = ReplayEvent> = Event extends { before: CellPlaneOperation }
   ? Omit<Event, 'before' | 'after'> & { before: ArchivedOperation; after: ArchivedOperation }
   : Event;
-type ArchivedRecording = Omit<ReplayRecording, 'activities'> & {
+export type ArchivedRecording = Omit<ReplayRecording, 'activities'> & {
   activities?: (Omit<ReplayActivity, 'event'> & { event: ArchivedEvent })[];
 };
 
-export function serializeRecording(recording: ReplayRecording) {
-  const normalized = withShortAgentIds(alignReconstructedVersions(recording));
-  const encode = (operation: CellPlaneOperation): ArchivedOperation => 'payload' in operation
+const encodeReplayOperation = (operation: CellPlaneOperation): ArchivedOperation => 'payload' in operation
     ? {
       ...operation, payload: Buffer.from(operation.payload).toString('base64'),
       foregroundModes: operation.foregroundModes && Array.from(operation.foregroundModes),
     }
     : operation;
-  const archive: ArchivedRecording = {
-    ...normalized,
-    activities: normalized.activities?.map((entry) => ({
-      ...entry,
-      event: 'before' in entry.event
-        ? { ...entry.event, before: encode(entry.event.before), after: encode(entry.event.after) }
-        : entry.event,
-    })),
+export function encodeReplayActivity(entry: ReplayActivity): NonNullable<ArchivedRecording['activities']>[number] {
+  const { event } = entry;
+  return {
+    ...entry,
+    event: 'before' in event
+      ? { ...event, before: encodeReplayOperation(event.before), after: encodeReplayOperation(event.after) }
+      : event,
   };
-  return JSON.stringify(archive) + '\n';
+}
+
+export function serializeRecording(recording: ReplayRecording) {
+  const normalized = withShortAgentIds(alignReconstructedVersions(recording));
+  return JSON.stringify({
+    ...normalized,
+    activities: normalized.activities?.map(encodeReplayActivity),
+  }) + '\n';
 }
 
 export function observeReplay(sessions: LocalSessions, events: ReplayActivity[]) {
@@ -134,7 +161,7 @@ export function observeReplay(sessions: LocalSessions, events: ReplayActivity[])
   });
 }
 
-function withoutAgentFlags(argv: string[] | null) {
+export function withoutAgentFlags(argv: string[] | null) {
   if (!argv) return null;
   const args: string[] = [];
   for (let index = 0; index < argv.length; index++) {
@@ -184,17 +211,6 @@ export function captureReplay(
       event.canvasId === canvasId && (!('before' in event) || saved.has(event.version))) };
 }
 
-export function versionAt(versions: readonly Pick<ReplayVersion, 'timestamp'>[], timestamp: number) {
-  let low = 0;
-  let high = versions.length;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (versions[middle]!.timestamp <= timestamp) low = middle + 1;
-    else high = middle;
-  }
-  return low - 1;
-}
-
 type RecordingMetadata = { revision: string; startedAt?: number };
 export type ManagedReplayRecording = {
   directory: string;
@@ -203,6 +219,7 @@ export type ManagedReplayRecording = {
   revision: string;
   archived: boolean;
   startedAt: number;
+  live?: 'live' | 'interrupted';
 };
 
 const archiveFlag = (archive: string) => `${archive}.archived`;
@@ -210,6 +227,7 @@ const archiveRevision = (file: Awaited<ReturnType<typeof stat>>) =>
   `${file.dev}:${file.ino}:${file.size}:${file.mtimeMs}:${file.ctimeMs}`;
 
 async function checkManagedRecording(record: ManagedReplayRecording, signal?: AbortSignal) {
+  if (record.live) throw new Error('Finish the recording before archiving or deleting it.');
   const file = await lstat(record.archive);
   if (!file.isFile() || archiveRevision(file) !== record.revision ||
       await archived(record.archive, record.revision) !== record.archived)
@@ -232,11 +250,24 @@ export async function setReplayArchived(record: ManagedReplayRecording, value: b
 
 export async function removeReplayRecording(record: ManagedReplayRecording, signal?: AbortSignal) {
   await checkManagedRecording(record, signal);
+  if (record.archive === join(record.directory, REPLAY_ARCHIVE) &&
+      await optionalText(join(record.directory, REPLAY_LIVE)) !== undefined)
+    await removeReplayLiveFiles(record.directory);
   await unlink(record.archive);
   try {
     if (await archived(record.archive, record.revision)) await unlink(archiveFlag(record.archive));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+export async function removeReplayLiveFiles(directory: string) {
+  for (const name of [REPLAY_LIVE, REPLAY_EVENTS]) {
+    try {
+      await unlink(join(directory, name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
   }
 }
 
@@ -286,6 +317,10 @@ async function findRecordingArchives(roots: readonly string[], includeLegacy: bo
     try {
       for await (const path of new Glob(`*/${REPLAY_ARCHIVE}`).scan({ cwd: root, absolute: true }))
         recordings.set(join(path, '..'), path);
+      for await (const path of new Glob(`*/${REPLAY_LIVE}`).scan({ cwd: root, absolute: true })) {
+        const directory = join(path, '..');
+        if (!recordings.has(directory)) recordings.set(directory, path);
+      }
       if (!includeLegacy) continue;
       for await (const path of new Glob('**/evidence/tool-calls.jsonl').scan({ cwd: root, absolute: true })) {
         const directory = join(path, '../..');
@@ -314,6 +349,21 @@ async function discoverCanvasRecordings(
   const records: ManagedReplayRecording[] = [];
   for (const { directory, title, archive } of entries) {
     if (!archive) continue;
+    if (basename(archive) === REPLAY_LIVE) {
+      try {
+        const [manifest, log] = await Promise.all([
+          readLiveManifest(directory), stat(join(directory, REPLAY_EVENTS)),
+        ]);
+        if (manifest) records.push({
+          directory, title: manifest.title, archive,
+          revision: `live:${manifest.startedAt}`, startedAt: manifest.startedAt, archived: false,
+          live: Date.now() - log.mtimeMs < REPLAY_STALE_MS ? 'live' : 'interrupted',
+        });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+      }
+      continue;
+    }
     const info = await recordingMetadata(archive, metadata);
     if (info?.startedAt !== undefined)
       records.push({ directory, title, archive, revision: info.revision, startedAt: info.startedAt,
@@ -385,6 +435,7 @@ export async function readRecording(directory: string): Promise<ReplayRecording>
         !['recorded', 'reconstructed', 'simulated', 'history unavailable'].includes(data.evidence) ||
         !Array.isArray(data.calls) || !Array.isArray(data.versions) ||
         (data.activities !== undefined && !Array.isArray(data.activities)) ||
+        (data.recordedThrough !== undefined && !Number.isFinite(data.recordedThrough)) ||
         (data.historyThrough !== undefined && !Number.isFinite(data.historyThrough)))
       throw new Error('Unsupported replay recording format.');
     if (data.calls.some((call) => !call || typeof call.id !== 'string' || typeof call.agentId !== 'string' ||
@@ -395,28 +446,9 @@ export async function readRecording(directory: string): Promise<ReplayRecording>
         !entry.actor || !entry.change || !Number.isFinite(entry.timestamp) ||
         (index === 0 ? !entry.checkpoint : entry.parentVersion !== data.versions[index - 1]!.version)))
       throw new Error('Invalid replay Canvas history.');
-    const decode = (operation: ArchivedOperation): CellPlaneOperation => {
-      if (!('payload' in operation)) return operation;
-      if (typeof operation.payload !== 'string') throw new Error('Invalid replay activity payload.');
-      const raw = operation.foregroundModes;
-      const modes = raw === undefined ? undefined : Object.entries(raw).map(([index, mode], position) => {
-        if (index !== String(position) || !Number.isInteger(mode) || mode < 0 || mode > 2)
-          throw new Error('Invalid replay activity foreground modes.');
-        return mode;
-      });
-      return {
-        ...operation, payload: new Uint8Array(Buffer.from(operation.payload, 'base64')),
-        foregroundModes: modes && Uint8Array.from(modes),
-      };
-    };
     return withShortAgentIds(alignReconstructedVersions({
       ...data,
-      activities: data.activities?.map((entry) => ({
-        ...entry,
-        event: 'before' in entry.event
-          ? { ...entry.event, before: decode(entry.event.before), after: decode(entry.event.after) }
-          : entry.event,
-      })),
+      activities: data.activities?.map(decodeReplayActivity),
     }));
   }
   const trace = await readFile(join(directory, 'evidence/tool-calls.jsonl'), 'utf8');

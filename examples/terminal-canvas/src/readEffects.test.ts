@@ -123,7 +123,7 @@ async function fixture(knownPalette = true, { width = 60, height = 20 } = {}) {
   };
 }
 
-test('real IPC read paints an immediate fixed fill for 1.2 seconds, preserving wide glyphs, links and state', async () => {
+test('real IPC read paints an immediate fixed fill for 600 ms, preserving wide glyphs, links and state', async () => {
   const f = await fixture();
   try {
     const model = f.workspace.model;
@@ -161,7 +161,7 @@ test('real IPC read paints an immediate fixed fill for 1.2 seconds, preserving w
     expect(contentColorContrast(rgbToHex(linked.fg), rgbToHex(activeGlyph))).toBeGreaterThanOrEqual(
       4.5
     );
-    for (const elapsed of [90, 510, 599]) {
+    for (const elapsed of [90, 210, 299]) {
       await f.advance(elapsed);
       expect(f.bg(0).equals(activeGlyph)).toBe(true);
       expect(f.bg(4, 1).equals(activeBlank)).toBe(true);
@@ -231,7 +231,7 @@ test('minimap projects live read and search feedback without reframing', async (
   }
 });
 
-test('live Agent titles follow reading and small writes start with the character cursor', async () => {
+test('live Agent titles follow reading and small writes accumulate a fill without a cursor', async () => {
   const f = await fixture();
   try {
     await f.read([2, 1, 4, 2]);
@@ -244,7 +244,6 @@ test('live Agent titles follow reading and small writes start with the character
     await f.setup.renderOnce();
     expect(f.setup.captureCharFrame()).toContain('writer');
     const presentation = f.surface.activityEffects!.presentations[0]!;
-    expect(presentation.cursor).toEqual({ x: 10, y: 3, width: 1, height: 1 });
     expect(f.surface.activityEffects!.frame(f.workspace.model.viewport).regions).toEqual([]);
     expect(f.bg(9, 3).intent).toBe('default');
     await f.reveal(1);
@@ -276,13 +275,15 @@ test('real write commits and saves atomically while its character presentation r
     const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('character');
     expect(presentation.units).toBe(5);
+    expect(presentation.revealDuration).toBe(600);
+    expect(presentation.duration).toBe(1200);
     expect(presentation.visible).toBe(0);
     const version = model.documents.getContentVersion();
     expect(model.plane.get({ x: 10, y: 2 })?.char).toBe('🦀');
     expect(model.plane.get({ x: 12, y: 2 })?.char).toBe('界');
     await f.setup.renderOnce();
     expect(f.setup.captureCharFrame()).not.toContain('🦀界ABC');
-    await f.advance(600);
+    await f.advance(240);
     expect(presentation.visible).toBeGreaterThan(0);
     expect(presentation.visible).toBeLessThan(5);
     expect(f.bg(10, 2).equals(f.bg(11, 2))).toBe(true);
@@ -311,7 +312,6 @@ test('large writes use lines, and human input ends presentation without another 
     const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('line');
     expect(presentation.units).toBeGreaterThan(6);
-    expect(presentation.cursor).toBeNull();
     await f.advance(700);
     expect(presentation.visible).toBeGreaterThan(0);
     expect(presentation.visible).toBeLessThan(presentation.units);
@@ -375,14 +375,14 @@ test('new writes, Undo and document switches invalidate old write projections', 
   }
 });
 
-test('two IPC writers show independently advancing glyphs and cursors on the same frame', async () => {
+test('two IPC writers show independently advancing glyphs and fill on the same frame', async () => {
   const f = await fixture();
   try {
     const effects = f.surface.activityEffects!;
     await f.write([10, 3], 'ABCDE', 'writer');
-    await f.advance(300);
+    await f.advance(120);
     await f.write([30, 6], 'VWXYZ', 'reader');
-    await f.advance(500);
+    await f.advance(200);
     expect(effects.presentations).toHaveLength(2);
     expect(effects.presentations.map(({ visible }) => visible)).toEqual([3, 2]);
     const frame = f.setup.captureCharFrame();
@@ -390,9 +390,10 @@ test('two IPC writers show independently advancing glyphs and cursors on the sam
     expect(frame).toContain('VW');
     expect(frame).not.toContain('ABCD');
     expect(frame).not.toContain('VWX');
-    expect([...effects.writeCursors()].map(({ x, y }) => [x, y])).toEqual([[13, 3], [32, 6]]);
-    expect(rgbToHex(f.bg(13, 3))).toBe(rgbToHex(writerFill));
-    expect(rgbToHex(f.bg(32, 6))).toBe(rgbToHex(readerFill));
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    expect(f.bg(30, 6).equals(readerFill)).toBe(true);
+    expect(f.bg(13, 3).intent).toBe('default');
+    expect(f.bg(32, 6).intent).toBe('default');
 
     await f.write([10, 8], 'SECOND', 'reader');
     expect(effects.presentations).toHaveLength(3);
@@ -436,7 +437,7 @@ test('partial overlap settles the whole wide glyph and protects later human edit
   }
 });
 
-test('real render replaces changed rows while preserving unchanged text and moving a continuous background', async () => {
+test('small formatted writes reveal changed glyphs with the same fill as plain writes', async () => {
   const f = await fixture();
   try {
     f.surface.inspector!.close();
@@ -452,8 +453,8 @@ test('real render replaces changed rows while preserving unchanged text and movi
     const model = f.workspace.model;
     const version = model.documents.getContentVersion();
     const presentation = f.surface.activityEffects!.presentations[0]!;
-    expect(presentation.mode).toBe('line');
-    expect(presentation.units).toBe(2);
+    expect(presentation.mode).toBe('character');
+    expect(presentation.units).toBe(8);
     expect(presentation.group(10, 2, 1)).toBeUndefined();
     expect(presentation.group(10, 4, 1)).toBeUndefined();
     expect(presentation.feedback).toBeNull();
@@ -462,21 +463,15 @@ test('real render replaces changed rows while preserving unchanged text and movi
     expect(f.setup.captureCharFrame()).toContain('KEEP A   B');
     expect(f.bg(17, 2).intent).toBe('default');
     await f.reveal(1);
-    expect(presentation.visible).toBe(1);
+    expect(presentation.feedback).toMatchObject({ y: 2, width: 1 });
+    expect(f.bg(19, 2).intent).toBe('default');
+    expect(f.bg(10, 2).intent).toBe('default');
+    await f.advance(600);
     expect(f.setup.captureCharFrame()).toContain('KEEP C   D');
     expect(f.bg(17, 2).equals(writerFill)).toBe(true);
-    expect(f.bg(10, 2).intent).toBe('default');
-    expect(f.bg(14, 3).intent).toBe('default');
-    const color = f.bg(17, 2);
-    await f.advance(30);
-    expect(f.bg(17, 2).equals(color)).toBe(true);
-    await f.reveal(2);
-    expect(presentation.visible).toBe(2);
-    expect(presentation.feedback).toMatchObject({ y: 3, height: 1 });
-    expect(f.bg(17, 2).intent).toBe('default');
     expect(f.bg(14, 3).equals(f.bg(15, 3))).toBe(true);
     expect(f.bg(14, 3).equals(writerFill)).toBe(true);
-    await f.advance(presentation.duration + 800);
+    await f.advance(650);
     expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.bg(14, 3).intent).toBe('default');
     expect(model.documents.getContentVersion()).toBe(version);
@@ -488,7 +483,7 @@ test('real render replaces changed rows while preserving unchanged text and movi
   }
 });
 
-test('real erase clears bottom-up, highlighting the removed row including spaces without stale glyphs', async () => {
+test('real erase clears whole glyphs from the bottom right and highlights the cleared suffix', async () => {
   const f = await fixture(false);
   try {
     f.surface.inspector!.close();
@@ -498,20 +493,36 @@ test('real erase clears bottom-up, highlighting the removed row including spaces
     });
     expect(f.events.at(-1)).toMatchObject({ kind: 'erase' });
     const presentation = f.surface.activityEffects!.presentations[0]!;
-    expect(presentation.units).toBe(3);
+    expect(presentation.mode).toBe('character');
+    expect(presentation.units).toBe(6);
+    expect(presentation.revealDuration).toBe(1200);
+    expect(presentation.duration).toBe(1800);
     expect(f.workspace.model.plane.get({ x: 10, y: 3 })).toBeUndefined();
     await f.setup.renderOnce();
     expect(f.setup.captureCharFrame()).toContain('A   🦀');
+    await f.advance(150);
+    expect(presentation.visible).toBe(0);
     await f.reveal(1);
     expect(presentation.visible).toBe(1);
+    expect(presentation.feedback).toEqual({ x: 14, y: 5, width: 1, height: 1 });
+    const rowText = (y: number) =>
+      f.setup.captureCharFrame().split('\n')[CANVAS_TOP + y - f.workspace.model.viewport.y];
+    expect(rowText(5)).toContain('C');
+    expect(rowText(5)).not.toContain('Z');
+    await f.reveal(2);
     expect(presentation.feedback).toEqual({ x: 10, y: 5, width: 5, height: 1 });
     expect(f.bg(12, 5).intent).toBe('indexed');
     expect(f.bg(12, 4).intent).toBe('default');
     expect(f.setup.captureCharFrame()).not.toContain('C   Z');
     expect(f.setup.captureCharFrame()).toContain('A   🦀');
-    await f.reveal(2);
-    expect(presentation.visible).toBe(2);
-    expect(f.bg(12, 5).intent).toBe('default');
+    await f.reveal(3);
+    expect(rowText(4)).toContain('B');
+    expect(rowText(4)).not.toContain('界');
+    expect(presentation.feedback).toEqual({ x: 14, y: 4, width: 2, height: 1 });
+    await f.reveal(4);
+    expect(f.bg(12, 5).intent).toBe('indexed');
+    expect(f.bg(12, 4).intent).toBe('indexed');
+    expect(rowText(4)).not.toContain('界');
     expect(f.bg(14, 4).equals(f.bg(15, 4))).toBe(true);
     f.setup.mockInput.pressKey('F2');
     await f.setup.renderOnce();
@@ -537,6 +548,8 @@ test('real fill blends against the newly revealed background and keeps the row c
     expect(f.events.at(-1)).toMatchObject({ kind: 'fill' });
     const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('line');
+    expect(presentation.revealDuration).toBe(1200);
+    expect(presentation.duration).toBe(1800);
     const version = f.workspace.model.documents.getContentVersion();
     expect(f.workspace.model.plane.get({ x: 10, y: 5 })).toMatchObject(style);
     await f.reveal(1);
@@ -563,10 +576,17 @@ test('real fill blends against the newly revealed background and keeps the row c
       projected.filter((cell) => cell.y === 5).some((cell) => cell.color !== style.color)
     ).toBe(true);
     await f.reveal(2);
+    expect(f.bg(14, 3).equals(blendedBackground)).toBe(true);
+    expect(f.bg(14, 4).equals(blendedBackground)).toBe(true);
+    await f.advance(200);
     expect(f.bg(14, 3).equals(authoredBackground)).toBe(true);
     expect(f.bg(12, 3).intent).toBe('default');
     expect(f.bg(14, 4).equals(blendedBackground)).toBe(true);
-    await f.advance(presentation.duration + 800);
+    await f.reveal(3);
+    expect(f.bg(14, 5).equals(blendedBackground)).toBe(true);
+    await f.advance(500);
+    expect(f.bg(14, 5).equals(blendedBackground)).toBe(true);
+    await f.advance(100);
     expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.bg(14, 3).equals(authoredBackground)).toBe(true);
     expect(f.bg(14, 4).equals(authoredBackground)).toBe(true);
@@ -798,30 +818,201 @@ test('reading a background that matches the role still produces visible solid fe
   }
 });
 
-test('Code Mode previews stay quiet and one committed patch animates only its changed rows', async () => {
+test('Code Mode previews changed cells and applies one patch without showing intermediate draft changes', async () => {
   const f = await fixture();
   try {
-    const script = "await canvas.write({at:[10,3],content:'TOP',format:'raw'}); await canvas.write({at:[10,5],content:'BOTTOM',format:'raw'});";
+    await f.api.execute('canvas_write', { at: [10, 3], content: 'OLD  KEEP  TINT', format: 'text' });
+    const script = [
+      "await canvas.erase({at:[10,3],size:[3,1]});",
+      "await canvas.fill({at:[21,3],size:[4,1],style:{attrs:{bold:true}}});",
+      "await canvas.write({at:[10,5],content:'BOTTOM',format:'text'});",
+      "await canvas.write({at:[10,7],content:'TEMP',format:'text'});",
+      "await canvas.erase({at:[10,7],size:[4,1]});",
+    ].join('\n');
+    const version = f.workspace.model.documents.getContentVersion();
     await f.code(script, 'preview');
-    expect(f.events).toHaveLength(0);
-    expect(f.workspace.model.plane.get({ x: 10, y: 3 })).toBeUndefined();
-    expect(await f.code(script, 'apply')).toMatchObject({ result: { persistence: 'saved', changed: true } });
-    expect(f.events.map((event) => event.kind)).toEqual(['code']);
-    const presentation = f.surface.activityEffects!.presentations[0]!;
-    expect(presentation.units).toBe(2);
+    expect(f.events).toHaveLength(1);
+    expect(f.events[0]).toMatchObject({
+      kind: 'code-preview',
+      version,
+      regions: [
+        { x: 10, y: 3, width: 3, height: 1 },
+        { x: 21, y: 3, width: 4, height: 1 },
+        { x: 10, y: 5, width: 6, height: 1 },
+      ],
+    });
+    expect(f.workspace.model.documents.getContentVersion()).toBe(version);
     await f.setup.renderOnce();
-    expect(f.setup.captureCharFrame()).not.toContain('TOP');
+    expect(f.surface.activityEffects!.presentations).toEqual([]);
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    expect(f.bg(15, 3).intent).toBe('default');
+    expect(f.bg(10, 7).intent).toBe('default');
+    expect(f.setup.captureCharFrame()).not.toContain('BOTTOM');
+    await f.advance(599);
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    await f.advance(1);
+    expect(f.bg(10, 3).intent).toBe('default');
+    expect(f.workspace.model.plane.get({ x: 10, y: 3 })?.char).toBe('O');
+    expect(await f.code(script, 'apply')).toMatchObject({ result: { persistence: 'saved', changed: true } });
+    expect(f.events.map((event) => event.kind)).toEqual(['code-preview', 'code']);
+    const presentation = f.surface.activityEffects!.presentations[0]!;
+    expect(presentation.mode).toBe('character');
+    expect(presentation.units).toBe(13);
+    expect(presentation.duration).toBe(1800);
+    await f.setup.renderOnce();
+    expect(f.setup.captureCharFrame()).toContain('OLD');
     await f.reveal(1);
-    expect(f.setup.captureCharFrame()).toContain('TOP');
+    expect(f.setup.captureCharFrame()).toContain('LD');
+    expect(f.setup.captureCharFrame()).not.toContain('OLD');
     expect(f.setup.captureCharFrame()).not.toContain('BOTTOM');
     expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    await f.reveal(7);
+    expect(f.bg(21, 3).equals(writerFill)).toBe(true);
+    expect(f.bg(15, 3).intent).toBe('default');
     expect(f.bg(10, 4).intent).toBe('default');
-    await f.reveal(2);
+    await f.reveal(13);
     expect(f.setup.captureCharFrame()).toContain('BOTTOM');
-    expect(f.bg(10, 3).intent).toBe('default');
+    expect(f.bg(10, 7).intent).toBe('default');
     expect(f.bg(10, 5).equals(writerFill)).toBe(true);
+    await f.code(script, 'preview');
     await f.code(script, 'apply');
+    expect(f.events).toHaveLength(2);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('matched Code apply commits before its visual start and settles a later edit during the wait', async () => {
+  const f = await fixture();
+  try {
+    await f.api.execute('canvas_write', { at: [10, 3], content: 'ORIGINAL', format: 'text' });
+    const script = "await canvas.write({at:[10,3],content:'UPDATED!',format:'text'});";
+    const row = () => f.setup.captureCharFrame().split('\n')[CANVAS_TOP + 3 - f.workspace.model.viewport.y]!;
+    await f.code(script, 'preview');
+    await f.advance(200);
+    expect(await f.code(script, 'apply')).toMatchObject({ result: { persistence: 'saved' } });
+    expect(await f.api.execute('canvas_read', { bounds: [10, 3, 8, 1] }))
+      .toMatchObject({ content: expect.stringContaining('UPDATED!') });
+    await f.setup.renderOnce();
+    expect(row()).toContain('ORIGINAL');
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    const pending = f.surface.activityEffects!.presentations[0]!;
+    expect(pending.visible).toBe(0);
+    await f.advance(100);
+    await f.write([10, 3], 'X', 'reader');
+    await f.setup.renderOnce();
+    expect(row()).toContain('XRIGINAL');
+    expect(pending.group(10, 3, 1)).toBeUndefined();
+    await f.advance(299);
+    expect(pending.visible).toBe(0);
+    expect(row()).toContain('XRIGINAL');
+    await f.advance(450);
+    expect(pending.visible).toBeGreaterThan(0);
+    expect(row()).toMatch(/XPD[A-Z!]+/);
+    await f.advance(1000);
+    expect(row()).toContain('XPDATED!');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('agent rollback animates the committed Cells and preserves gaps between restored Cells', async () => {
+  const f = await fixture();
+  const agent = { id: 'writer', name: 'Writer' };
+  const put = (at: [number, number], content: string) =>
+    f.api.execute('canvas_write', { at, content, format: 'text', writeMode: 'patch' });
+  try {
+    await put([10, 3], 'BASE');
+    const edited = await put([10, 3], 'EDIT') as { operationId: string };
+    const undoStartedAt = f.clock.now();
+    expect(await f.api.execute('canvas_history', { action: 'undo', operationId: edited.operationId }, { agent }))
+      .toMatchObject({ undone: true, persistence: 'saved' });
+    expect(f.events.at(-1)).toMatchObject({ kind: 'restore', bounds: { x: 10, y: 3, width: 4, height: 1 } });
+    expect(f.surface.activityEffects?.presentations[0]?.mode).toBe('character');
+    await f.setup.renderOnce();
+    expect(f.setup.captureCharFrame()).toContain('EDIT');
+    await f.reveal(2);
+    expect(f.setup.captureCharFrame()).toContain('BAIT');
+    await f.reveal(4);
+    expect(f.setup.captureCharFrame()).toContain('BASE');
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    await f.advance(undoStartedAt + 1100 - f.clock.now());
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    await f.advance(150);
+    expect(f.bg(10, 3).intent).toBe('default');
+
+    const changed = await put([10, 3], 'EDIT  A\n\nLAST') as { version: string };
+    const revert = { action: 'revert', version: changed.version };
+    expect(await f.api.execute('canvas_history', revert, { agent })).toMatchObject({ canRevert: true });
+    expect(f.events.at(-1)).toMatchObject({
+      kind: 'history', operation: 'preview-revert', bounds: { x: 10, y: 3, width: 7, height: 3 },
+    });
+    await f.setup.renderOnce();
+    expect(f.bg(14, 4).equals(writerFill)).toBe(true);
+    await f.advance(200);
+    expect(await f.api.execute('canvas_history', { ...revert, mode: 'apply', baseVersion: changed.version }, { agent }))
+      .toMatchObject({ persistence: 'saved' });
+    expect(f.events.map(event => event.kind)).toEqual(['restore', 'history', 'restore']);
+    expect(f.surface.activityEffects?.presentations[0]?.mode).toBe('line');
+    expect(f.workspace.model.plane.get({ x: 10, y: 3 })?.char).toBe('B');
+    await f.advance(399);
+    expect(f.surface.activityEffects?.presentations[0]?.visible).toBe(0);
+    expect(f.setup.captureCharFrame()).toContain('EDIT');
+    await f.reveal(1);
+    expect(f.setup.captureCharFrame()).toContain('BASE');
+    expect(f.setup.captureCharFrame()).toContain('LAST');
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
+    expect(f.bg(14, 3).intent).toBe('default');
+    expect(f.bg(16, 3).equals(writerFill)).toBe(true);
+    await f.reveal(2);
+    expect(f.setup.captureCharFrame()).not.toContain('LAST');
+    expect(f.bg(10, 4).intent).toBe('default');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('history show highlights the requested part of a saved change on the current Canvas', async () => {
+  const f = await fixture();
+  const agent = { id: 'reader', name: 'Reader' };
+  try {
+    const edited = await f.api.execute('canvas_write', {
+      at: [10, 3], content: 'A\n\n     B', format: 'text', writeMode: 'patch',
+    }) as { version: string };
+    await f.api.execute('canvas_write', { at: [11, 4], content: 'Current' });
+    await f.api.execute('canvas_history', { action: 'list' }, { agent });
+    await f.api.execute('canvas_history', { action: 'show', version: edited.version, bounds: [0, 0, 3, 1] }, { agent });
+    expect(f.events).toHaveLength(0);
+    await f.api.execute('canvas_history', { action: 'show', version: edited.version, bounds: [10, 3, 4, 3] }, { agent });
     expect(f.events).toHaveLength(1);
+    expect(f.events[0]).toMatchObject({
+      kind: 'history', operation: 'show', bounds: { x: 10, y: 3, width: 4, height: 3 },
+    });
+    await f.setup.renderOnce();
+    expect(f.setup.captureCharFrame()).toContain('Current');
+    expect(f.bg(12, 4).equals(readerFill)).toBe(true);
+    expect(f.bg(14, 3).intent).toBe('default');
+    await f.advance(1200);
+    expect(f.bg(12, 4).intent).toBe('default');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('exact historical reads record the observed version and only highlight matching Canvas content', async () => {
+  const f = await fixture();
+  try {
+    const version = f.workspace.model.documents.getContentVersion();
+    const changed = await f.api.execute('canvas_write', { at: [10, 5], content: 'CURRENT' }) as { version: string };
+    const bounds = [10, 5, 7, 1];
+    const context = { agent: { id: 'reader', name: 'Reader' } };
+    await f.api.execute('canvas_read', { bounds, version }, context);
+    expect(f.events.at(-1)).toMatchObject({ kind: 'read', historical: true, version });
+    await f.setup.renderOnce();
+    expect(f.bg(10, 5).equals(readerFill)).toBe(false);
+    await f.api.execute('canvas_read', { bounds, version: changed.version }, context);
+    await f.setup.renderOnce();
+    expect(f.bg(10, 5).equals(readerFill)).toBe(true);
   } finally {
     await f.dispose();
   }

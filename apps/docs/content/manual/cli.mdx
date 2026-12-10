@@ -33,8 +33,11 @@ the file.
 
 ## Read and write canvas content
 
-Pass a file with `--file` or a local session ID with `--session`. Canvas operations
-take JSON from standard input and return JSON with `--json`:
+Pass a file with `--file` or a local Canvas reference with `--session`. To find a
+reference, send `{"action":"list"}` to `chardesk canvas manage --json` and use the
+returned `canvasId`, such as `cv-7k3m9a2d`. Existing session UUIDs still work as
+input. Canvas operations take JSON from standard input and return JSON with
+`--json`:
 
 ```sh
 echo '{"bounds":[0,0,40,8]}' | chardesk canvas read --file diagram.chardesk --json
@@ -46,10 +49,13 @@ The final read should include `Hello, Canvas`. A running TUI that owns the targe
 handles the operation in its existing workspace. Otherwise, the CLI opens a
 temporary local runtime. These commands do not address browser sessions.
 
-For scripts that edit content they just read, send the read's `version` back as
-`baseVersion`. Add a stable `requestId` when retrying the same mutation. After a
-conflict, read again before changing the content. For a failed or uncertain save,
-check the returned persistence or recovery result before retrying.
+For scripts that edit content they just read, send the returned `v-` version
+back as `baseVersion`. Add a stable `requestId` when retrying the same mutation.
+After a conflict, read again before changing the content. For a failed or
+uncertain save, check the returned persistence or recovery result before retrying.
+To undo the latest edit in a running session, send
+`{"action":"undo","operationId":"…"}` to `chardesk canvas history` using the
+returned operation reference.
 
 ## Inspect Canvas history
 

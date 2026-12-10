@@ -1,7 +1,7 @@
 import type { AgentToolDefinition } from './types.ts';
 
 import {
-  browserToolContracts, canvasCellCounts, canvasPersistenceReceipt,
+  browserToolContracts, canvasCellCounts, canvasPersistenceReceipt, canvasWriteFormats,
   cellBoundsSchema, canvasFailureSchema,
 } from './contracts.mjs';
 
@@ -26,7 +26,7 @@ export const CANVAS_READ_TOOL_NAME = 'canvas_read';
 export const CANVAS_WRITE_TOOL_NAME = 'canvas_write';
 export const CANVAS_ERASE_TOOL_NAME = 'canvas_erase';
 export const CANVAS_FILL_TOOL_NAME = 'canvas_fill';
-export const CANVAS_UNDO_TOOL_NAME = 'canvas_undo';
+export const CANVAS_HISTORY_TOOL_NAME = 'canvas_history';
 export const CANVAS_SEARCH_TOOL_NAME = 'canvas_search';
 export const CANVAS_MANAGE_TOOL_NAME = 'canvas_manage';
 export const CANVAS_CODE_TOOL_NAME = 'canvas_code';
@@ -103,7 +103,7 @@ const CANVAS_WRITE_TOOL_RAW = {
         type: 'string',
         description: 'Inline text or material.',
       },
-      format: { enum: ['auto', 'raw', 'ansi', 'markdown'], default: 'raw' },
+      format: { enum: canvasWriteFormats, default: 'text' },
       writeMode: { enum: ['patch', 'replace'], default: 'patch' },
       style: {
         type: 'object',
@@ -270,4 +270,4 @@ export const CANVAS_READ_TOOL = canonicalizeTool(CANVAS_READ_TOOL_RAW);
 export const CANVAS_WRITE_TOOL = canonicalizeTool(CANVAS_WRITE_TOOL_RAW);
 export const CANVAS_ERASE_TOOL = canonicalizeTool(CANVAS_ERASE_TOOL_RAW);
 export const CANVAS_FILL_TOOL = canonicalizeTool(CANVAS_FILL_TOOL_RAW);
-export const CANVAS_UNDO_TOOL = getBrowserContract(CANVAS_UNDO_TOOL_NAME);
+export const CANVAS_HISTORY_TOOL = getBrowserContract(CANVAS_HISTORY_TOOL_NAME);

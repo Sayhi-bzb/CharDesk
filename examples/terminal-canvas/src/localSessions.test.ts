@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -189,6 +189,37 @@ test('interrupted creation repairs from its durable seed and conflicting files s
     expect(f.sessions.catalog.pending()[0]?.seed).toContain('Mine');
   } finally {
     await f.dispose();
+  }
+});
+
+test('v3 catalogs backfill stable references and reserve deleted references', async () => {
+  const f = await fixture();
+  const path = f.sessions.paths.catalog;
+  const registered = f.sessions.catalog.register(join(f.root, 'old.chardesk'), 'Old');
+  await f.dispose();
+  const legacy = new Database(path);
+  legacy.exec('DROP TABLE canvas_references; PRAGMA user_version = 3;');
+  legacy.close();
+  const random = spyOn(globalThis.crypto, 'getRandomValues').mockReturnValueOnce(new Uint8Array(5));
+  let catalog = new LocalSessionCatalog(path);
+  try {
+    const migrated = catalog.get(registered.id)!;
+    expect(migrated.reference).toBe('cv-00000000');
+    expect(catalog.resolve(migrated.reference)).toEqual(migrated);
+    expect(catalog.archive(migrated.id, true, migrated.revision).reference).toBe(migrated.reference);
+    catalog.close();
+    catalog = new LocalSessionCatalog(path);
+    const restored = catalog.resolve(migrated.reference)!;
+    const unarchived = catalog.archive(restored.id, false, restored.revision);
+    catalog.removeRecord(unarchived.id, unarchived.revision);
+    expect(catalog.resolve(migrated.reference)).toBeNull();
+    random.mockReturnValueOnce(new Uint8Array(5)).mockReturnValueOnce(new Uint8Array([0, 0, 0, 0, 1]));
+    const replacement = catalog.register(registered.path, 'Replacement');
+    expect(replacement.reference).toBe('cv-00000001');
+    expect(catalog.resolve(migrated.reference)).toBeNull();
+  } finally {
+    random.mockRestore();
+    catalog.close();
   }
 });
 

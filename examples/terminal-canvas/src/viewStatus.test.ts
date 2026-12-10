@@ -20,7 +20,7 @@ async function fixture(updates?: TerminalUpdates, replay = false) {
   );
   if (replay) {
     surface.replay = {
-      frame: () => ({ regions: [], labels: [], cursors: [], presentations: [] }),
+      frame: () => ({ regions: [], labels: [], presentations: [] }),
       toggleTimeline: () => {},
       timelineOpen: () => false,
       ownsInput: () => false,
