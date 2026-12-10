@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { literalRows } from "@chardesk/canvas-capabilities/projection";
 import { createSelectionCommandFactory } from "@/domains/actions/public";
 import {
+  CanvasPersistenceTimeoutError,
   createCanvasRuntime,
   type CanvasRuntime,
 } from "@/domains/canvas/public";
@@ -65,6 +67,64 @@ describe("Canvas mutation receipts", () => {
       reader: canvas.getState().contentSurface.reader,
     };
   };
+
+  it("keeps a human edit during persistence in its own undo step", async () => {
+    const { canvas, reader } = await host();
+    let beginSave!: (version: string) => void;
+    let finishSave!: (version: string) => void;
+    const saving = new Promise<string>((resolve) => { beginSave = resolve; });
+    const saved = new Promise<string>((resolve) => { finishSave = resolve; });
+    const write = createCanvasWriteTool({
+      ...canvas,
+      persistence: true,
+      flushDocumentPersistence: (id) => {
+        beginSave(canvas.documents.getContentVersion(id));
+        return saved;
+      },
+    });
+
+    const result = write.execute({ at: [0, 0], content: "Agent" });
+    const committedVersion = await saving;
+    canvas.commands.text.writeRowsAt(literalRows("Human", {}, "#ffffff"), { x: 0, y: 2 }, "patch");
+    const savedVersion = canvas.documents.getContentVersion("canvas-a");
+    expect(savedVersion).not.toBe(committedVersion);
+    finishSave(savedVersion);
+    const receipt = await result;
+    expect(receipt).toMatchObject({
+      changed: true,
+      version: committedVersion,
+      persistence: "saved",
+      persistedVersion: savedVersion,
+    });
+    expect(receipt).not.toHaveProperty("operationId");
+    expect(canvas.documents.undo()).toBe(true);
+    expect(reader.get({ x: 0, y: 2 })).toBeUndefined();
+    expect(reader.get({ x: 0, y: 0 })?.char).toBe("A");
+    expect(canvas.documents.undo()).toBe(true);
+    expect(reader.materialize().size).toBe(0);
+  });
+
+  it.each([
+    ["pending", new CanvasPersistenceTimeoutError()],
+    ["failed", new Error("Storage error")],
+  ])("reports a %s save separately from a committed edit", async (persistence, error) => {
+    const { canvas, reader } = await host();
+    const write = createCanvasWriteTool({
+      ...canvas,
+      persistence: true,
+      flushDocumentPersistence: async () => { throw error; },
+    });
+    const receipt = await write.execute({ at: [0, 0], content: "A" });
+    expect(receipt).toMatchObject({
+      changed: true,
+      operationId: expect.any(String),
+      persisted: false,
+      persistence,
+      persistenceError: error.message,
+    });
+    expect(receipt).not.toHaveProperty("persistedVersion");
+    expect(reader.get({ x: 0, y: 0 })?.char).toBe("A");
+  });
 
   it.each(["atomic", "code"])(
     "returns an undoable receipt for styled-space deletion through %s",

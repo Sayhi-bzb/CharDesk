@@ -34,15 +34,16 @@ test("Web copy → native rich paste → native copy → Web paste retains wide 
     const canvas = host.canvas;
     canvas.commands.grid.replace([["-3,0", cell]]);
     canvas.commands.staticGrid.setSelectionRange({ start: { x: -2, y: 0 }, end: { x: -2, y: 0 } });
-    expect(
-      await canvas.commands.selection.copy({
-        rich: true,
-        event: {
-          preventDefault() {},
-          clipboardData: { setData: (type: string, value: string) => formats.set(type, value) },
-        } as unknown as ClipboardEvent,
-      })
-    ).toMatchObject({ status: "applied" });
+    const availability = vi.spyOn(canvas.queries, "canCopyOrCut");
+    const copied = host.editor.commands.execute("copy", {
+      clipboardEvent: {
+        preventDefault() {},
+        clipboardData: { setData: (type: string, value: string) => formats.set(type, value) },
+      } as unknown as ClipboardEvent,
+    }, "clipboard-event");
+    if (copied.status !== "pending") throw new Error("Expected clipboard continuation");
+    expect(await copied.completion).toMatchObject({ succeeded: true });
+    expect(availability).not.toHaveBeenCalled();
     html = formats.get("text/html")!;
     terminal.configureClipboard({
       read: async () => parseRichClipboardHtml(html) ?? { error: "unsupported-data" },
@@ -265,6 +266,7 @@ test.each(["text/plain", "text/html"] as const)(
       const strong = cells.get("7,0")!;
       const scope = [...cells.values()].find(cell => cell.foregroundRef?.includes("keyword.control"));
       expect(prose.foregroundRef).toBe("role:foreground");
+      expect(strong.foregroundRef).toBe(carrier === "text/html" ? "role:graph-strong" : "role:strong");
       expect(prose.color).toMatch(/^#[0-9a-f]{6}$/i);
       expect(scope).toBeDefined();
 
@@ -278,7 +280,7 @@ test.each(["text/plain", "text/html"] as const)(
         .toMatchObject({ char: "S", color: "#cdd6f4", foregroundRef: "role:foreground" });
       expect(toCanvasVisual(prose, light).color).not.toBe("#cdd6f4");
       expect(toCanvasVisual(prose, dark).color).toBe("#cdd6f4");
-      expect(toCanvasVisual(strong, dark).color).toBe("#cdd6f4");
+      expect(toCanvasVisual(strong, dark).color).toBe("#f38ba8");
       expect(toCanvasVisual(scope!, light).color).not.toBe(toCanvasVisual(scope!, dark).color);
       expect(toCanvasVisual(cells.get("30,0")!, dark).color).toBe("#ca4832");
       canvas.commands.history.undo();

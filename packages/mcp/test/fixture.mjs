@@ -38,7 +38,7 @@ export async function fixture(t, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'chardesk-mcp-test-'));
   const env = {
     ...process.env, CHARDESK_MCP_PORT: String(options.port || 0),
-    CHARDESK_MCP_ORIGINS: 'http://127.0.0.1:5173',
+    CHARDESK_MCP_ORIGINS: options.origin ?? 'http://127.0.0.1:5173',
     CHARDESK_MCP_CREDENTIALS: join(directory, 'credentials.json'),
     CHARDESK_MCP_PAIRING: join(directory, 'pairing.json'),
     CHARDESK_MCP_OPEN_CANVAS: '0', CHARDESK_MCP_UPDATE_CHECK: '0',

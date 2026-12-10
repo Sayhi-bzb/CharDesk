@@ -1,4 +1,4 @@
-import type { CanvasViewportState } from "@/domains/canvas/public";
+import { clampCanvasZoom, type CanvasViewportState } from "@/domains/canvas/public";
 import { MAX_ZOOM, MIN_ZOOM } from "@/shared/lib/constants";
 import type { NodeBounds, Point } from "@/shared/types";
 import { resolveZoomAnchoredOffset } from "../hooks/interaction/core/coordinates";
@@ -26,9 +26,6 @@ const DEFAULT_EASING = (progress: number) =>
   progress < 0.5
     ? 4 * progress * progress * progress
     : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-
-const clampZoom = (zoom: number) =>
-  Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
 
 const interpolateViewport = (
   start: CanvasViewportState,
@@ -125,7 +122,7 @@ export class CanvasCameraManager {
     this.cancelPending();
     this.onViewportActivity();
     this.port.setViewport((viewport) => {
-      const zoom = clampZoom(nextZoom);
+      const zoom = clampCanvasZoom(nextZoom);
       if (zoom === viewport.zoom) return viewport;
       return {
         offset: resolveZoomAnchoredOffset({
@@ -155,12 +152,8 @@ export class CanvasCameraManager {
     this.cancelAnimation();
     this.viewportInteraction.queueViewport({
       offset: { x: viewport.offset.x, y: viewport.offset.y },
-      zoom: clampZoom(viewport.zoom),
+      zoom: clampCanvasZoom(viewport.zoom),
     });
-  }
-
-  flushZoom(): void {
-    this.viewportInteraction.flushZoom();
   }
 
   animateZoomBy(
@@ -169,7 +162,7 @@ export class CanvasCameraManager {
     options?: CameraAnimationOptions
   ): void {
     const current = this.getViewport();
-    const zoom = clampZoom(current.zoom * deltaZoom);
+    const zoom = clampCanvasZoom(current.zoom * deltaZoom);
     this.animateTo(
       {
         offset: resolveZoomAnchoredOffset({
@@ -190,7 +183,7 @@ export class CanvasCameraManager {
     options?: CameraAnimationOptions
   ): void {
     const current = this.getViewport();
-    const zoom = clampZoom(nextZoom);
+    const zoom = clampCanvasZoom(nextZoom);
     this.animateTo(
       {
         offset: resolveZoomAnchoredOffset({
@@ -211,7 +204,7 @@ export class CanvasCameraManager {
   ): void {
     const target = {
       offset: { ...viewport.offset },
-      zoom: clampZoom(viewport.zoom),
+      zoom: clampCanvasZoom(viewport.zoom),
     };
     const duration = Math.max(0, options.duration ?? 280);
     const reducedMotion =
@@ -277,7 +270,7 @@ export class CanvasCameraManager {
       1,
       viewportSize.height - insets.top - insets.bottom - padding * 2
     );
-    const zoom = clampZoom(
+    const zoom = clampCanvasZoom(
       Math.min(
         options.maxZoom ?? MAX_ZOOM,
         availableWidth / Math.max(1, bounds.width),
@@ -333,7 +326,7 @@ export class CanvasCameraManager {
     this.port.setViewport(
       () => ({
         offset: { ...viewport.offset },
-        zoom: clampZoom(viewport.zoom),
+        zoom: clampCanvasZoom(viewport.zoom),
       }),
       { transient }
     );

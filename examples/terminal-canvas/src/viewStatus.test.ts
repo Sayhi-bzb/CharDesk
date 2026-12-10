@@ -6,7 +6,7 @@ import { attachControls } from './controller.ts';
 import { resolveTerminalPolicy } from './terminalPolicy.ts';
 import type { TerminalUpdates, UpdateState } from '../../../packages/terminal/src/updates.ts';
 
-async function fixture(updates?: TerminalUpdates) {
+async function fixture(updates?: TerminalUpdates, replay = false) {
   const clock = new ManualClock();
   const setup = await createTestRenderer({ width: 90, height: 24, kittyKeyboard: true, clock });
   const model = new TerminalCanvas('A界B');
@@ -18,6 +18,14 @@ async function fixture(updates?: TerminalUpdates) {
     true,
     resolveTerminalPolicy({ TERM_PROGRAM: 'WarpTerminal' })
   );
+  if (replay) {
+    surface.replay = {
+      frame: () => ({ regions: [], labels: [], cursors: [], presentations: [] }),
+      toggleTimeline: () => {},
+      timelineOpen: () => false,
+      ownsInput: () => false,
+    };
+  }
   setup.renderer.root.add(surface);
   let clipboardCalls = 0;
   let clipboardText = '';
@@ -55,7 +63,10 @@ async function fixture(updates?: TerminalUpdates) {
     get clipboardText() {
       return clipboardText;
     },
-    row: () => setup.captureCharFrame().split('\n')[surface.footerBounds.y + 1]!.trim(),
+    row: () => {
+      const { y, height } = surface.footerBounds;
+      return setup.captureCharFrame().split('\n')[y + height - 1]!.trim();
+    },
     escape: () => {
       setup.mockInput.pressEscape();
       clock.advance(40);
@@ -68,6 +79,34 @@ async function fixture(updates?: TerminalUpdates) {
   };
 }
 
+test('replay feedback and clickable status fit together on the last row', async () => {
+  const f = await fixture(undefined, true);
+  try {
+    let picks = 0;
+    let details = 0;
+    f.surface.viewStatus.set({ id: 'replay-status', text: 'Read', onPick: () => { picks++; } });
+    f.surface.viewStatus.set({ id: 'replay-run', text: 'Recording', align: 'right' });
+    f.surface.onFeedbackAction = () => { details++; };
+    f.surface.feedback.show('Copied', 'success', 'Clipboard details');
+    await f.setup.renderOnce();
+
+    expect(f.surface.footerBounds).toMatchObject({ y: 23, height: 1 });
+    expect(f.row()).toContain('F1 for shortcuts');
+    expect(f.row()).toContain('Recording');
+    expect(f.row()).toContain('Copied');
+    const status = f.surface.viewStatusControls.find(({ id }) => id === 'replay-status')!;
+    const feedback = f.surface.feedbackControl!;
+    expect(status.y).toBe(23);
+    expect(status.x + status.width).toBeLessThan(feedback.x);
+    await f.setup.mockMouse.click(status.x, status.y);
+    await f.setup.mockMouse.click(feedback.action!.x, feedback.y);
+    expect(picks).toBe(1);
+    expect(details).toBe(1);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('view status remains stable across tools, selection, feedback and dialogs; its entry opens the guide', async () => {
   const f = await fixture();
   try {
@@ -78,18 +117,18 @@ test('view status remains stable across tools, selection, feedback and dialogs; 
     const selection = structuredClone(f.model.selection);
     f.surface.feedback.show('Copied');
     await f.setup.renderOnce();
-    expect(f.row()).toBe('F1 for shortcuts');
-    expect(f.row()).not.toContain('Copy');
+    expect(f.row()).toContain('F1 for shortcuts');
+    expect(f.row()).toContain('Copied');
     f.surface.activateDock('settings');
     await f.setup.renderOnce();
-    expect(f.row()).toBe('F1 for shortcuts');
+    expect(f.row()).toContain('F1 for shortcuts');
     const entry = f.surface.viewStatusControls.find(({ id }) => id === 'shortcuts')!;
     await f.setup.mockMouse.click(entry.x + 1, entry.y);
     await f.setup.renderOnce();
     expect(f.surface.panel).toMatchObject({ dialog: true, title: 'Shortcuts' });
     expect(f.surface.help).toBe(true);
     expect(f.surface.helpLines[0]).toContain('Ctrl+Y Copy');
-    expect(f.row()).toBe('F1 for shortcuts');
+    expect(f.row()).toContain('F1 for shortcuts');
     expect(f.model.selection).toEqual(selection);
     expect(f.model.plane.materialize()).toEqual(content);
     expect(f.clipboardCalls).toBe(0);
@@ -216,7 +255,7 @@ test('update state supports narrow and Chinese layouts, keyboard settings entry 
     expect(controls[0]!.x + controls[0]!.width).toBeLessThan(controls[1]!.x);
     await f.setup.resize(24, 12);
     await f.setup.renderOnce();
-    expect(f.row()).toContain('更新 v0.6.12');
+    expect(f.row()).toContain('v0.6.12');
     const entry = f.surface.viewStatusControls.find(({ id }) => id === 'updates')!;
     await f.setup.mockMouse.click(entry.x, entry.y);
     expect(f.surface.panel?.selectedTab).toBe(5);
@@ -335,7 +374,7 @@ test('disposal releases only the default view entry and blank view cells never a
   try {
     f.surface.setTool('edit');
     const cursor = { ...f.model.cursor };
-    await f.setup.mockMouse.click(89, f.surface.footerBounds.y + 1);
+    await f.setup.mockMouse.click(89, f.surface.footerBounds.y);
     expect(f.model.cursor).toEqual(cursor);
     const remove = f.surface.viewStatus.set({
       id: 'other-view',

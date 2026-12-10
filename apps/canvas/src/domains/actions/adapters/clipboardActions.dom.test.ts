@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { GridSnapshotSource } from "@/shared/utils/grid-source";
 import {
   buildClipboardPayload,
-  parseAnsiClipboardText,
   readClipboardPayload,
   writeClipboardPayload,
 } from "@/domains/actions/public";
@@ -35,6 +34,12 @@ const mapAnsiCells = (text: string, color: string, y = 0, startX = 0) => {
     x += getCellOccupancy(char);
     return cell;
   });
+};
+
+const readPlainClipboardCells = async (source: string, color: string) => {
+  const data = { getData: (type: string) => type === "text/plain" ? source : "" } as DataTransfer;
+  const payload = await readClipboardPayload(data, color);
+  return payload.richCells;
 };
 
 describe("clipboardActions", () => {
@@ -476,7 +481,7 @@ describe("clipboardActions", () => {
     });
   });
 
-  it("round-trips compact ANSI clipboard style diffs", () => {
+  it("round-trips compact ANSI clipboard style diffs", async () => {
     const payload = buildClipboardPayload(
       new GridSnapshotSource([
         [
@@ -497,7 +502,7 @@ describe("clipboardActions", () => {
     );
 
     expect(payload?.plain).toBe("[1;91;104mA[22;92mB[m");
-    expect(parseAnsiClipboardText(payload!.plain, "#ffffff")).toEqual([
+    expect(await readPlainClipboardCells(payload!.plain, "#ffffff")).toEqual([
       {
         x: 0,
         y: 0,
@@ -516,7 +521,7 @@ describe("clipboardActions", () => {
     ]);
   });
 
-  it("round-trips exact ANSI256 clipboard colors", () => {
+  it("round-trips exact ANSI256 clipboard colors", async () => {
     const payload = buildClipboardPayload(
       new GridSnapshotSource([["0,0", { char: "A", color: "#5f87af" }]]),
       [{ start: { x: 0, y: 0 }, end: { x: 0, y: 0 } }],
@@ -526,7 +531,7 @@ describe("clipboardActions", () => {
     );
 
     expect(payload?.plain).toBe("[38;5;67mA[m");
-    expect(parseAnsiClipboardText(payload!.plain, "#ffffff")).toEqual([
+    expect(await readPlainClipboardCells(payload!.plain, "#ffffff")).toEqual([
       { x: 0, y: 0, char: "A", color: "#5f87af" },
     ]);
   });
@@ -551,9 +556,9 @@ describe("clipboardActions", () => {
     });
   });
 
-  it("parses ANSI-like clipboard text without ESC prefixes", () => {
+  it("parses ANSI-like clipboard text without ESC prefixes", async () => {
     expect(
-      parseAnsiClipboardText(
+      await readPlainClipboardCells(
         "[38;2;190;24;93mWhat doesn’t kill [38;2;0;0;0myou makes you stronger.[0m",
         "#ffffff"
       )
@@ -573,15 +578,15 @@ describe("clipboardActions", () => {
     ]);
   });
 
-  it("parses standard ANSI clipboard text and reset color", () => {
-    expect(parseAnsiClipboardText("\u001b[38;2;255;0;0mA\u001b[0mB", "#123456")).toEqual([
+  it("parses standard ANSI clipboard text and reset color", async () => {
+    expect(await readPlainClipboardCells("\u001b[38;2;255;0;0mA\u001b[0mB", "#123456")).toEqual([
       { x: 0, y: 0, char: "A", color: "#ff0000" },
       { x: 1, y: 0, char: "B", color: "#123456" },
     ]);
   });
 
-  it("clears background and attributes on ANSI reset", () => {
-    expect(parseAnsiClipboardText("\u001b[1;48;2;1;2;3mA\u001b[0mB", "#123456")).toEqual([
+  it("clears background and attributes on ANSI reset", async () => {
+    expect(await readPlainClipboardCells("\u001b[1;48;2;1;2;3mA\u001b[0mB", "#123456")).toEqual([
       {
         x: 0,
         y: 0,
@@ -594,16 +599,16 @@ describe("clipboardActions", () => {
     ]);
   });
 
-  it("clears only background on ANSI default background", () => {
-    expect(parseAnsiClipboardText("\u001b[48;2;1;2;3mA\u001b[49mB", "#123456")).toEqual([
+  it("clears only background on ANSI default background", async () => {
+    expect(await readPlainClipboardCells("\u001b[48;2;1;2;3mA\u001b[49mB", "#123456")).toEqual([
       { x: 0, y: 0, char: "A", color: "#123456", bgColor: "#010203" },
       { x: 1, y: 0, char: "B", color: "#123456" },
     ]);
   });
 
-  it("parses ANSI background, palette colors, and text attributes", () => {
+  it("parses ANSI background, palette colors, and text attributes", async () => {
     expect(
-      parseAnsiClipboardText(
+      await readPlainClipboardCells(
         "\u001b[1;3;4;9;38;5;196;48;5;21mA\u001b[22;23;24;29;39;49mB",
         "#123456"
       )
@@ -625,18 +630,8 @@ describe("clipboardActions", () => {
     ]);
   });
 
-  it("keeps the ANSI compatibility parser syntax-specific", () => {
-    expect(
-      parseAnsiClipboardText("前 [启动图形界面](https://example.com/gui) 后", "#ffffff")
-    ).toBeNull();
-  });
-
-  it("does not parse malformed Markdown links as rich text", () => {
-    expect(parseAnsiClipboardText("[启动图形界面](", "#ffffff")).toBeNull();
-    expect(parseAnsiClipboardText("![alt](https://example.com/image.png)", "#ffffff")).toBeNull();
-  });
-  it("parses OSC 8-like hyperlink shorthand", () => {
-    expect(parseAnsiClipboardText("]8;;https://example.com\\文字]8;;\\ plain", "#ffffff")).toEqual([
+  it("parses OSC 8-like hyperlink shorthand", async () => {
+    expect(await readPlainClipboardCells("]8;;https://example.com\\文字]8;;\\ plain", "#ffffff")).toEqual([
       { x: 0, y: 0, char: "文", color: "#ffffff", href: "https://example.com" },
       { x: 2, y: 0, char: "字", color: "#ffffff", href: "https://example.com" },
       { x: 4, y: 0, char: " ", color: "#ffffff" },
@@ -648,9 +643,9 @@ describe("clipboardActions", () => {
     ]);
   });
 
-  it("parses hyperlink shorthand without a backslash before SGR", () => {
+  it("parses hyperlink shorthand without a backslash before SGR", async () => {
     expect(
-      parseAnsiClipboardText(
+      await readPlainClipboardCells(
         "]8;;https://example.com/gui[1;38;2;255;255;255;48;2;37;99;235m 启动图形界面 ]8;;[0m",
         "#000000"
       )
@@ -729,8 +724,8 @@ describe("clipboardActions", () => {
       },
     ]);
   });
-  it("parses multiple backslash-free linked SGR segments", () => {
-    const cells = parseAnsiClipboardText(
+  it("parses multiple backslash-free linked SGR segments", async () => {
+    const cells = await readPlainClipboardCells(
       "]8;;https://example.com/gui[1;38;2;255;255;255;48;2;37;99;235m 启动图形界面 ]8;;[0m  ]8;;https://example.com/logs[1;38;2;255;255;255;48;2;100;116;139m 查看系统日志 ]8;;[0m",
       "#000000"
     );
@@ -740,16 +735,16 @@ describe("clipboardActions", () => {
     expect(cells?.some((cell) => cell.href === "https://example.com/logs")).toBe(true);
     expect(cells?.some((cell) => cell.char === "查" && !cell.href)).toBe(false);
   });
-  it("combines hyperlink shorthand with SGR style", () => {
+  it("combines hyperlink shorthand with SGR style", async () => {
     expect(
-      parseAnsiClipboardText("]8;;https://example.com\\[38;2;255;0;0mA]8;;\\B", "#ffffff")
+      await readPlainClipboardCells("]8;;https://example.com\\[38;2;255;0;0mA]8;;\\B", "#ffffff")
     ).toEqual([
       { x: 0, y: 0, char: "A", color: "#ff0000", href: "https://example.com" },
       { x: 1, y: 0, char: "B", color: "#ff0000" },
     ]);
   });
-  it("parses inverse ANSI style without swapping stored colors", () => {
-    expect(parseAnsiClipboardText("\u001b[7;38;2;10;20;30;48;2;40;50;60mA", "#ffffff")).toEqual([
+  it("parses inverse ANSI style without swapping stored colors", async () => {
+    expect(await readPlainClipboardCells("\u001b[7;38;2;10;20;30;48;2;40;50;60mA", "#ffffff")).toEqual([
       {
         x: 0,
         y: 0,
@@ -761,8 +756,8 @@ describe("clipboardActions", () => {
     ]);
   });
 
-  it("preserves styled background spaces in a terminal UI sample", () => {
-    const cells = parseAnsiClipboardText(ansiThemeSample, "#ffffff");
+  it("preserves styled background spaces in a terminal UI sample", async () => {
+    const cells = await readPlainClipboardCells(ansiThemeSample, "#ffffff");
     expect(cells).not.toBeNull();
 
     const titleLineCells = cells!.filter((cell) => cell.y === 1);
@@ -791,8 +786,8 @@ describe("clipboardActions", () => {
     });
   });
 
-  it("parses combined background and foreground SGR in either order", () => {
-    expect(parseAnsiClipboardText("[48;2;37;99;235;38;2;255;255;255mA", "#000000")).toEqual([
+  it("parses combined background and foreground SGR in either order", async () => {
+    expect(await readPlainClipboardCells("[48;2;37;99;235;38;2;255;255;255mA", "#000000")).toEqual([
       {
         x: 0,
         y: 0,
@@ -803,21 +798,17 @@ describe("clipboardActions", () => {
     ]);
   });
 
-  it("does not parse plain bracketed text as ANSI", () => {
-    expect(parseAnsiClipboardText("hello [world]", "#ffffff")).toBeNull();
-  });
-
-  it("preserves ANSI color across wide characters and new lines", () => {
-    expect(parseAnsiClipboardText("\u001b[38;2;255;255;255m你A\nB", "#000000")).toEqual([
+  it("preserves ANSI color across wide characters and new lines", async () => {
+    expect(await readPlainClipboardCells("\u001b[38;2;255;255;255m你A\nB", "#000000")).toEqual([
       { x: 0, y: 0, char: "你", color: "#ffffff" },
       { x: 2, y: 0, char: "A", color: "#ffffff" },
       { x: 0, y: 1, char: "B", color: "#ffffff" },
     ]);
   });
 
-  it("preserves CRLF new lines in ANSI-like clipboard text", () => {
+  it("preserves CRLF new lines in ANSI-like clipboard text", async () => {
     expect(
-      parseAnsiClipboardText(
+      await readPlainClipboardCells(
         "[38;2;244;63;94m[ 比例数字 (Proportional Nums) - 每个数字宽度根据字形变化 ][0m\r\n  [38;2;251;146;60m1 1 1 . 1 1[0m",
         "#ffffff"
       )

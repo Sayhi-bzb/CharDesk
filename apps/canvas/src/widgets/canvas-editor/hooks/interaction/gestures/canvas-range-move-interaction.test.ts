@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { updateRangeMoveInteraction } from "./rangeMoveInteraction";
+import { updateRangeMoveInteraction } from "@chardesk/editor-core/interaction/rangeMove";
 
 describe("range move interaction", () => {
   it("keeps a press pending below the drag threshold", () => {

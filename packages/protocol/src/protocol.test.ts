@@ -81,6 +81,14 @@ describe("CharDesk Text Protocol v1 conformance", () => {
     expect(parsed.hasAnsi).toBe(false);
   });
 
+  it.each([
+    "前 [启动图形界面](https://example.com/gui) 后",
+    "[启动图形界面](",
+    "![alt](https://example.com/image.png)",
+  ])("keeps Markdown syntax literal in ANSI detection for %s", (source) => {
+    expect(parseCharDeskText(source)).toMatchObject({ plainText: source, hasAnsi: false });
+  });
+
   it("distinguishes ambiguous empty shorthand resets from explicit ANSI", () => {
     expect(parseCharDeskText("[markdown")).toMatchObject({
       plainText: "arkdown",

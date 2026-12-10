@@ -367,14 +367,6 @@ export const isEncodedCellPlaneOperation = (
   operation: CellPlaneOperation
 ): operation is EncodedCellPlaneOperation => 'format' in operation;
 
-export const toLegacyCellPlaneOperation = (
-  operation: CellPlaneOperation
-): LegacyCellPlaneOperation => ({
-  id: operation.id,
-  bounds: { ...operation.bounds },
-  rows: decodeCellPlaneOperationRows(operation),
-});
-
 export const isCellPlaneOperation = (value: unknown): value is CellPlaneOperation => {
   if (!value || typeof value !== 'object') return false;
   const operation = value as Partial<CellPlaneOperation>;
@@ -451,6 +443,7 @@ type CellPlaneChunkReference = {
 
 type CellPlaneChunkCacheEntry = {
   cells: Map<string, GridCell>;
+  referenceCount: number;
   visitSnapshot?: CellPlaneChunkVisitSnapshot;
   bytes: number;
   budgetToken?: object;
@@ -459,6 +452,13 @@ type CellPlaneChunkCacheEntry = {
 type CellPlaneChunkVisitSnapshot = {
   cells: GridCell[];
   coordinates: Int32Array;
+};
+
+type CellPlaneChunkPreparation = {
+  key: string;
+  cells: Map<string, GridCell>;
+  referenceCount: number;
+  steps: Generator<void>;
 };
 
 const createChunkVisitSnapshot = (
@@ -578,8 +578,6 @@ export type CellPlaneRow = {
 export interface CanvasSurfaceReader extends GridCellSource {
   /** @deprecated Use the CellSource-compatible get(). */
   getCell(point: Point): GridCell | undefined;
-  /** @deprecated Use the CellSource-compatible visit(). */
-  visitCells(bounds: NodeBounds, visitor: (x: number, y: number, cell: GridCell) => void): void;
   query(bounds: NodeBounds): Iterable<CellSpan & { y: number }>;
   rows(bounds?: NodeBounds): Iterable<CellPlaneRow>;
   getContentBounds(): NodeBounds | null;
@@ -616,9 +614,6 @@ export const createGridSurfaceReader = (
         }
       }
     }
-  },
-  visitCells(bounds, visitor) {
-    this.visit(bounds, visitor);
   },
   *query(bounds) {
     for (const row of this.rows(bounds)) {
@@ -943,6 +938,7 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
   readonly #referencesByChunk = new Map<string, CellPlaneChunkReference[]>();
   readonly #chunkXsByRow = new Map<number, Set<number>>();
   readonly #chunkCache = new Map<string, CellPlaneChunkCacheEntry>();
+  #preparation?: CellPlaneChunkPreparation;
   readonly #preparedTextCache = new Map<string, PreparedCellTextCacheEntry>();
   #chunkCacheBytes = 0;
   #preparedTextCacheBytes = 0;
@@ -988,25 +984,6 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
       : this.#resolvedContentBounds === undefined
         ? undefined
         : unionBounds(this.#resolvedContentBounds, operation.bounds);
-    const minChunkX = floorDiv(operation.bounds.x - 1, CELL_PLANE_CHUNK_WIDTH);
-    const maxChunkX = floorDiv(operation.bounds.x + operation.bounds.width, CELL_PLANE_CHUNK_WIDTH);
-    const minChunkY = floorDiv(operation.bounds.y, CELL_PLANE_CHUNK_HEIGHT);
-    const maxChunkY = floorDiv(
-      operation.bounds.y + operation.bounds.height - 1,
-      CELL_PLANE_CHUNK_HEIGHT
-    );
-    const area = (maxChunkX - minChunkX + 1) * (maxChunkY - minChunkY + 1);
-    if (area <= this.#chunkCache.size) {
-      for (let chunkY = minChunkY; chunkY <= maxChunkY; chunkY += 1)
-        for (let chunkX = minChunkX; chunkX <= maxChunkX; chunkX += 1)
-          this.#deleteCachedChunk(chunkKey(chunkX, chunkY));
-    } else {
-      for (const key of [...this.#chunkCache.keys()]) {
-        const { x, y } = GridManager.fromKey(key);
-        if (x >= minChunkX && x <= maxChunkX && y >= minChunkY && y <= maxChunkY)
-          this.#deleteCachedChunk(key);
-      }
-    }
   }
 
   getStats() {
@@ -1112,7 +1089,7 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
     return count;
   }
 
-  visitCells(bounds: NodeBounds, visitor: (x: number, y: number, cell: GridCell) => void) {
+  visit(bounds: NodeBounds, visitor: (x: number, y: number, cell: GridCell) => void) {
     if (bounds.width <= 0 || bounds.height <= 0) return;
     const minChunkX = floorDiv(bounds.x, CELL_PLANE_CHUNK_WIDTH);
     const maxChunkX = floorDiv(bounds.x + bounds.width - 1, CELL_PLANE_CHUNK_WIDTH);
@@ -1169,8 +1146,32 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
     }
   }
 
-  visit(bounds: NodeBounds, visitor: (x: number, y: number, cell: GridCell) => void) {
-    this.visitCells(bounds, visitor);
+  *prepareChunks(bounds: NodeBounds): Generator<void> {
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    const minX = floorDiv(bounds.x, CELL_PLANE_CHUNK_WIDTH);
+    const maxX = floorDiv(bounds.x + bounds.width - 1, CELL_PLANE_CHUNK_WIDTH);
+    const minY = floorDiv(bounds.y, CELL_PLANE_CHUNK_HEIGHT);
+    const maxY = floorDiv(bounds.y + bounds.height - 1, CELL_PLANE_CHUNK_HEIGHT);
+    for (const { x, y } of this.#queryChunks(minX, maxX, minY, maxY)) {
+      const key = chunkKey(x, y);
+      if (this.#preparation) return;
+      if (this.#chunkCache.has(key)) continue;
+      const references = this.#referencesByChunk.get(key)!;
+      const referenceCount = references.length;
+      const cells = new Map<string, GridCell>();
+      const work = {
+        key, cells, referenceCount,
+        steps: this.#projectChunkSteps(x, y, cells, references, 0, referenceCount),
+      };
+      this.#preparation = work;
+      try {
+        while (this.#preparation === work && !work.steps.next().done) yield;
+        if (this.#preparation === work) this.#cacheChunk(key, cells, referenceCount);
+      } finally {
+        if (this.#preparation === work) this.#preparation = undefined;
+      }
+      yield;
+    }
   }
 
   *query(bounds: NodeBounds) {
@@ -1267,6 +1268,7 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
   }
 
   dispose() {
+    this.#preparation = undefined;
     this.#referencesByChunk.clear();
     this.#chunkXsByRow.clear();
     for (const key of [...this.#chunkCache.keys()]) this.#deleteCachedChunk(key);
@@ -1413,13 +1415,32 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
   #resolveChunkEntry(chunkX: number, chunkY: number) {
     const key = chunkKey(chunkX, chunkY);
     const cached = this.#chunkCache.get(key);
-    if (cached) {
+    const references = this.#referencesByChunk.get(key) ?? [];
+    const referenceCount = references.length;
+    if (cached?.referenceCount === referenceCount) {
       this.#chunkCache.delete(key);
       this.#chunkCache.set(key, cached);
       if (cached.budgetToken) this.#sharedCacheBudget?.touch(cached.budgetToken);
       return cached;
     }
-    const projection = this.#projectChunk(chunkX, chunkY);
+    const work = this.#preparation?.key === key ? this.#preparation : undefined;
+    if (work) {
+      this.#preparation = undefined;
+      while (!work.steps.next().done) continue;
+    }
+    const projection = this.#projectChunk(
+      chunkX,
+      chunkY,
+      work?.cells ?? (cached && new Map(cached.cells)),
+      work?.referenceCount ?? cached?.referenceCount,
+      referenceCount
+    );
+    return this.#cacheChunk(key, projection, referenceCount);
+  }
+
+  #cacheChunk(key: string, projection: Map<string, GridCell>, referenceCount: number) {
+    const previous = this.#chunkCache.get(key);
+    if (previous && previous.referenceCount >= referenceCount) return previous;
     const visitSnapshot = createChunkVisitSnapshot(projection);
     const bytes =
       256 +
@@ -1427,12 +1448,16 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
         (ESTIMATED_GRID_CELL_BYTES + (visitSnapshot ? ESTIMATED_CHUNK_VISIT_CELL_BYTES : 0));
     const entry: CellPlaneChunkCacheEntry = {
       cells: projection,
+      referenceCount,
       visitSnapshot,
       bytes,
     };
+    this.#chunkCache.delete(key);
     this.#chunkCache.set(key, entry);
-    this.#chunkCacheBytes += bytes;
+    this.#chunkCacheBytes += bytes - (previous?.bytes ?? 0);
     if (this.#sharedCacheBudget) {
+      if (previous?.budgetToken) this.#sharedCacheBudget.release(previous.budgetToken);
+      if (this.#chunkCache.get(key) !== entry) return entry;
       const budgetToken = {};
       entry.budgetToken = budgetToken;
       this.#sharedCacheBudget.register(budgetToken, bytes, () => {
@@ -1453,17 +1478,38 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
     return entry;
   }
 
-  #projectChunk(chunkX: number, chunkY: number) {
-    const key = chunkKey(chunkX, chunkY);
+  #projectChunk(
+    chunkX: number,
+    chunkY: number,
+    projection = new Map<string, GridCell>(),
+    referenceStart = 0,
+    referenceEnd?: number
+  ) {
+    const references = this.#referencesByChunk.get(chunkKey(chunkX, chunkY)) ?? [];
+    const steps = this.#projectChunkSteps(
+      chunkX, chunkY, projection, references, referenceStart, referenceEnd ?? references.length
+    );
+    while (!steps.next().done) continue;
+    return projection;
+  }
+
+  *#projectChunkSteps(
+    chunkX: number,
+    chunkY: number,
+    projection: Map<string, GridCell>,
+    references: readonly CellPlaneChunkReference[],
+    referenceStart: number,
+    referenceEnd: number
+  ) {
     const chunkBounds = {
       x: chunkX * CELL_PLANE_CHUNK_WIDTH,
       y: chunkY * CELL_PLANE_CHUNK_HEIGHT,
       width: CELL_PLANE_CHUNK_WIDTH,
       height: CELL_PLANE_CHUNK_HEIGHT,
     };
-    const projection = new Map<string, GridCell>();
     const projectionReader = createPointGridReader(projection);
-    for (const reference of this.#referencesByChunk.get(key) ?? []) {
+    for (let index = referenceStart; index < referenceEnd; index++) {
+      const reference = references[index]!;
       for (const rowIndex of reference.rowIndexes) {
         const row = getOperationRow(reference.operation, rowIndex);
         if (!row) continue;
@@ -1519,8 +1565,8 @@ export class CellPlaneIndex implements CanvasSurfaceReader {
             x += width;
           }
         }
+        yield;
       }
     }
-    return projection;
   }
 }

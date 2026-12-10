@@ -174,7 +174,7 @@ let digestSink = 0;
 const project = (plane: CellPlaneIndex, bounds: NodeBounds): ProjectionDigest => {
   let count = 0;
   let checksum = 0;
-  plane.visitCells(bounds, (x: number, y: number, cell: GridCell) => {
+  plane.visit(bounds, (x: number, y: number, cell: GridCell) => {
     count += 1;
     checksum = (checksum + x * 31 + y * 17 + (cell.char.codePointAt(0) ?? 0)) >>> 0;
   });

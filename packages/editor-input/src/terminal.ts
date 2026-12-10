@@ -10,8 +10,8 @@ function normalizeTerminalKey(event: KeyEvent) {
   if (event.name.length !== 1) return event;
   const code = event.name.charCodeAt(0);
   const shifted = codexShiftedAsciiKeys[code - 65];
-  if (shifted) {
-    event.name = shifted;
+  if (shifted || event.name === '?') {
+    event.name = shifted || '/';
     event.shift = true;
   } else if (
     !event.ctrl &&
@@ -41,6 +41,18 @@ export function terminalKeyModifiers(
   };
 }
 
+export function isTerminalTextKey(key: KeyEvent): boolean {
+  return !key.ctrl && !key.meta && !key.super && !!key.sequence && !/\p{Cc}/u.test(key.sequence);
+}
+
+export function hasTerminalKeyName(key: KeyEvent): boolean {
+  return key.name.trim().length > 0;
+}
+
+export function toSingleLineTerminalText(text: string, separator: ' ' | '' = ' ') {
+  return text.replace(/[\p{Cc}\u2028\u2029]/gu, separator);
+}
+
 export function terminalKeyInput(event: KeyEvent) {
   return createKeyInput({
     key:
@@ -63,6 +75,15 @@ export function terminalKeyInput(event: KeyEvent) {
 
 export function createTerminalInput(renderer: CliRenderer) {
   const host = createOpenTuiKeymapHost(renderer);
+  const dispatchNamedKey = (event: KeyEvent, listener: (event: KeyEvent) => void) => {
+    normalizeTerminalKey(event);
+    if (hasTerminalKeyName(event)) {
+      listener(event);
+    } else if (event.eventType === 'release' || !isTerminalTextKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
   const session = createInputSession({
     ...host,
     get metadata() {
@@ -71,8 +92,8 @@ export function createTerminalInput(renderer: CliRenderer) {
     get isDestroyed() {
       return host.isDestroyed;
     },
-    onKeyPress: (listener) => host.onKeyPress((event) => listener(normalizeTerminalKey(event))),
-    onKeyRelease: (listener) => host.onKeyRelease((event) => listener(normalizeTerminalKey(event))),
+    onKeyPress: (listener) => host.onKeyPress((event) => dispatchNamedKey(event, listener)),
+    onKeyRelease: (listener) => host.onKeyRelease((event) => dispatchNamedKey(event, listener)),
   });
   const { keymap } = session;
   registerBaseLayoutFallback(keymap);

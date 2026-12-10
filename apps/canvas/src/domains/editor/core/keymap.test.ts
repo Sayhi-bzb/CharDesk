@@ -44,7 +44,7 @@ describe('EditorKeymap', () => {
       id: 'text.undo',
       shortcuts: ['mod+z'],
       target: { type: 'command', id: 'text.undo' },
-      priority: 10,
+      weight: 10,
       when: ({ editing }) => editing,
     });
 

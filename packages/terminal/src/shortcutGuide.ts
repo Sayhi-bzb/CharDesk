@@ -11,7 +11,8 @@ export function shortcutSections(
   policy?: TerminalInputPolicy,
   hyperlinks?: boolean,
   panStep = 10,
-  t: Translate = english
+  t: Translate = english,
+  canvasEditable = true
 ): ShortcutGuideSection[] {
   const action = (id: TerminalAction, detail?: string, fallback = '—'): ShortcutGuideRow => ({
     label: t(terminalActionLabels[id] ?? id),
@@ -23,6 +24,8 @@ export function shortcutSections(
     keys,
     detail,
   });
+  const keys = (...ids: TerminalAction[]) =>
+    ids.filter((id) => s[id].keys.length).map((id) => s[id].label).join(' / ') || '—';
   const rangeClick =
     policy?.terminal === 'warp'
       ? t('Option(Alt)+click')
@@ -41,6 +44,53 @@ export function shortcutSections(
             t('Ghostty: ⌘C needs terminal forwarding; context-menu Copy also works.'),
           ]
         : [t('Key/click forwarding depends on the terminal and multiplexer.')];
+  if (!canvasEditable) return [{
+    label: t('Timeline'),
+    rows: [
+      action('timeline'),
+      action('playback'),
+      action('replay-speed'),
+      row('Seek or adjust zoom', keys('Left', 'Right')),
+      row('Pan the ruler', keys('extend-Left', 'extend-Right')),
+      action('replay-calls'),
+      row('Previous or next action', keys('replay-previous-action', 'replay-next-action')),
+      row('Action details', keys('dock-activate')),
+      row('Switch focus', keys('dock-next', 'dock-previous')),
+      row('Close panel', keys('escape')),
+      action('replay-timeline-help'),
+    ],
+  }, {
+    label: t('Select'),
+    rows: [
+      { ...action('edit', undefined, 'Header'), label: t('Select') },
+      action('hand', undefined, 'Header'),
+      row('Select a range', t('Drag')),
+      row('Move cursor', keys('Left', 'Up', 'Down', 'Right')),
+      row('Extend selection', `${keys('extend-Left', 'extend-Up', 'extend-Down', 'extend-Right')} / ${rangeClick}`),
+      action('select-all'),
+      action('copy'),
+      action('context-menu'),
+    ],
+  }, {
+    label: t('Records'),
+    rows: [
+      row('Open Records', keys('documents')),
+      row('Switch tabs', keys('dock-next', 'dock-previous')),
+      row('Select a recording', keys('Up', 'Down')),
+      row('Open recording', keys('dock-activate')),
+      action('record-archive'),
+      row('Delete recording', keys('delete', 'backspace'), t('Backspace deletes only when the filter is empty.')),
+      row('Close panel', keys('escape')),
+    ],
+  }, {
+    label: t('App'),
+    rows: [
+      row('Shortcuts', s['view-shortcuts'].label === 'F1'
+        ? s['view-shortcuts'].keys.join(' / ') : keys('view-shortcuts')),
+      action('settings', undefined, 'Header'),
+      action('quit', s.quit.keys.includes('q') ? t('q works in Hand') : undefined),
+    ],
+  }];
   return [
     {
       label: t('Edit'),
@@ -70,11 +120,11 @@ export function shortcutSections(
     {
       label: t('Canvas'),
       rows: [
-        action('edit', s.edit.keys.includes('i') ? t('i works in Hand') : undefined, 'Dock'),
+        action('edit', s.edit.keys.includes('i') ? t('i works in Hand') : undefined, 'Header'),
         action(
           'hand',
           t('From Edit, press Esc after clearing the current interaction'),
-          'Esc / Dock'
+          'Esc / Header'
         ),
         action('tools'),
         action('inspector'),

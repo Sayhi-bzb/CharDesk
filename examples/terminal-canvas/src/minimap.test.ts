@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { RGBA, createTextAttributes } from '@opentui/core';
-import { createTestRenderer, KeyCodes, ManualClock } from '@opentui/core/testing';
+import { RGBA, TextRenderable, createTextAttributes } from '@opentui/core';
+import { createTestRenderer, KeyCodes, ManualClock, MouseButtons } from '@opentui/core/testing';
 import { TerminalCanvas } from './model.ts';
 import { CanvasSurface } from './surface.ts';
 import { attachControls } from './controller.ts';
@@ -158,7 +158,7 @@ test('header Minimap opens floating map without resizing canvas; map click/drag 
 });
 
 test('empty map and its border intercept clicks; resize hides the overlay and cancels dragging', async () => {
-  const setup = await createTestRenderer({ width: 80, height: 24 });
+  const setup = await createTestRenderer({ width: 60, height: 23 });
   const model = new TerminalCanvas();
   let detach = () => {};
   try {
@@ -168,7 +168,9 @@ test('empty map and its border intercept clicks; resize hides the overlay and ca
     surface.minimapOpen = true;
     await setup.renderOnce();
     const empty = surface.minimapFrame!;
-    expect(setup.captureCharFrame().split('\n')[empty.panel.y]).toContain('No content');
+    expect(setup.captureCharFrame().split('\n')[empty.panel.y]?.slice(
+      empty.panel.x, empty.panel.x + empty.panel.width
+    )).toBe('┌' + '─'.repeat(empty.panel.width - 2) + '┐');
     const emptyLines = setup.captureSpans().lines;
     for (let row = empty.viewport.y; row < empty.viewport.y + empty.viewport.height; row++) {
       let start = 0;
@@ -189,6 +191,16 @@ test('empty map and its border intercept clicks; resize hides the overlay and ca
     await setup.mockMouse.click(panel.x, panel.y);
     expect(model.cursor).toEqual(cursor);
     expect(model.viewport).toEqual(view);
+    model.apply({
+      rows: [{ y: view.y + 1, erase: [], spans: [{ x: view.x + view.width, text: 'X', color: '#aaaaaa' }] }],
+    });
+    await setup.renderOnce();
+    const first = surface.minimapFrame!;
+    expect(first.hasContent).toBe(true);
+    expect(first.pixels.some(Boolean)).toBe(true);
+    expect(first.viewport).toEqual(empty.viewport);
+    expect(first.transform.worldBounds).toEqual(empty.transform.worldBounds);
+    expect(model.viewport).toEqual(view);
     model.commands.beginInsert();
     model.commands.insert('Content');
     model.commands.escape();
@@ -205,6 +217,170 @@ test('empty map and its border intercept clicks; resize hides the overlay and ca
     setup.resize(80, 24);
     await setup.renderOnce();
     expect(surface.minimapFrame).not.toBeNull();
+  } finally {
+    detach();
+    await setup.dispose();
+    model.dispose();
+  }
+});
+
+test('the replay timeline reserves viewport space and the minimap remains inside the canvas', async () => {
+  const setup = await createTestRenderer({ width: 90, height: 28 });
+  const model = new TerminalCanvas('Near');
+  let detach = () => {};
+  try {
+    model.apply({
+      rows: [{ y: 40, erase: [], spans: [{ x: 180, text: 'Far', color: '#aaaaaa' }] }],
+    });
+    const surface = new CanvasSurface(setup.renderer, model, 'Replay');
+    setup.renderer.root.add(surface);
+    let rows: number | undefined;
+    surface.replay = {
+      frame: () => ({ regions: [], labels: [], cursors: [], presentations: [] }),
+      toggleTimeline: () => { rows = rows === undefined ? 6 : undefined; },
+      timelineOpen: () => rows !== undefined,
+      timelineRows: () => rows,
+      ownsInput: () => false,
+    };
+    detach = attachControls(surface, () => {});
+    await setup.renderOnce();
+    expect(surface.footerBounds).toMatchObject({ y: 27, height: 1 });
+    expect(surface.viewStatusControls.find(({ id }) => id === 'shortcuts')?.y).toBe(27);
+    surface.activateDock('minimap');
+    await setup.renderOnce();
+    const original = surface.minimapFrame!.panel;
+    const view = { ...model.viewport };
+    expect(surface.dockControls).toEqual([]);
+    const [select, hand] = surface.focusableDockControls;
+    expect(select).toMatchObject({ id: 'edit', label: '[Select]', y: 0 });
+    expect(hand).toMatchObject({ id: 'hand', label: '[Hand]', y: 0 });
+    expect(hand!.x + hand!.width).toBe(90);
+    setup.mockInput.pressTab();
+    setup.mockInput.pressTab();
+    expect(surface.focusedDockControl?.id).toBe('edit');
+    setup.mockInput.pressEnter();
+    expect(surface.tool).toBe('edit');
+    await setup.mockMouse.click(hand!.x, hand!.y);
+    expect(surface.tool).toBe('hand');
+    const button = surface.headerControls.find(({ id }) => id === 'timeline')!;
+    expect(button.y).toBe(0);
+    await setup.mockMouse.click(button.x, button.y);
+    await setup.renderOnce();
+    const floated = surface.minimapFrame!.panel;
+    const timeline = surface.viewportLayout.timeline!;
+    expect(timeline).toMatchObject({ x: 0, width: 90 });
+    expect(floated.y + floated.height).toBe(timeline.y);
+    expect(timeline.y + timeline.height).toBe(surface.footerBounds.y);
+    expect(surface.canvasBounds.y + surface.canvasBounds.height).toBe(timeline.y);
+    expect(model.viewport).toEqual({ ...view, height: surface.canvasBounds.height });
+    expect(model.viewport.height).toBeLessThan(view.height);
+    const area = surface.canvasBounds;
+    surface.activateDock('edit');
+    await setup.mockMouse.click(area.x + 2, area.y + 1);
+    expect(model.cursor).toEqual({ x: view.x + 2, y: view.y + 1 });
+    await setup.mockMouse.click(area.x + 3, timeline.y);
+    expect(model.cursor).toEqual({ x: view.x + 2, y: view.y + 1 });
+    surface.activateDock('hand');
+    await setup.mockMouse.click(floated.x + floated.width - 3, floated.y + 2);
+    expect(model.viewport.x).toBeGreaterThan(view.x);
+
+    setup.resize(60, 18);
+    await setup.renderOnce();
+    const compact = surface.minimapFrame!.panel;
+    const compactTimeline = surface.viewportLayout.timeline!;
+    expect(compact.height).toBeLessThan(original.height);
+    expect(compact.y + compact.height).toBe(compactTimeline.y);
+    expect(compactTimeline.y + compactTimeline.height).toBe(surface.footerBounds.y);
+    expect(compactTimeline.height).toBeLessThanOrEqual(timeline.height);
+
+    setup.resize(32, 18);
+    await setup.renderOnce();
+    expect(surface.headerControls.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(['more', 'edit', 'hand'])
+    );
+    expect(surface.headerOverflow.map(({ id }) => id)).toContain('timeline');
+
+    setup.resize(90, 28);
+    await setup.renderOnce();
+    await setup.mockMouse.click(button.x, button.y);
+    await setup.renderOnce();
+    expect(surface.viewportLayout.timeline).toBeNull();
+    expect(surface.minimapFrame!.panel).toEqual(original);
+    expect(model.viewport.height).toBe(view.height);
+  } finally {
+    detach();
+    await setup.dispose();
+    model.dispose();
+  }
+});
+
+test('replay overlays keep the timeline layout and capture input above it', async () => {
+  const setup = await createTestRenderer({ width: 90, height: 28, kittyKeyboard: true });
+  const model = new TerminalCanvas();
+  let detach = () => {};
+  try {
+    const surface = new CanvasSurface(setup.renderer, model, 'Replay');
+    surface.replay = {
+      frame: () => ({ regions: [], labels: [], cursors: [], presentations: [] }),
+      toggleTimeline: () => {},
+      timelineOpen: () => true,
+      timelineRows: () => 6,
+      ownsInput: () => false,
+    };
+    setup.renderer.root.add(surface);
+    detach = attachControls(surface, () => {});
+    await setup.renderOnce();
+    surface.activateDock('minimap');
+    await setup.renderOnce();
+    const layout = surface.viewportLayout;
+    const { minimap, timeline } = layout;
+    expect(minimap).not.toBeNull();
+    expect(timeline).not.toBeNull();
+    const { x, y, width } = timeline!;
+    let timelineClicks = 0;
+    setup.renderer.root.add(new TextRenderable(setup.renderer, {
+      position: 'absolute', left: x, top: y, width, height: 1, zIndex: 2,
+      content: 'T'.repeat(width),
+      onMouseDown: () => { timelineClicks++; },
+    }));
+    await setup.renderOnce();
+    const timelineRow = () => setup.captureCharFrame().split('\n')[y]!;
+    const before = timelineRow();
+    await setup.mockMouse.click(x + 1, y);
+    expect(timelineClicks).toBe(1);
+
+    surface.activateDock('settings');
+    await setup.renderOnce();
+    const panel = surface.panelLayout;
+    expect(surface.viewportLayout).toEqual(layout);
+    expect(setup.captureCharFrame()).toContain('Settings');
+    expect(timelineRow().slice(x, panel.x)).toBe(before.slice(x, panel.x));
+    expect(timelineRow()[panel.x]).toBe('│');
+    await setup.mockMouse.click(x + 1, y);
+    await setup.renderOnce();
+    expect(surface.panel).toBeNull();
+    expect(timelineClicks).toBe(1);
+    expect(timelineRow()).toBe(before);
+
+    const header = setup.captureCharFrame().split('\n')[0];
+    await setup.mockMouse.click(x + 1, y - 1, MouseButtons.RIGHT);
+    await setup.renderOnce();
+    expect(surface.contextMenu?.isOpen).toBe(true);
+    expect(surface.viewportLayout).toEqual(layout);
+    expect(setup.captureCharFrame().split('\n')[0]).toBe(header);
+    const menu = surface.contextMenu!.layout;
+    expect(timelineRow().slice(menu.x + menu.width)).toBe(before.slice(menu.x + menu.width));
+    expect(timelineRow()[menu.x]).toBe('│');
+    await setup.mockMouse.click(menu.x + menu.width + 1, y);
+    expect(surface.contextMenu?.isOpen).toBe(false);
+    expect(timelineClicks).toBe(1);
+    await setup.mockMouse.click(x + 1, y - 1, MouseButtons.RIGHT);
+    setup.mockInput.pressEscape();
+    await setup.renderOnce();
+    expect(surface.contextMenu?.isOpen).toBe(false);
+    expect(timelineRow()).toBe(before);
+    await setup.mockMouse.click(x + 1, y);
+    expect(timelineClicks).toBe(2);
   } finally {
     detach();
     await setup.dispose();

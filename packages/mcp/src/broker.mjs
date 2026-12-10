@@ -34,25 +34,27 @@ const readBody = (request) => new Promise((resolve, reject) => {
 async function resolveSourceRef(name, input, sourceRoots) {
   const refKey = name === 'canvas_code' ? 'scriptRef' : 'sourceRef';
   if (!['canvas_write', 'canvas_code'].includes(name) || input[refKey] === undefined) return input;
+  const invalidReference = (message, status = 400) => new BridgeError('invalid_request', message, status, [`/${refKey}`]);
   const ref = input[refKey];
-  if (typeof ref !== 'string' || !ref) throw new BridgeError('invalid_request', `${refKey} must be a non-empty local file path.`, 400);
+  if (typeof ref !== 'string' || !ref) throw invalidReference(`${refKey} must be a non-empty local file path.`);
   const key = name === 'canvas_code' ? 'script' : 'content';
-  if (input[key] !== undefined) throw new BridgeError('invalid_request', `Provide either ${key} or ${refKey}, not both.`, 400);
-  const path = await realpath(ref).catch(() => { throw new BridgeError('invalid_request', `Unable to read ${refKey}.`, 400); });
+  if (input[key] !== undefined)
+    throw new BridgeError('invalid_request', `Provide either ${key} or ${refKey}, not both.`, 400, [`/${key}`, `/${refKey}`]);
+  const path = await realpath(ref).catch(() => { throw invalidReference(`Unable to read ${refKey}.`); });
   if (sourceRoots && !sourceRoots.some(root => {
     const suffix = relative(root, path);
     return suffix === '' || (!isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith('../'));
-  })) throw new BridgeError('invalid_request', `${refKey} is outside the configured source roots.`, 400);
+  })) throw invalidReference(`${refKey} is outside the configured source roots.`);
   let content;
   try {
     const file = await stat(path);
-    if (!file.isFile()) throw new BridgeError('invalid_request', 'sourceRef must identify a regular text file.', 400);
-    if (file.size > MAX_MESSAGE_BYTES) throw new BridgeError('invalid_request', 'sourceRef exceeds the message limit.', 413);
+    if (!file.isFile()) throw invalidReference(`${refKey} must identify a regular text file.`);
+    if (file.size > MAX_MESSAGE_BYTES) throw invalidReference(`${refKey} exceeds the message limit.`, 413);
     content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await readFile(path));
-    if (name === 'canvas_code' && content.length > 32768) throw new BridgeError('invalid_request', 'scriptRef exceeds the script limit.', 413);
+    if (name === 'canvas_code' && content.length > 32768) throw invalidReference('scriptRef exceeds the script limit.', 413);
   } catch (error) {
     if (error instanceof BridgeError) throw error;
-    throw new BridgeError('invalid_request', `Unable to read sourceRef: ${error.message}`, 400);
+    throw invalidReference(`Unable to read ${refKey}.`);
   }
   const { [refKey]: _ref, ...rest } = input;
   return { ...rest, [key]: content };
@@ -185,7 +187,7 @@ export async function startBroker({ config = readConfig(), idleMs = 30_000, time
   const http = createServer({ requestTimeout: 5000, headersTimeout: 5000 }, (request, response) => {
     void handle(request, response).catch((error) => {
       const failure = error instanceof BridgeError ? error : new BridgeError('bridge_unavailable', 'Local MCP request failed.');
-      json(response, failure.status, { error: { code: failure.code, message: failure.message } });
+      json(response, failure.status, { error: { code: failure.code, message: failure.message, fields: failure.fields } });
     });
   });
   http.on('upgrade', (request, socket, head) => {

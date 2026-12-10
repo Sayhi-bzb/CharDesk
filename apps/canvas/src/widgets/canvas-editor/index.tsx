@@ -30,7 +30,7 @@ import {
 } from './canvasEditorCapabilities';
 import { getStaticGridCursor } from '@/domains/selection/public';
 import { getStaticGridSelection } from '@/domains/selection/public';
-import { useCanvasAnchors, useCanvasRuntime } from '@/domains/canvas/public';
+import { getActiveCanvasSlide, useCanvasAnchors, useCanvasRuntime } from '@/domains/canvas/public';
 import { resolveSnappedGridPointFromScreen } from './hooks/interaction/core/coordinates';
 import { resolveCanvasAnchorTarget, type CanvasAnchorTarget } from './canvasAnchorTarget';
 
@@ -166,11 +166,8 @@ export const CanvasEditor = ({
 
   useEffect(() => {
     const slideDeck = rendererStore.slideDeck;
-    if (canvasMode !== "slide" || !slideDeck || !size || !activeCanvasId) return;
-    const activeSlide = slideDeck.slides.find(
-      (slide) => slide.id === slideDeck.activeSlideId
-    );
-    if (!activeSlide) return;
+    const activeSlide = getActiveCanvasSlide({ canvasMode, slideDeck });
+    if (!activeSlide || !size || !activeCanvasId) return;
     const pageKey = `${activeSlide.id}:${activeSlide.size.columns}x${activeSlide.size.rows}`;
     const previous = lastSlideViewRef.current;
     if (previous?.sessionId === activeCanvasId && previous.pageKey === pageKey) return;

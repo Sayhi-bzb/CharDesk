@@ -105,12 +105,14 @@ test('an existing adapter restarts a crashed broker without replaying its write'
   await waitFor(() => f.running());
   const page = await f.page({ reply: null });
   const before = await f.running();
-  const pending = client.callTool({ name: 'canvas_write', arguments: { at: [0, 0], content: 'A' } });
+  const pending = client.callTool({ name: 'canvas_write', arguments: { canvasId: 'cv-a', at: [0, 0], content: 'A' } });
   await waitFor(() => page.calls.length === 1);
   process.kill(before.health.pid, 'SIGKILL');
   const failed = await pending;
   assert.equal(failed.isError, true);
   assert.match(failed.content[0].text, /execution_unknown/);
+  assert.equal(failed.structuredContent.code, 'execution_unknown');
+  assert.equal(failed.structuredContent.canvasId, 'cv-a');
   const recovery = await client.callTool({ name: 'canvas_read', arguments: {} });
   assert.match(recovery.content[0].text, /page_unavailable/);
   const after = await f.running();

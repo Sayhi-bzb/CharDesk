@@ -1,9 +1,6 @@
 import type { Point } from "@/shared/types";
-import type { CanvasViewportState } from "@/domains/canvas/public";
-import {
-  resolveClampedZoom,
-  resolveZoomAnchoredOffset,
-} from "../core/coordinates";
+import { clampCanvasZoom, type CanvasViewportState } from "@/domains/canvas/public";
+import { resolveZoomAnchoredOffset } from "../core/coordinates";
 
 type RafScheduler = {
   requestAnimationFrame: (callback: FrameRequestCallback) => number;
@@ -88,10 +85,7 @@ export const createViewportInteractionController = ({
 
     setViewport((currentViewport) =>
       samples.reduce<CanvasViewportState>((viewport, sample) => {
-        const nextZoom = resolveClampedZoom(viewport.zoom, sample.deltaZoom, {
-          min: zoomBounds.min,
-          max: zoomBounds.max,
-        });
+        const nextZoom = clampCanvasZoom(viewport.zoom * sample.deltaZoom, zoomBounds);
         if (nextZoom === viewport.zoom) return viewport;
         return {
           offset: resolveZoomAnchoredOffset({

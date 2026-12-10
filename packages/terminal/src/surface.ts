@@ -1,9 +1,10 @@
 import { TerminalShapePanel } from './shapePanel.ts';
-import { toolPanelLayout, type ToolPanelId } from './toolPanels.ts';
+import { layoutCanvasViewport, toolPanelLayout, type CanvasViewportLayout, type ToolPanelId } from './toolPanels.ts';
 import { resolveContrastingColor } from '@chardesk/rendering/theme';
 import { activityColorResolver } from './activityColor.ts';
+import type { MutationPresentation } from './mutationPresentation.ts';
 import { projectArtifactColors } from '@chardesk/cell-plane/artifact-style';
-import { resolveGridSlot, type CanvasSurfaceReader } from '@chardesk/cell-plane';
+import { resolveGridSlot } from '@chardesk/cell-plane';
 import { WelcomeAppearance } from '@chardesk/canvas-templates/welcome-appearance';
 import { TerminalInputModifiers } from './inputModifiers.ts';
 import { TerminalInputContext } from './inputContext.ts';
@@ -35,15 +36,18 @@ import { cellRectContainsPoint, intersectCellRects, type CellRect } from '@chard
 import { getGraphemeCellWidth, iterateGraphemes, type CharDeskTextRow } from '@chardesk/protocol';
 import { localizedMessages, helpLines } from './copy.ts';
 import type { TerminalCanvas } from '@chardesk/local-runtime/model';
-import { TerminalMinimap, minimapPanel, type MinimapFrame } from './minimap.ts';
+import type { CanvasInspectionFrame } from '@chardesk/editor-core/runtime';
+import { TerminalMinimap, minimapPanel, projectMinimapObservation, type MinimapFrame } from './minimap.ts';
 import { TerminalLinkText, type LinkedGlyph } from './linkText.ts';
 import type { TerminalContextMenu } from './contextMenu.ts';
 import { TerminalSettingsStore } from './settings.ts';
 import { nativeMarkdownForeground, TerminalAppearanceRuntime } from './appearance.ts';
-import type { TerminalActivityEffects } from './activityEffects.ts';
+import type { ActivityLabel, ActivityRegion, TerminalActivityEffects } from './activityEffects.ts';
+import { activityTitles } from './activityBadges.ts';
 import { attachTerminalAppearance } from './appearanceHost.ts';
 import { canEdgeScroll } from '@chardesk/editor-core/interaction/edgeScroll';
 import { TerminalEdgeScroll } from './edgeScroll.ts';
+import { TerminalViewportPrewarm } from './viewportPrewarm.ts';
 import type { TerminalInspector } from './inspector.ts';
 import {
   TerminalFeedback,
@@ -57,15 +61,17 @@ const rgbHex = (color: RGBA) =>
   '#' + color.toInts().slice(0, 3).map(byte => byte.toString(16).padStart(2, '0')).join('');
 
 export const CANVAS_TOP = 1;
-const FOOTER_ROWS = 2;
 const CHROME_LABELS = {
+  more: 'More',
   settings: 'Settings',
   minimap: 'Minimap',
-  documents: 'Sessions',
+  documents: 'Canvas',
+  history: 'History',
   edit: 'Edit',
   hand: 'Hand',
   inspector: 'Style',
   shape: 'Shape',
+  timeline: 'Timeline',
   new: 'New',
   open: 'Open',
   'confirm-placement': 'Place',
@@ -117,7 +123,100 @@ export type TerminalPanel = {
   onInput?: (value: string) => void;
 };
 
+type ReplayFrame = (viewport: CellRect, source: GridCellSource) => {
+  regions: ActivityRegion[];
+  labels: ActivityLabel[];
+  cursors: { bounds: CellRect; color: RGBA }[];
+  presentations: MutationPresentation[];
+};
+
+type TerminalReplayRecord = { id: string; title: string; revision: string };
+type TerminalReplaySessions = {
+  list: (query: string, archived: boolean) => readonly TerminalReplayRecord[];
+  active: () => string | undefined;
+  open: (id: string, signal?: AbortSignal) => Promise<void>;
+  manage: (record: TerminalReplayRecord, action: 'archive' | 'restore' | 'delete', signal?: AbortSignal) => Promise<void>;
+  watch?: (update: (error?: string) => void, signal: AbortSignal) => void;
+};
+
+class TerminalOverlayLayer extends Renderable {
+  constructor(
+    renderer: CliRenderer,
+    mouse: (event: MouseEvent) => void,
+    private readonly paint: (buffer: OptimizedBuffer) => void
+  ) {
+    super(renderer, {
+      id: 'terminal-overlay-layer',
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      width: '100%',
+      height: '100%',
+      zIndex: 4,
+      visible: false,
+      onMouse: (event) => {
+        mouse(event);
+        event.stopPropagation();
+      },
+    });
+  }
+
+  protected override renderSelf(buffer: OptimizedBuffer) {
+    this.paint(buffer);
+  }
+}
+
 export class CanvasSurface extends Renderable {
+  #overlayLayer?: TerminalOverlayLayer;
+  replay?: {
+    frame: ReplayFrame;
+    togglePlayback?: () => void;
+    toggleTimeline: () => void;
+    timelineOpen: () => boolean;
+    ownsInput: () => boolean;
+    commands?: Partial<Record<TerminalAction, () => void>>;
+    sessions?: TerminalReplaySessions;
+    timelineRows?: () => number | undefined;
+    detailBounds?: () => CellRect | undefined;
+    layout?: (hidden: boolean, viewport: CanvasViewportLayout) => void;
+  };
+  historyAvailable = false;
+  #historyView?: { source: GridCellSource; version: string; x: number; y: number; close: () => void; dispose: () => void };
+  get viewingHistory() { return this.#historyView !== undefined; }
+  showHistory(source: GridCellSource, version: string, close: () => void, dispose: () => void) {
+    this.cancelGesture();
+    this.dismissHistory();
+    const { x, y } = this.model.viewport;
+    this.#historyView = { source, version, x, y, close, dispose };
+    this.requestRender();
+  }
+  dismissHistory() {
+    this.#historyView?.dispose();
+    this.#historyView = undefined;
+  }
+  #panHistory(x: number, y: number) {
+    if (!this.#historyView) return;
+    this.#historyView.x += x;
+    this.#historyView.y += y;
+    this.requestRender();
+  }
+  historyKey(name: string) {
+    const view = this.#historyView;
+    if (!view) return false;
+    if (name === 'escape') {
+      this.dismissHistory();
+      view.close();
+      this.requestRender();
+    }
+    const page = Math.max(1, this.canvasBounds.height - 1);
+    const moves: Record<string, [number, number]> = {
+      left: [-10, 0], right: [10, 0], up: [0, -5], down: [0, 5],
+      pageup: [0, -page], pagedown: [0, page],
+    };
+    const move = moves[name];
+    if (move) this.#panHistory(...move);
+    return true;
+  }
   activityEffects?: TerminalActivityEffects;
   get activityBadgeControls() {
     if (
@@ -130,35 +229,30 @@ export class CanvasSurface extends Renderable {
     )
       return [];
     const minimap = this.minimapFrame;
+    const area = this.canvasBounds;
     return (
       this.activityEffects?.badges(this.model.viewport, (rect) => {
-        const screen = { ...rect, y: rect.y + CANVAS_TOP };
+        const screen = { ...rect, x: rect.x + area.x, y: rect.y + area.y };
         return (
           Boolean(minimap && intersectCellRects(screen, minimap.panel)) ||
-          Array.from({ length: rect.width }, (_, x) => ({ x: rect.x + x, y: screen.y })).some(
+          Array.from({ length: rect.width }, (_, x) => ({ x: screen.x + x, y: screen.y })).some(
             (point) => this.inspector?.contains(point) || this.shape.contains(point)
           )
         );
       }) ?? []
-    ).map((badge) => ({ ...badge, y: badge.y + CANVAS_TOP }));
+    ).map((badge) => ({ ...badge, x: badge.x + area.x, y: badge.y + area.y }));
   }
-  readonly input = new TerminalInputContext(() => this.requestRender());
+  readonly input = new TerminalInputContext(() => this.refreshOverlay());
   readonly t: TerminalSettingsStore['i18n']['t'];
   readonly messages: ReturnType<typeof localizedMessages>;
   #detachSettings: () => void;
-  get #dockFocus() {
-    return this.input.dockFocus;
-  }
-  set #dockFocus(value: TerminalAction | null) {
-    this.input.dockFocus = value;
-  }
   contextMenu: TerminalContextMenu | null = null;
   inspector: TerminalInspector | null = null;
   readonly #toolPanels = new Set<ToolPanelId>(['inspector']);
   readonly shape = new TerminalShapePanel(this);
   get toolPanels(): ReadonlySet<ToolPanelId> { return this.#toolPanels; }
   get toolPanelsVisible() {
-    return this.hasDocument && !this.panel && !this.help && !this.contextMenu?.isOpen &&
+    return !this.replay && this.hasDocument && !this.panel && !this.help && !this.contextMenu?.isOpen &&
       !this.placement && !this.closing;
   }
   toolPanelLayout(id: ToolPanelId) { return toolPanelLayout(this.canvasBounds, this.#toolPanels, id); }
@@ -178,6 +272,23 @@ export class CanvasSurface extends Renderable {
   }
   get panel() {
     return this.input.panel;
+  }
+  refreshOverlay() {
+    const visible = Boolean(this.panel || this.contextMenu?.isOpen);
+    if (visible && !this.#overlayLayer) {
+      this.#overlayLayer = new TerminalOverlayLayer(
+        this.renderer,
+        (event) => this.mouse(event),
+        (buffer) => {
+          if (this.#historyView || this.width < 4 || this.height < 5) return;
+          if (this.panel) this.#renderPanel(buffer, this.panel);
+          else this.#renderContextMenu(buffer);
+        }
+      );
+      this.renderer.root.add(this.#overlayLayer);
+    }
+    if (this.#overlayLayer) this.#overlayLayer.visible = visible;
+    this.requestRender();
   }
   placement: {
     at: Point;
@@ -203,14 +314,16 @@ export class CanvasSurface extends Renderable {
   get inputPolicy(): TerminalInputPolicy {
     return this.#inputPolicy;
   }
-  #shortcutCache: { revision: number; value: TerminalShortcuts } | undefined;
+  #shortcutCache: { revision: number; replay: boolean; value: TerminalShortcuts } | undefined;
   get shortcuts(): TerminalShortcuts {
     const snapshot = this.model.editor.keymap.getSnapshot();
-    if (this.#shortcutCache?.revision !== snapshot.revision)
+    const replay = Boolean(this.replay);
+    if (this.#shortcutCache?.revision !== snapshot.revision || this.#shortcutCache.replay !== replay)
       this.#shortcutCache = {
         revision: snapshot.revision,
+        replay,
         value: effectiveTerminalShortcuts(
-          createTerminalShortcuts(this.platform, this.inputPolicy),
+          createTerminalShortcuts(this.platform, this.inputPolicy, replay),
           snapshot,
           this.platform
         ),
@@ -242,6 +355,7 @@ export class CanvasSurface extends Renderable {
   }
   #pointer: { x: number; y: number } | null = null;
   readonly #edgeScroll: TerminalEdgeScroll;
+  readonly #viewportPrewarm: TerminalViewportPrewarm;
   readonly #detachInteraction: () => void;
   readonly inputModifiers = new TerminalInputModifiers();
   readonly viewStatus = new TerminalViewStatus(() => this.requestRender());
@@ -259,8 +373,15 @@ export class CanvasSurface extends Renderable {
     return this.#minimapDrag !== null || this.model.gestureState.type !== 'idle';
   }
 
+  setInspectionFrame(frame: CanvasInspectionFrame) {
+    if (this.model.gestureState.type !== 'panning') this.cancelGesture();
+    else if (this.model.plane !== frame.reader) this.#viewportPrewarm.cancel();
+    this.model.setInspectionFrame(frame);
+  }
+
   cancelGesture() {
     this.#edgeScroll.stop();
+    this.#viewportPrewarm.cancel();
     this.#minimapDrag = null;
     this.#pointer = null;
     this.model.cancelInteraction();
@@ -281,32 +402,47 @@ export class CanvasSurface extends Renderable {
     this.requestRender();
   }
 
-  get canvasBounds(): CellRect {
+  get viewportBounds(): CellRect {
     return {
       x: 0,
       y: CANVAS_TOP,
       width: this.width,
-      height: Math.max(0, this.height - CANVAS_TOP - FOOTER_ROWS),
+      height: Math.max(0, this.height - CANVAS_TOP - 1),
     };
   }
 
+  get canvasBounds(): CellRect {
+    return this.viewportLayout.canvas;
+  }
+
   get footerBounds(): CellRect {
+    const area = this.viewportBounds;
     return {
       x: 0,
-      y: this.canvasBounds.y + this.canvasBounds.height,
+      y: area.y + area.height,
       width: this.width,
-      height: Math.min(FOOTER_ROWS, this.height),
+      height: Math.min(1, this.height),
     };
   }
 
   get #controlsHidden() {
-    return Boolean(this.panel || this.help || this.contextMenu?.isOpen || this.closing);
+    return Boolean(this.panel || this.help || this.closing);
+  }
+
+  get canvasEditable() {
+    return !this.replay;
+  }
+
+  #controlName(id: ChromeAction) {
+    if (id === 'edit' && !this.canvasEditable) return this.t('Select');
+    if (id === 'documents' && this.replay) return this.t('Records');
+    return id === 'timeline' ? CHROME_LABELS[id] : this.t(CHROME_LABELS[id]);
   }
 
   #controlRow(ids: readonly ChromeAction[], y: number, limit = this.width) {
     let x = 0;
     return ids.flatMap((id) => {
-      const name = this.t(CHROME_LABELS[id]);
+      const name = this.#controlName(id);
       const shortcut = ['new', 'open', 'confirm-placement', 'cancel-placement'].includes(id)
         ? `${this.shortcuts[id].label} `
         : '';
@@ -319,19 +455,48 @@ export class CanvasSurface extends Renderable {
     });
   }
 
+  get #headerLayout() {
+    const left: ChromeAction[] = ['settings'];
+    if (this.replay) left.push('timeline');
+    left.push('minimap', 'documents');
+    if (this.historyAvailable && this.hasDocument) left.push('history');
+    const right: ChromeAction[] = !this.hasDocument ? [] :
+      this.replay ? ['edit', 'hand'] : ['edit', 'hand', 'inspector', 'shape'];
+    const end = (controls: ReadonlyArray<{ x: number; width: number }>) => {
+      const last = controls.at(-1);
+      return last ? last.x + last.width : 0;
+    };
+    const fullWidth = end(this.#controlRow(left, 0, Infinity)) +
+      end(this.#controlRow(right, 0, Infinity)) + (right.length ? 1 : 0);
+    const compact = fullWidth > this.width;
+    const moreWidth = this.#width(`[${this.#controlName('more')}]`);
+    const modes = this.#controlRow(right, 0, this.width - (compact ? moreWidth + 1 : 0));
+    const rightStart = this.width - end(modes);
+    const actions = this.#controlRow(
+      compact ? ['more', ...(this.replay ? ['timeline' as const] : []), ...left.filter((id) => id !== 'timeline')] : left,
+      0,
+      rightStart - (modes.length ? 1 : 0)
+    );
+    const controls = [...actions, ...modes.map((control) => ({ ...control, x: control.x + rightStart }))];
+    const overflow = [...left, ...right]
+      .filter((id) => !controls.some((control) => control.id === id))
+      .map((id) => ({ id, label: this.#controlName(id) }));
+    return { controls, overflow };
+  }
+
   get headerControls() {
-    return this.#controlsHidden || this.placement
-      ? []
-      : this.#controlRow(['settings', 'minimap', 'documents'], 0);
+    return this.#controlsHidden || this.placement ? [] : this.#headerLayout.controls;
+  }
+
+  get headerOverflow() {
+    return this.#headerLayout.overflow;
   }
 
   get dockControls() {
-    if (this.#controlsHidden) return [];
+    if (this.#controlsHidden || this.replay || (this.hasDocument && !this.placement)) return [];
     const ids: readonly ChromeAction[] = !this.hasDocument
       ? ['new', 'open']
-      : this.placement
-        ? ['confirm-placement', 'cancel-placement']
-        : ['edit', 'hand', 'inspector', 'shape'];
+      : ['confirm-placement', 'cancel-placement'];
     const right = this.#footerContentRight;
     const notice = this.footerNotice;
     const action =
@@ -348,53 +513,59 @@ export class CanvasSurface extends Renderable {
     return [...this.headerControls, ...this.dockControls];
   }
 
-  get #primaryStatusControls() {
+  get #pinnedStatusControls() {
     return this.viewStatus.layout(
       this.width,
       this.footerBounds.y,
       (text) => this.#width(text),
       (text, width) => this.#fit(text, width),
-      1
+      { pinned: true }
     );
   }
 
   get #footerContentRight() {
     return Math.max(
       0,
-      Math.min(this.width, ...this.#primaryStatusControls.map((control) => control.x - 1))
+      Math.min(this.width, ...this.#pinnedStatusControls.map((control) => control.x - 1))
     );
   }
 
   get viewStatusControls() {
+    const context = this.#footerContext;
+    const contextWidth = this.#width(context.text);
+    const row = this.footerBounds.y;
+    const left = Math.max(1, context.x + contextWidth + (contextWidth ? 2 : 0),
+      ...[...this.dockControls, ...this.panelFooterControls]
+        .filter((control) => control.y === row)
+        .map((control) => control.x + control.width + 2));
     return [
-      ...this.#primaryStatusControls,
-      ...(this.footerBounds.height < 2
-        ? []
-        : this.viewStatus.layout(
-            this.width,
-            this.footerBounds.y + 1,
-            (text) => this.#width(text),
-            (text, width) => this.#fit(text, width)
-          )),
+      ...this.#pinnedStatusControls,
+      ...this.viewStatus.layout(
+        this.width,
+        row,
+        (text) => this.#width(text),
+        (text, width) => this.#fit(text, width),
+        { left, right: (this.feedbackControl?.x ?? this.#footerContentRight) - 1 }
+      ),
     ];
   }
 
   get focusableDockControls() {
-    return this.dockControls.filter(
+    return this.headerControls.filter(
       (control) =>
-        ['edit', 'hand', 'inspector', 'shape'].includes(control.id) &&
+        ['edit', 'hand', 'inspector', 'shape', 'more'].includes(control.id) &&
         this.model.editor.commands.canExecute(`terminal.${control.id}`, undefined)
     );
   }
   get focusedDockControl() {
-    if (this.#dockFocus === null) return null;
-    const control = this.focusableDockControls.find((control) => control.id === this.#dockFocus);
-    if (!control) this.#dockFocus = null;
+    const focused = this.input.dockFocus;
+    if (focused === null) return null;
+    const control = this.focusableDockControls.find((control) => control.id === focused);
+    if (!control) this.input.clearDockFocus();
     return control ?? null;
   }
   clearDockFocus() {
-    const focused = this.#dockFocus !== null;
-    this.#dockFocus = null;
+    const focused = this.input.clearDockFocus();
     if (focused) this.requestRender();
     return focused;
   }
@@ -405,20 +576,20 @@ export class CanvasSurface extends Renderable {
     this.inspector?.blur();
     this.shape.blur();
     this.model.cancelPendingPaste();
-    const current = controls.findIndex((control) => control.id === this.#dockFocus);
+    const current = controls.findIndex((control) => control.id === this.input.dockFocus);
     let next = current + direction;
     if (current < 0) {
       next = controls.findIndex((control) => control.id === (this.hasDocument ? this.tool : 'new'));
       if (next < 0) next = direction > 0 ? 0 : controls.length - 1;
     }
-    this.#dockFocus = controls[(next + controls.length) % controls.length]!.id;
+    this.input.focusDock(controls[(next + controls.length) % controls.length]!.id);
     this.requestRender();
   }
   activateDock(id = this.focusedDockControl?.id) {
-    const control = this.chromeControls.find((control) => control.id === id);
+    const control = this.chromeControls.find((control) => control.id === id) ??
+      (!this.#controlsHidden && !this.placement ? this.headerOverflow.find((control) => control.id === id) : undefined);
     this.clearDockFocus();
-    if (!control || !this.model.editor.commands.canExecute(`terminal.${control.id}`, undefined))
-      return;
+    if (!control) return;
     this.model.editor.commands.execute(`terminal.${control.id}`, undefined, 'terminal-dock');
     this.requestRender();
   }
@@ -448,9 +619,11 @@ export class CanvasSurface extends Renderable {
     this.#detachSettings = settings.subscribe(() => this.requestRender());
     this.#inputPolicy = inputPolicy;
     this.#edgeScroll = new TerminalEdgeScroll(renderer.clock, (x, y) => this.#panOnEdge(x, y));
+    this.#viewportPrewarm = new TerminalViewportPrewarm(renderer.clock);
     this.#detachInteraction = model.subscribe(() => {
       if (!canEdgeScroll(model.gestureState)) this.#edgeScroll.stop();
       if (model.gestureState.type === 'idle') this.#pointer = null;
+      if (model.gestureState.type !== 'panning') this.#viewportPrewarm.cancel();
     });
     this.#measurer = TextBuffer.create(renderer.widthMethod, renderer.nativeScene);
     this.#measureView = TextBufferView.create(this.#measurer);
@@ -504,7 +677,7 @@ export class CanvasSurface extends Renderable {
   }
 
   get minimapFrame(): MinimapFrame | null {
-    const panel = this.minimapOpen && !this.help ? minimapPanel(this.width, this.height) : null;
+    const panel = this.viewportLayout.minimap;
     const reader = this.contentReader;
     return panel
       ? this.#minimap.frame(
@@ -518,12 +691,17 @@ export class CanvasSurface extends Renderable {
         )
       : null;
   }
-  projectContent = (source: CanvasSurfaceReader) => this.welcomeAppearance.project(source);
+  get viewportLayout() {
+    const minimap = this.minimapOpen && !this.help ? minimapPanel(this.width, this.height) : null;
+    const hidesTimeline = this.help || this.closing || this.placement;
+    const rows = hidesTimeline ? undefined : this.replay?.timelineRows?.();
+    return layoutCanvasViewport(this.viewportBounds, minimap, rows);
+  }
   get contentReader() {
-    return this.projectContent(this.model.plane);
+    return this.welcomeAppearance.project(this.model.plane);
   }
 
-  #drawMinimap(buffer: OptimizedBuffer, frame: MinimapFrame) {
+  #drawMinimap(buffer: OptimizedBuffer, frame: MinimapFrame, regions: readonly ActivityRegion[]) {
     const p = frame.panel;
     buffer.fillRect(p.x, p.y, p.width, p.height, this.colors.chrome);
     const box = (x: number, y: number, width: number, height: number, color: RGBA) => {
@@ -543,7 +721,7 @@ export class CanvasSurface extends Renderable {
     box(p.x, p.y, p.width, p.height, this.colors.muted);
     const view = frame.viewport;
     const width = p.width - 2;
-    const { palette, canvasTheme } = this.appearance.getSnapshot();
+    const { palette, canvasTheme, artifactPalette } = this.appearance.getSnapshot();
     const foregroundColor = canvasTheme?.foreground ?? palette?.foreground;
     const backgroundColor = canvasTheme?.background ?? palette?.background;
     const foreground = foregroundColor ? RGBA.fromHex(foregroundColor) : null;
@@ -569,6 +747,11 @@ export class CanvasSurface extends Renderable {
     const native = (id: number) =>
       Boolean(id && !foreground && frame.colors[id - 1]!.kind === 'foreground');
     const highlighted = colors.map((color, i) => (native(i + 1) ? color : tint(color)));
+    const observations = regions.flatMap(({ observation, bounds, color }) =>
+      observation ? [{ ...projectMinimapObservation(frame, bounds), color }] : []);
+    const observationColors = observations.length
+      ? activityColorResolver(background ?? this.colors.background, !!artifactPalette)
+      : undefined;
     for (let y = 0; y < p.height - 2; y++)
       for (let x = 0; x < width; x++) {
         const top = frame.pixels[y * 2 * width + x]!;
@@ -582,6 +765,14 @@ export class CanvasSurface extends Renderable {
         const ink = lowerInk ? bottom : top;
         const paper = lowerInk ? top : bottom;
         const full = top && top === bottom;
+        const observation = observations.findLast((area) => cellRectContainsPoint(area, { x, y }));
+        if (observation?.marker) {
+          buffer.drawText(observation.marker, p.x + 1 + x, p.y + 1 + y, observation.color, backing);
+          continue;
+        }
+        const text = ink ? inks[ink - 1]! : this.colors.foreground;
+        const fill = paper && !full ? inks[paper - 1]! : backing;
+        const overlay = observation && observationColors?.(observation.color, fill, text);
         let glyph = ' ';
         if (full) glyph = '█';
         else if (ink) glyph = lowerInk ? '▄' : '▀';
@@ -589,21 +780,11 @@ export class CanvasSurface extends Renderable {
           glyph,
           p.x + 1 + x,
           p.y + 1 + y,
-          ink ? inks[ink - 1]! : this.colors.foreground,
-          paper && !full ? inks[paper - 1]! : backing,
+          overlay ? full ? overlay.background : overlay.foreground : text,
+          overlay?.background ?? fill,
           createTextAttributes({ dim: inside && native(ink) })
         );
       }
-    if (!frame.hasContent)
-      this.#line(
-        buffer,
-        ` ${this.messages.minimapEmpty} `,
-        p.x + 2,
-        p.y,
-        this.colors.muted,
-        this.colors.chrome,
-        p.width - 4
-      );
   }
 
   #moveMinimap(frame: MinimapFrame, x: number, y: number) {
@@ -663,8 +844,10 @@ export class CanvasSurface extends Renderable {
 
   protected override renderSelf(buffer: OptimizedBuffer) {
     const { model } = this;
-    this.shortcutsDialog.refresh();
     this.contextMenu?.validate();
+    const layout = this.viewportLayout;
+    this.replay?.layout?.(this.#controlsHidden || !!this.placement, layout);
+    this.shortcutsDialog.refresh();
     this.inspector?.validate();
     buffer.clear(this.colors.background);
     if (this.width < 4 || this.height < 5) {
@@ -672,22 +855,37 @@ export class CanvasSurface extends Renderable {
       this.renderer.setCursorPosition(0, 0, false);
       return;
     }
-    model.resize(this.canvasBounds.width, this.canvasBounds.height);
+    if (this.#historyView) {
+      this.#renderHistory(buffer);
+      return;
+    }
+    const area = layout.canvas;
+    model.resize(area.width, area.height);
     const appearance = this.appearance.getSnapshot();
     const { background: canvasBackground, foreground: canvasForeground, selection: canvasSelection } = appearance.colors;
     const { viewport } = model;
     const frame = model.frame();
     const activity = this.activityEffects?.frame(viewport);
-    const activityRegions = activity?.regions ?? [];
+    const replay = this.settings.replayAnimations ? this.replay?.frame(viewport, frame.source) : undefined;
+    const activityRegions = activity?.regions ?? replay?.regions ?? [];
+    const activityRows = new Map<number, ActivityRegion[]>();
     const activityColors = activityRegions.length
       ? activityColorResolver(canvasBackground, !!appearance.artifactPalette)
       : undefined;
+    const activityViewport = { ...viewport, x: viewport.x - 1, width: viewport.width + 2 };
     for (const region of activityRegions) {
+      const visible = intersectCellRects(region.bounds, activityViewport);
+      if (!visible) continue;
+      for (let y = visible.y; y < visible.y + visible.height; y++) {
+        const row = activityRows.get(y);
+        if (row) row.push(region);
+        else activityRows.set(y, [region]);
+      }
       const bounds = intersectCellRects(region.bounds, viewport);
       if (!bounds) continue;
       buffer.fillRect(
-        bounds.x - viewport.x,
-        CANVAS_TOP + bounds.y - viewport.y,
+        area.x + bounds.x - viewport.x,
+        area.y + bounds.y - viewport.y,
         bounds.width,
         bounds.height,
         activityColors!(region.color, canvasBackground, canvasForeground).background
@@ -711,8 +909,8 @@ export class CanvasSurface extends Renderable {
       const clipped = intersectCellRects(range, viewport);
       if (clipped)
         this.#highlight(buffer, {
-          x: clipped.x - viewport.x,
-          y: CANVAS_TOP + clipped.y - viewport.y,
+          x: area.x + clipped.x - viewport.x,
+          y: area.y + clipped.y - viewport.y,
           width: clipped.width,
           height: clipped.height,
         }, canvasSelection);
@@ -721,8 +919,8 @@ export class CanvasSurface extends Renderable {
     const blockedByModal = this.help || this.panel || this.contextMenu?.isOpen || this.closing;
     const inspectorCursor = blockedByModal ? null : this.inspector?.cursor;
     const cursorPoint = {
-      x: model.cursor.x - viewport.x,
-      y: CANVAS_TOP + model.cursor.y - viewport.y,
+      x: area.x + model.cursor.x - viewport.x,
+      y: area.y + model.cursor.y - viewport.y,
     };
     const canvasTargetVisible =
       !blockedByModal &&
@@ -756,7 +954,16 @@ export class CanvasSurface extends Renderable {
         RGBA.fromHex(resolveContrastingColor(indicator, rgbHex(under), 3));
     if (activeCell && !slot)
       buffer.fillRect(cursorPoint.x, cursorPoint.y, 1, 1, focusBackground(cursorBackground));
-    const presentation = this.activityEffects?.presentation;
+    const presentations = this.activityEffects?.presentations ?? replay?.presentations ?? [];
+    const presentationRows = new Map<number, MutationPresentation[]>();
+    for (const presentation of presentations) {
+      for (const y of presentation.rowNumbers()) {
+        if (y < viewport.y || y >= viewport.y + viewport.height) continue;
+        const row = presentationRows.get(y);
+        if (row) row.push(presentation);
+        else presentationRows.set(y, [presentation]);
+      }
+    }
     const projectCell = this.welcomeAppearance.cellProjector(model.plane);
     const linkedGlyphs: LinkedGlyph[] = [];
     this.#links.beginFrame();
@@ -768,9 +975,9 @@ export class CanvasSurface extends Renderable {
     ) => {
       const cell = projectCell(authoredCell);
       const width = getGraphemeCellWidth(cell.char);
-      if (!projected && presentation?.group(x, y, width)) return;
-      const left = x - viewport.x,
-        top = CANVAS_TOP + y - viewport.y;
+      if (!projected && presentationRows.get(y)?.some((presentation) => presentation.group(x, y, width))) return;
+      const left = area.x + x - viewport.x,
+        top = area.y + y - viewport.y;
       const colors = projectArtifactColors(cell, appearance.resolveColor);
       const inheritedForeground = appearance.inheritsMarkdownColors
         ? nativeMarkdownForeground(cell.foregroundRef, canvasForeground) : canvasForeground;
@@ -781,7 +988,7 @@ export class CanvasSurface extends Renderable {
       const highlighted = selected || found;
       const feedback = highlighted
         ? undefined
-        : activityRegions.findLast(({ bounds }) => intersectCellRects(bounds, { x, y, width, height: 1 }));
+        : activityRows.get(y)?.findLast(({ bounds }) => bounds.x < x + width && x < bounds.x + bounds.width);
       const feedbackColors = feedback && activityColors!(
         feedback.color,
         cell.attrs?.inverse ? sourceFg : sourceBg,
@@ -820,10 +1027,10 @@ export class CanvasSurface extends Renderable {
         underline: cell.attrs?.underline || Boolean(cell.href) || (selected && found),
         strikethrough: cell.attrs?.strike,
       });
-      const start = Math.max(0, left),
-        end = Math.min(this.width, left + width);
+      const start = Math.max(area.x, left),
+        end = Math.min(area.x + area.width, left + width);
       if (end > start) buffer.drawText(' '.repeat(end - start), start, top, fg, bg, attributes);
-      if (left < 0 || left + width > this.width) {
+      if (left < start || left + width > end) {
         if (cell.href && end > start)
           linkedGlyphs.push({
             x: start,
@@ -853,25 +1060,27 @@ export class CanvasSurface extends Renderable {
       else buffer.drawText(text, left, top, fg, bg, attributes);
     };
     frame.source.visit({ ...viewport, x: viewport.x - 1, width: viewport.width + 1 }, paintCell);
-    presentation?.visit((x, y, cell) => paintCell(x, y, cell, true));
+    for (const presentation of presentations)
+      presentation.visit((x, y, cell) => {
+        if (y >= viewport.y && y < viewport.y + viewport.height)
+          paintCell(x, y, cell, true);
+      });
     this.#links.draw(buffer, linkedGlyphs, 'document');
-    const writeCursor = this.activityEffects?.writeCursor;
-    if (
-      writeCursor &&
-      cellRectContainsPoint(viewport, writeCursor) &&
-      !this.panel &&
-      !this.help &&
-      !ranges.some((range) => intersectCellRects(range, writeCursor)) &&
-      !(focusRect ? intersectCellRects(writeCursor, focusRect) :
-        canvasTargetVisible && cellRectContainsPoint(writeCursor, model.cursor))
-    )
+    for (const writeCursor of this.activityEffects?.writeCursors() ??
+      replay?.cursors.map(({ bounds, color }) => ({ ...bounds, color })) ?? []) {
+      if (!cellRectContainsPoint(viewport, writeCursor) ||
+          blockedByModal ||
+          ranges.some((range) => intersectCellRects(range, writeCursor)) ||
+          (focusRect ? intersectCellRects(writeCursor, focusRect) :
+            canvasTargetVisible && cellRectContainsPoint(writeCursor, model.cursor))) continue;
       buffer.fillRect(
-        writeCursor.x - viewport.x,
-        CANVAS_TOP + writeCursor.y - viewport.y,
+        area.x + writeCursor.x - viewport.x,
+        area.y + writeCursor.y - viewport.y,
         Math.min(writeCursor.width, viewport.x + viewport.width - writeCursor.x),
         1,
         writeCursor.color
       );
+    }
     if (this.placement) {
       linkedGlyphs.length = 0;
       const placement = this.placement;
@@ -887,15 +1096,19 @@ export class CanvasSurface extends Renderable {
       this.#links.draw(buffer, linkedGlyphs, 'placement');
     }
     this.#links.endFrame();
-    if (!this.panel && !this.help && !this.closing && !this.placement && !this.contextMenu?.isOpen) {
-      const titles = this.activityEffects?.titles(activity?.labels ?? [], viewport, (rect) => {
+    const labels = activity?.labels ?? replay?.labels;
+    if (labels?.length && !this.panel && !this.help && !this.closing && !this.placement && !this.contextMenu?.isOpen) {
+      const colors = new Map(labels.map(({ id, color }) => [id, color]));
+      const detail = this.replay?.detailBounds?.();
+      const titles = activityTitles(labels, viewport, (rect) => {
         const world = { ...rect, x: rect.x + viewport.x, y: rect.y + viewport.y };
-        const screen = { ...rect, y: rect.y + CANVAS_TOP };
+        const screen = { ...rect, x: rect.x + area.x, y: rect.y + area.y };
         if (ranges.some((range) => intersectCellRects(range, world)) ||
           (focusRect ? intersectCellRects(world, focusRect) :
             canvasTargetVisible && cellRectContainsPoint(world, model.cursor)) ||
           (minimap && intersectCellRects(screen, minimap.panel)) ||
-          Array.from({ length: rect.width }, (_, x) => ({ x: rect.x + x, y: screen.y })).some(
+          (detail && intersectCellRects(screen, detail)) ||
+          Array.from({ length: rect.width }, (_, x) => ({ x: screen.x + x, y: screen.y })).some(
             (point) => this.inspector?.contains(point) || this.shape.contains(point)
           )) return true;
         let obscuresGlyph = false;
@@ -904,11 +1117,16 @@ export class CanvasSurface extends Renderable {
           if ((width > 1 || cell.href) && intersectCellRects(world, { x, y, width, height: 1 })) obscuresGlyph = true;
         });
         return obscuresGlyph;
-      }) ?? [];
-      for (const title of titles)
-        this.#line(buffer, title.label, title.x, title.y + CANVAS_TOP, title.ink, title.color, title.width);
+      });
+      for (const title of titles) {
+        const color = colors.get(title.id)!;
+        const ink = appearance.artifactPalette
+          ? RGBA.fromHex(color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722 >= 0.56 ? '#111111' : '#ffffff')
+          : RGBA.fromIndex(15);
+        this.#line(buffer, title.label, area.x + title.x, area.y + title.y, ink, color, title.width);
+      }
     }
-    if (minimap) this.#drawMinimap(buffer, minimap);
+    if (minimap) this.#drawMinimap(buffer, minimap, activityRegions);
     this.shape.render(buffer, (text, x, y, fg, bg, width, attributes) =>
       this.#line(buffer, text, x, y, fg, bg, width, attributes)
     );
@@ -927,7 +1145,7 @@ export class CanvasSurface extends Renderable {
         createTextAttributes({ bold: true })
       );
     const footer = this.footerBounds.y;
-    buffer.fillRect(0, footer, this.width, FOOTER_ROWS, this.colors.chrome);
+    buffer.fillRect(0, footer, this.width, this.footerBounds.height, this.colors.chrome);
     buffer.fillRect(0, 0, this.width, CANVAS_TOP, this.colors.chrome);
     const dock = this.dockControls;
     const controls = [...this.headerControls, ...dock];
@@ -938,7 +1156,9 @@ export class CanvasSurface extends Renderable {
           ? this.minimapOpen
           : control.id === 'inspector' || control.id === 'shape'
             ? this.#toolPanels.has(control.id)
-            : control.id === this.tool;
+            : control.id === 'timeline'
+              ? this.replay?.timelineOpen()
+              : control.id === this.tool;
       const hasFocus = control.id === focused?.id;
       const enabled = model.editor.commands.canExecute(`terminal.${control.id}`, undefined);
       this.#line(
@@ -956,25 +1176,9 @@ export class CanvasSurface extends Renderable {
         createTextAttributes({ inverse: active && !hasFocus })
       );
     }
-    const statusBar = this.statusBar;
-    const titleX = dock.length ? dock.at(-1)!.x + dock.at(-1)!.width + 1 : 0;
+    const context = this.#footerContext;
     const feedback = this.feedbackControl;
-    const labelWidth = Math.max(0, (feedback?.x ?? this.#footerContentRight) - titleX - 2);
-    let footerLabel = this.#fit(statusBar.context, labelWidth);
-    for (const command of statusBar.hint.split(' · ').filter(Boolean)) {
-      const next = [footerLabel, command].filter(Boolean).join(' · ');
-      if (this.#width(next) > labelWidth) break;
-      footerLabel = next;
-    }
-    this.#line(
-      buffer,
-      ` ${footerLabel}`,
-      titleX,
-      footer,
-      this.colors.accent,
-      this.colors.chrome,
-      labelWidth + 1
-    );
+    this.#line(buffer, context.text, context.x, footer, this.colors.accent);
     for (const action of this.panelFooterControls.filter((control) => control.y === footer))
       this.#line(
         buffer,
@@ -1018,10 +1222,6 @@ export class CanvasSurface extends Renderable {
           createTextAttributes({ bold: true })
         );
     }
-    if (this.panel) this.#renderPanel(buffer, this.panel);
-    this.contextMenu?.render(buffer, (text, x, y, fg, bg, width) =>
-      this.#line(buffer, text, x, y, fg, bg, width)
-    );
     const activeCursor = inspectorCursor ?? (canvasTargetVisible && model.inserting ? cursorPoint : null);
     if (!activeCursor) {
       this.renderer.setCursorPosition(0, 0, false);
@@ -1076,13 +1276,27 @@ export class CanvasSurface extends Renderable {
         .filter(Boolean)
         .join(' · ');
     } else if (this.contextMenu?.isOpen) {
-      context = this.t('Context menu');
+      context = this.contextMenu.title;
       hint = this.t('Enter run · Esc close');
     } else if (this.focusedDockControl) {
       hint = this
         .t`${this.shortcuts['dock-next'].label} switch · ${this.shortcuts['dock-activate'].label} choose`;
     } else context = this.placement?.label ?? '';
     return { context, hint, status: notice ? noticeText(notice) : undefined };
+  }
+
+  get #footerContext() {
+    const last = this.dockControls.at(-1);
+    const x = last ? last.x + last.width + 1 : 0;
+    const { context, hint } = this.statusBar;
+    const width = Math.max(0, (this.feedbackControl?.x ?? this.#footerContentRight) - x - 2);
+    let label = this.#fit(context, width);
+    for (const command of hint.split(' · ').filter(Boolean)) {
+      const next = [label, command].filter(Boolean).join(' · ');
+      if (this.#width(next) > width) break;
+      label = next;
+    }
+    return { text: label ? ` ${label}` : '', x };
   }
 
   #fit(text: string, width: number) {
@@ -1134,6 +1348,12 @@ export class CanvasSurface extends Renderable {
         ? { label, x: right - actionWidth - 1, y, width: actionWidth, height: 1 }
         : null,
     };
+  }
+
+  #renderContextMenu(buffer: OptimizedBuffer) {
+    this.contextMenu?.render(buffer, (text, x, y, fg, bg, width) =>
+      this.#line(buffer, text, x, y, fg, bg, width)
+    );
   }
 
   #renderPanel(buffer: OptimizedBuffer, panel: TerminalPanel) {
@@ -1547,7 +1767,8 @@ export class CanvasSurface extends Renderable {
         Math.max(0, this.height - (panel.underlay ? 6 : 4))
       );
       const x = Math.floor((this.width - width) / 2);
-      const y = CANVAS_TOP + Math.floor((this.canvasBounds.height - height) / 2);
+      const area = this.viewportBounds;
+      const y = area.y + Math.floor((area.height - height) / 2);
       const tabsY = y + 1;
       const tabRows = panel.tabs?.length ? 1 : 0;
       const inputY = panel.input === undefined ? undefined : tabsY + tabRows;
@@ -1675,9 +1896,54 @@ export class CanvasSurface extends Renderable {
     });
   }
 
+  #renderHistory(buffer: OptimizedBuffer) {
+    const view = this.#historyView!;
+    const appearance = this.appearance.getSnapshot();
+    const { foreground, background } = appearance.colors;
+    const area = this.canvasBounds;
+    const { width, height } = area;
+    view.source.visit({ x: view.x - 1, y: view.y, width: width + 1, height }, (x, y, cell) => {
+      const left = x - view.x;
+      const top = area.y + y - view.y;
+      const columns = getGraphemeCellWidth(cell.char);
+      const colors = projectArtifactColors(cell, appearance.resolveColor);
+      const fg = colors.color ? RGBA.fromHex(colors.color) : foreground;
+      const bg = colors.bgColor ? RGBA.fromHex(colors.bgColor) : background;
+      if (left < 0 || left + columns > width) {
+        const start = Math.max(left, 0);
+        const end = Math.min(left + columns, width);
+        if (end > start) buffer.fillRect(area.x + start, top, end - start, 1, cell.attrs?.inverse ? fg : bg);
+        return;
+      }
+      buffer.drawText(this.#width(cell.char) === columns ? cell.char : '?'.repeat(columns), area.x + left, top, fg, bg,
+        createTextAttributes({ ...cell.attrs, underline: cell.attrs?.underline || !!cell.href, strikethrough: cell.attrs?.strike }));
+    });
+    this.#line(buffer, this.t('History') + ' · ' + view.version.slice(0, 12), 0, 0, foreground, background, width);
+    this.#line(buffer, this.t('Arrows pan · Esc back'), 0, this.footerBounds.y, foreground, background, width);
+    const coordinates = `${view.x}, ${view.y}`;
+    const coordinatesX = width - this.#width(coordinates);
+    if (coordinatesX > this.#width(this.t('Arrows pan · Esc back')))
+      this.#line(buffer, coordinates, coordinatesX, this.footerBounds.y, this.colors.muted, background);
+    this.renderer.setCursorPosition(0, 0, false);
+  }
+
   mouse(event: MouseEvent) {
+    if (this.#historyView) {
+      if (event.type === 'scroll' && event.scroll) {
+        const { direction, delta } = event.scroll;
+        const step = Math.max(1, Math.abs(delta));
+        if (direction === 'up' || direction === 'down') this.#panHistory(0, direction === 'up' ? -step : step);
+        if (direction === 'left' || direction === 'right') this.#panHistory(direction === 'left' ? -step : step, 0);
+      }
+      return;
+    }
     if (event.type === 'down') this.activityEffects?.finishMutations();
     if (this.#pointer && (event.type === 'move' || event.type === 'out')) this.cancelGesture();
+    this.contextMenu?.validate();
+    if (this.contextMenu?.isOpen) {
+      this.contextMenu.mouse(event);
+      return;
+    }
     const dismiss =
       this.panel &&
       event.type === 'down' &&
@@ -1714,11 +1980,6 @@ export class CanvasSurface extends Renderable {
         this.requestRender();
         return;
       }
-    }
-    this.contextMenu?.validate();
-    if (this.contextMenu?.isOpen) {
-      this.contextMenu.mouse(event);
-      return;
     }
     if (this.panel) {
       if (event.type === 'scroll' && event.scroll) {
@@ -1804,19 +2065,13 @@ export class CanvasSurface extends Renderable {
       }
     }
     if (!this.hasDocument) return;
+    const area = this.canvasBounds;
+    const screen = { x: event.x, y: event.y };
+    const local = { x: screen.x - this.screenX, y: screen.y - this.screenY };
+    const inside = cellRectContainsPoint(area, local);
     if (this.placement) {
-      const local = { x: event.x - this.screenX, y: event.y - this.screenY - CANVAS_TOP };
-      if (
-        local.x >= 0 &&
-        local.y >= 0 &&
-        local.x < this.model.viewport.width &&
-        local.y < this.model.viewport.height &&
-        ['down', 'move', 'drag'].includes(event.type)
-      ) {
-        this.placement.at = {
-          x: this.model.viewport.x + local.x,
-          y: this.model.viewport.y + local.y,
-        };
+      if (inside && ['down', 'move', 'drag'].includes(event.type)) {
+        this.placement.at = this.#pointerCell(screen, false);
         this.requestRender();
       }
       return;
@@ -1825,18 +2080,11 @@ export class CanvasSurface extends Renderable {
       this.requestRender();
       return;
     }
-    const screen = { x: event.x, y: event.y };
-    const local = { x: event.x - this.screenX, y: event.y - this.screenY - CANVAS_TOP };
     const clamp =
       canEdgeScroll(this.model.gestureState) || this.model.gestureState.type === 'rangeMovePending';
     const cell = this.#pointerCell(screen, clamp);
-    const inside =
-      local.x >= 0 &&
-      local.y >= 0 &&
-      local.x < this.model.viewport.width &&
-      local.y < this.model.viewport.height;
     if (event.type === 'down' && event.button === 2 && inside) {
-      this.contextMenu?.open(cell, { x: local.x, y: local.y + CANVAS_TOP });
+      this.contextMenu?.open(cell, local);
       return;
     }
     try {
@@ -1849,6 +2097,7 @@ export class CanvasSurface extends Renderable {
           cell,
           shift: modifiers.shift || (this.model.currentTool === 'select' && modifiers.alt),
           append: modifiers.ctrl,
+          allowRangeMove: this.canvasEditable,
           button: 0,
         });
         this.#updateEdgeScroll();
@@ -1856,6 +2105,9 @@ export class CanvasSurface extends Renderable {
         const delta = { x: screen.x - this.#pointer.x, y: screen.y - this.#pointer.y };
         this.#pointer = screen;
         this.model.pointer({ phase: 'move', screen, cell, delta });
+        if (this.model.gestureState.type === 'panning') {
+          this.#viewportPrewarm.move(this.model.plane, this.model.viewport, -delta.x, -delta.y);
+        }
         this.#updateEdgeScroll();
       } else if (
         (event.type === 'up' || event.type === 'drag-end') &&
@@ -1876,9 +2128,11 @@ export class CanvasSurface extends Renderable {
 
   protected override destroySelf() {
     this.input.dispose();
+    this.#overlayLayer?.destroy();
     this.feedback.dispose();
     this.inspector?.close();
     this.#edgeScroll.dispose();
+    this.#viewportPrewarm.cancel();
     this.#detachInteraction();
     this.#detachSettings();
     if (this.#pointer || this.#minimapDrag) this.model.cancelInteraction();

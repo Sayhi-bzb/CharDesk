@@ -288,7 +288,7 @@ describe("Canvas writing tool", () => {
       },
     });
     expect(await write.execute({ at: [0, 0], content: "**Late**", format: "markdown" }))
-      .toMatchObject({ ok: false, code: "write_failed" });
+      .toMatchObject({ ok: false, code: "target_changed", pageId: oldPage });
     expect(canvas.getState().slideDeck?.activeSlideId).not.toBe(oldPage);
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
   });
@@ -306,6 +306,27 @@ describe("Canvas writing tool", () => {
     const duplicate = await manage.execute({ action: "duplicate", name: "Copy" });
     expect(duplicate).toMatchObject({ name: "Copy", mode: "slide", active: false });
     expect(canvas.getState().canvasSessions).toHaveLength(3);
+  });
+
+  it("keeps the duplicated page receipt when the active Canvas changes during saving", async () => {
+    const canvas = host();
+    await canvas.ready;
+    const { id: canvasId } = canvas.commands.sessions.create("slide");
+    const source = canvas.getState().slideDeck!.activeSlideId;
+    const manage = createCanvasManageTool({
+      ...canvas,
+      persistence: true,
+      flushDocumentPersistence: async (id) => {
+        canvas.commands.sessions.create("freeform");
+        return canvas.documents.getContentVersion(id);
+      },
+    });
+    const receipt = await manage.execute({ action: "duplicate_page", pageId: source }) as { pageId: string };
+    expect(receipt).toMatchObject({ canvasId, index: 1, active: true, persistence: "saved" });
+    expect(receipt.pageId).not.toBe(source);
+    expect(canvas.getState().activeCanvasId).not.toBe(canvasId);
+    const listed = await manage.execute({ action: "list_pages", canvasId });
+    expect(listed).toMatchObject({ pages: [{ pageId: source }, { pageId: receipt.pageId }] });
   });
 
   it("preserves empty rows and reports only the envelope of written positions", async () => {
@@ -459,7 +480,7 @@ describe("Canvas writing tool", () => {
       canvas.commands.sessions.create("freeform");
       return result;
     } };
-    expect(await createCanvasWriteTool(canvas, delayed).execute({ at: [0, 0], content: "**Hello**", format: "markdown" })).toMatchObject({ code: "write_failed" });
+    expect(await createCanvasWriteTool(canvas, delayed).execute({ at: [0, 0], content: "**Hello**", format: "markdown" })).toMatchObject({ code: "target_changed" });
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
     const failed = { ...rendering, render: async () => { throw new Error("Renderer failed"); } };
     expect(await createCanvasWriteTool(canvas, failed).execute({ at: [0, 0], content: "Hello", format: "markdown" })).toMatchObject({ code: "write_failed" });

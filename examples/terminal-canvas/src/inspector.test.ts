@@ -486,7 +486,7 @@ test('footer Dock toggles the Style toolbar at 80 columns; context menu has no S
     f.setup.resize(80, 24);
     await f.setup.renderOnce();
     for (let repeat = 0; repeat < 2; repeat++) {
-      const button = f.surface.dockControls.find((control) => control.id === 'inspector')!;
+      const button = f.surface.headerControls.find((control) => control.id === 'inspector')!;
       expect(button.label).toBe('[Style]');
       await f.setup.mockMouse.click(button.x + 1, button.y);
       expect(f.inspector.isVisible).toBe(true);

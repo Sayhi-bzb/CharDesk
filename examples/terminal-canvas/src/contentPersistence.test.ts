@@ -607,6 +607,14 @@ test('SIGKILL after a real content commit but before recording the result never 
       version: committed.version,
       content: expect.stringContaining('COMMITTED'),
     });
+    expect(await executeLocal('canvas_history', { action: 'list' }, { file })).toMatchObject({
+      entries: [
+        { action: 'canvas_write', version: committed.version },
+        { action: 'baseline' },
+      ],
+    });
+    expect(await executeLocal('canvas_read', { version: committed.version, viewport: [0, 0, 12, 1] }, { file }))
+      .toMatchObject({ version: committed.version, content: expect.stringContaining('COMMITTED') });
     expect(await readFile(file, 'utf8')).toBe(disk);
   } finally {
     child.kill();

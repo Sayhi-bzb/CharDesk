@@ -151,6 +151,7 @@ describe("browser canvas persistence", () => {
     expect(runtime.getState().canvasSessions).toEqual([
       expect.objectContaining({ id: SESSION_ID, storagePolicy: "ephemeral" }),
     ]);
+    await expect(runtime.flushDocumentPersistence(SESSION_ID)).resolves.toBeNull();
     runtime.documents.mutateGrid((grid) => {
       grid.set("2,1", { char: "X", color: "#111111" });
     });
@@ -163,7 +164,7 @@ describe("browser canvas persistence", () => {
     ]);
     expect(runtime.getState().canvasSessions.some(({ id }) => id === SESSION_ID)).toBe(false);
     const promotedId = runtime.getState().activeCanvasId;
-    await expect(runtime.flushPersistence(promotedId)).resolves.toBeUndefined();
+    await expect(runtime.flushDocumentPersistence(promotedId)).resolves.toBe(runtime.documents.getContentVersion(promotedId));
     runtime.dispose();
     runtimes = [];
 
@@ -282,7 +283,17 @@ describe("browser canvas persistence", () => {
     });
     expect(runtime.getPersistenceSnapshot().restore.temporaryDirty).toBe(true);
 
-    expect(await runtime.retryRestore()).toBe(true);
+    const publications: { state: string; document: string }[] = [];
+    const unsubscribe = runtime.subscribe((state) => {
+      publications.push({ state: state.activeCanvasId, document: runtime.documents.getActiveDocumentId() });
+    });
+    try {
+      expect(await runtime.retryRestore()).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+    expect(publications.length).toBeGreaterThan(0);
+    expect(publications.filter(({ state, document }) => state !== document)).toEqual([]);
     expect(runtime.getPersistenceSnapshot()).toMatchObject({
       phase: "ready",
       restore: {
@@ -828,6 +839,18 @@ describe("browser canvas persistence", () => {
     runtimes.push(first);
     await first.ready;
     expect(first.getState().contentSurface.reader.materialize().get("0,0")?.char).toBe("X");
+    const otherPage = first.documents.getContentReader(SLIDE_SESSION_ID, "slide-a")!;
+    const materializeOtherPage = vi.spyOn(otherPage, "materialize");
+    try {
+      expect(await first.search(SLIDE_SESSION_ID, "Z", {}, "slide-b"))
+        .toMatchObject({ matches: [expect.objectContaining({ content: "Z" })] });
+      expect(materializeOtherPage).not.toHaveBeenCalled();
+      expect((await first.materializeSession(SLIDE_SESSION_ID, "slide-b"))?.slideDeck?.slides)
+        .toHaveLength(2);
+      expect(materializeOtherPage).toHaveBeenCalled();
+    } finally {
+      materializeOtherPage.mockRestore();
+    }
     first.commands.slides.activate("slide-b");
     expect(first.getState().slideDeck?.activeSlideId).toBe("slide-b");
     expect(first.getState().contentSurface.reader.materialize().get("0,0")?.char).toBe("Z");

@@ -127,6 +127,13 @@ it("TextArea separates idle preview scrolling from the retained editing viewport
   const pointerFocused = runtime.render(view(), { focusedId: "area", activeFocusId: "area" });
   expect(pointerFocused.textLayouts.get("area")!.scrollY).toBe(0);
   expect(editor.snapshot().selection.head).toBe(caret);
+  runtime.render(view());
+  runtime.setTextAreaPreviewScroll("area", { x: 100, y: 100 });
+  expect(runtime.render(view()).tree.nodes.get("area")!.textEditor)
+    .toMatchObject({ scrollX: 16, scrollY: 17 });
+  editor.dispatch({ type: "replace-document", value: "ok" });
+  expect(runtime.render(view()).tree.nodes.get("area")!.textEditor)
+    .toMatchObject({ scrollX: 0, scrollY: 0 });
   runtime.dispose();
 });
 

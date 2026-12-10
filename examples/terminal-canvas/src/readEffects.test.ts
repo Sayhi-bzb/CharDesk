@@ -13,6 +13,7 @@ import { startLocalEndpoint, callRunningSession } from '../../../packages/local-
 import type { CanvasActivityEvent } from '../../../packages/local-runtime/src/agents.ts';
 import { CanvasSurface, CANVAS_TOP } from './surface.ts';
 import { attachControls } from './controller.ts';
+import { projectMinimapObservation } from './minimap.ts';
 
 const palette = (background = '#111111'): TerminalColors => ({
   defaultForeground: '#eeeeee',
@@ -94,7 +95,7 @@ async function fixture(knownPalette = true, { width = 60, height = 20 } = {}) {
     },
     async reveal(units: number) {
       for (let elapsed = 0; elapsed < 10_000; elapsed += 50) {
-        if ((surface.activityEffects?.presentation?.visible ?? -1) >= units) return;
+        if ((surface.activityEffects?.presentations[0]?.visible ?? -1) >= units) return;
         clock.advance(50);
         await setup.renderOnce();
       }
@@ -183,7 +184,54 @@ test('real IPC read paints an immediate fixed fill for 1.2 seconds, preserving w
   }
 });
 
-test('live Agent titles follow reading and both stages of a small write', async () => {
+test('minimap projects live read and search feedback without reframing', async () => {
+  const f = await fixture(true, { width: 90, height: 28 });
+  try {
+    f.surface.activateDock('minimap');
+    await f.setup.renderOnce();
+    const map = f.surface.minimapFrame!;
+    const readBounds = { x: 8, y: 4, width: 10, height: 3 };
+    const cell = (bounds: typeof readBounds) => {
+      const point = projectMinimapObservation(map, bounds);
+      return { x: map.panel.x + 1 + point.x, y: map.panel.y + 1 + point.y };
+    };
+    const bgAt = (x: number, y: number) => f.setup.renderer.currentRenderBuffer.withBuffers((cells) => {
+      const offset = (y * cells.width + x) * 4;
+      return RGBA.fromArray(cells.bg.slice(offset, offset + 4));
+    });
+    const readCell = cell(readBounds);
+    const before = bgAt(readCell.x, readCell.y);
+    await f.read([readBounds.x, readBounds.y, readBounds.width, readBounds.height]);
+    await f.setup.renderOnce();
+    expect(bgAt(readCell.x, readCell.y).equals(before)).toBe(false);
+    expect(f.surface.minimapFrame!.transform).toEqual(map.transform);
+    await f.advance(1200);
+    expect(bgAt(readCell.x, readCell.y).equals(before)).toBe(true);
+
+    await f.search('text');
+    const search = f.events.at(-1)!;
+    expect(search.kind).toBe('search');
+    const searchCell = cell(search.bounds);
+    const searchBefore = bgAt(searchCell.x, searchCell.y);
+    await f.setup.renderOnce();
+    expect(bgAt(searchCell.x, searchCell.y).equals(searchBefore)).toBe(false);
+    await f.advance(1200);
+
+    const far = { x: 500, y: 4, width: 10, height: 3 };
+    await f.read([far.x, far.y, far.width, far.height]);
+    await f.setup.renderOnce();
+    const edgeCell = cell(far);
+    const marker = () => f.setup.captureCharFrame().split('\n')[edgeCell.y]?.[edgeCell.x];
+    expect(marker()).toBe('→');
+    expect(f.surface.minimapFrame!.transform).toEqual(map.transform);
+    await f.advance(1200);
+    expect(marker()).not.toBe('→');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('live Agent titles follow reading and small writes start with the character cursor', async () => {
   const f = await fixture();
   try {
     await f.read([2, 1, 4, 2]);
@@ -195,12 +243,13 @@ test('live Agent titles follow reading and both stages of a small write', async 
     await f.write([10, 3], 'XY');
     await f.setup.renderOnce();
     expect(f.setup.captureCharFrame()).toContain('writer');
-    const borderColor = f.bg(9, 3);
-    expect(borderColor.equals(writerFill)).toBe(true);
-    expect(f.bg(10, 3).intent).toBe('default');
-    await f.advance(125);
+    const presentation = f.surface.activityEffects!.presentations[0]!;
+    expect(presentation.cursor).toEqual({ x: 10, y: 3, width: 1, height: 1 });
+    expect(f.surface.activityEffects!.frame(f.workspace.model.viewport).regions).toEqual([]);
+    expect(f.bg(9, 3).intent).toBe('default');
+    await f.reveal(1);
     expect(f.setup.captureCharFrame()).toContain('writer');
-    expect(f.bg(10, 3).equals(borderColor)).toBe(true);
+    expect(f.bg(10, 3).equals(writerFill)).toBe(true);
     expect(f.bg(9, 3).intent).toBe('default');
     await f.advance(3_000);
     expect(f.setup.captureCharFrame()).toContain('XY');
@@ -224,7 +273,7 @@ test('real write commits and saves atomically while its character presentation r
       agent: { id: 'writer' },
       writtenCells: 7,
     });
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('character');
     expect(presentation.units).toBe(5);
     expect(presentation.visible).toBe(0);
@@ -242,7 +291,7 @@ test('real write commits and saves atomically while its character presentation r
     presentation.visit((_x, _y, cell) => chars.push(cell.char));
     expect(chars).toEqual(['🦀', '界']);
     await f.advance(2000);
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.setup.captureCharFrame()).toContain('🦀界ABC');
     expect(f.bg(10, 2).intent).toBe('default');
     expect(model.documents.getContentVersion()).toBe(version);
@@ -259,7 +308,7 @@ test('large writes use lines, and human input ends presentation without another 
   const f = await fixture(false);
   try {
     await f.write([5, 3], Array.from({ length: 101 }, () => 'x'.repeat(40)).join('\n'));
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('line');
     expect(presentation.units).toBeGreaterThan(6);
     expect(presentation.cursor).toBeNull();
@@ -271,7 +320,7 @@ test('large writes use lines, and human input ends presentation without another 
     const version = f.workspace.model.documents.getContentVersion();
     f.setup.mockInput.pressKey('F2');
     await f.setup.renderOnce();
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.setup.captureCharFrame()).toContain('x'.repeat(40));
     expect(f.workspace.model.documents.getContentVersion()).toBe(version);
   } finally {
@@ -284,14 +333,14 @@ test('a full read camera write animates all 4000 glyphs within the activity life
   try {
     f.surface.inspector!.close();
     await f.write([0, 2], Array.from({ length: 40 }, () => 'x'.repeat(100)).join('\n'));
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('character');
     expect(presentation.units).toBe(4000);
     await f.advance(4500);
     expect(presentation.visible).toBe(2000);
     expect(f.bg(99, 41).intent).toBe('default');
     await f.advance(5200);
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(
       f.setup
         .captureCharFrame()
@@ -307,20 +356,81 @@ test('new writes, Undo and document switches invalidate old write projections', 
   const f = await fixture();
   try {
     await f.write([10, 2], 'FIRST');
-    const first = f.surface.activityEffects!.presentation;
+    const first = f.surface.activityEffects!.presentations[0];
     await f.write([10, 2], 'SECOND');
-    expect(f.surface.activityEffects!.presentation).not.toBe(first);
+    expect(f.surface.activityEffects!.presentations[0]).not.toBe(first);
     f.workspace.model.commands.undo();
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     await f.advance(3000);
     expect(f.setup.captureCharFrame()).toContain('FIRST');
     expect(f.setup.captureCharFrame()).not.toContain('SECOND');
     await f.write([10, 2], 'THIRD');
-    expect(f.surface.activityEffects!.presentation).toBeDefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeDefined();
     await f.sessions.create('Another');
     await f.advance(3000);
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.setup.captureCharFrame()).not.toContain('THIRD');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('two IPC writers show independently advancing glyphs and cursors on the same frame', async () => {
+  const f = await fixture();
+  try {
+    const effects = f.surface.activityEffects!;
+    await f.write([10, 3], 'ABCDE', 'writer');
+    await f.advance(300);
+    await f.write([30, 6], 'VWXYZ', 'reader');
+    await f.advance(500);
+    expect(effects.presentations).toHaveLength(2);
+    expect(effects.presentations.map(({ visible }) => visible)).toEqual([3, 2]);
+    const frame = f.setup.captureCharFrame();
+    expect(frame).toContain('ABC');
+    expect(frame).toContain('VW');
+    expect(frame).not.toContain('ABCD');
+    expect(frame).not.toContain('VWX');
+    expect([...effects.writeCursors()].map(({ x, y }) => [x, y])).toEqual([[13, 3], [32, 6]]);
+    expect(rgbToHex(f.bg(13, 3))).toBe(rgbToHex(writerFill));
+    expect(rgbToHex(f.bg(32, 6))).toBe(rgbToHex(readerFill));
+
+    await f.write([10, 8], 'SECOND', 'reader');
+    expect(effects.presentations).toHaveLength(3);
+    await f.read([10, 8, 3, 1], 'reader');
+    expect(effects.presentations).toHaveLength(3);
+    await f.advance(3000);
+    expect(effects.presentations).toEqual([]);
+    expect(f.setup.captureCharFrame()).toContain('ABCDE');
+    expect(f.setup.captureCharFrame()).toContain('VWXYZ');
+    expect(f.setup.captureCharFrame()).toContain('SECOND');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('partial overlap settles the whole wide glyph and protects later human edits', async () => {
+  const f = await fixture();
+  try {
+    const effects = f.surface.activityEffects!;
+    await f.write([10, 3], 'A🦀BC', 'writer');
+    const old = effects.presentations[0]!;
+    await f.write([12, 3], 'XY', 'reader');
+    expect(old.group(11, 3, 2)).toBeUndefined();
+    expect(old.group(13, 3, 1)).toBeUndefined();
+    expect(old.group(14, 3, 1)).toBeDefined();
+    expect(effects.presentations).toEqual([old]);
+    await f.api.execute('canvas_write', { at: [10, 3], content: 'H' });
+    await f.setup.renderOnce();
+    const row = () => f.setup.captureCharFrame().split('\n')[
+      CANVAS_TOP + 3 - f.workspace.model.viewport.y
+    ]!;
+    expect(row()).toContain('H XY');
+    expect(row()).not.toContain('🦀');
+    expect(old.group(10, 3, 1)).toBeUndefined();
+    expect(old.group(14, 3, 1)).toBeDefined();
+    expect(f.bg(12, 3).intent).toBe('default');
+    await f.advance(3000);
+    expect(row()).toContain('H XYC');
   } finally {
     await f.dispose();
   }
@@ -341,7 +451,7 @@ test('real render replaces changed rows while preserving unchanged text and movi
     expect(f.events.at(-1)).toMatchObject({ kind: 'render' });
     const model = f.workspace.model;
     const version = model.documents.getContentVersion();
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('line');
     expect(presentation.units).toBe(2);
     expect(presentation.group(10, 2, 1)).toBeUndefined();
@@ -367,7 +477,7 @@ test('real render replaces changed rows while preserving unchanged text and movi
     expect(f.bg(14, 3).equals(f.bg(15, 3))).toBe(true);
     expect(f.bg(14, 3).equals(writerFill)).toBe(true);
     await f.advance(presentation.duration + 800);
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.bg(14, 3).intent).toBe('default');
     expect(model.documents.getContentVersion()).toBe(version);
     model.commands.undo();
@@ -387,7 +497,7 @@ test('real erase clears bottom-up, highlighting the removed row including spaces
       result: { persistence: 'saved' },
     });
     expect(f.events.at(-1)).toMatchObject({ kind: 'erase' });
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.units).toBe(3);
     expect(f.workspace.model.plane.get({ x: 10, y: 3 })).toBeUndefined();
     await f.setup.renderOnce();
@@ -405,7 +515,7 @@ test('real erase clears bottom-up, highlighting the removed row including spaces
     expect(f.bg(14, 4).equals(f.bg(15, 4))).toBe(true);
     f.setup.mockInput.pressKey('F2');
     await f.setup.renderOnce();
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.setup.captureCharFrame()).not.toContain('A   🦀');
     f.workspace.model.commands.undo();
     expect(f.workspace.model.plane.get({ x: 14, y: 3 })?.char).toBe('🦀');
@@ -425,7 +535,7 @@ test('real fill blends against the newly revealed background and keeps the row c
       result: { persistence: 'saved' },
     });
     expect(f.events.at(-1)).toMatchObject({ kind: 'fill' });
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.mode).toBe('line');
     const version = f.workspace.model.documents.getContentVersion();
     expect(f.workspace.model.plane.get({ x: 10, y: 5 })).toMatchObject(style);
@@ -457,7 +567,7 @@ test('real fill blends against the newly revealed background and keeps the row c
     expect(f.bg(12, 3).intent).toBe('default');
     expect(f.bg(14, 4).equals(blendedBackground)).toBe(true);
     await f.advance(presentation.duration + 800);
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.bg(14, 3).equals(authoredBackground)).toBe(true);
     expect(f.bg(14, 4).equals(authoredBackground)).toBe(true);
     expect(f.workspace.model.documents.getContentVersion()).toBe(version);
@@ -477,10 +587,10 @@ test('unchanged and rejected render, fill and erase calls do not animate or reta
     await f.mutate('erase', { at: [30, 5], size: [1, 1] });
     await f.mutate('fill', { at: [10, 3], size: [0, 1], style: { color: '#55aa88' } });
     expect(f.events).toHaveLength(0);
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     await f.mutate('erase', { at: [10, 3], size: [4, 1] });
     expect(f.events).toHaveLength(1);
-    expect(f.surface.activityEffects!.presentation).toBeDefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeDefined();
   } finally {
     await f.dispose();
   }
@@ -495,7 +605,7 @@ test('anonymous, unchanged and failed writes do not start presentation', async (
     expect(f.events).toHaveLength(0);
     await f.write([10, 2], 'FAIL', 'writer', { baseVersion: 'stale' });
     expect(f.events).toHaveLength(0);
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
   } finally {
     await f.dispose();
   }
@@ -505,7 +615,7 @@ test('writing over an emoji follower captures the old whole glyph and never repl
   const f = await fixture();
   try {
     await f.write([1, 0], 'A');
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.units).toBe(1);
     const cells: string[] = [];
     presentation.visit((_x, _y, cell) => cells.push(cell.char));
@@ -514,13 +624,13 @@ test('writing over an emoji follower captures the old whole glyph and never repl
     expect(f.workspace.model.plane.get({ x: 1, y: 0 })?.char).toBe('A');
     await f.advance(2500);
     await f.write([500, 500], 'FAR🦀');
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     await f.advance(1500);
     expect(f.surface.activityBadgeControls).toHaveLength(1);
     f.surface.activityEffects!.locate('writer');
     await f.advance(300);
     expect(f.setup.captureCharFrame()).toContain('FAR🦀');
-    expect(f.surface.activityEffects!.presentation).toBeUndefined();
+    expect(f.surface.activityEffects!.presentations[0]).toBeUndefined();
     expect(f.bg(500, 500).intent).toBe('rgb');
   } finally {
     await f.dispose();
@@ -697,7 +807,7 @@ test('Code Mode previews stay quiet and one committed patch animates only its ch
     expect(f.workspace.model.plane.get({ x: 10, y: 3 })).toBeUndefined();
     expect(await f.code(script, 'apply')).toMatchObject({ result: { persistence: 'saved', changed: true } });
     expect(f.events.map((event) => event.kind)).toEqual(['code']);
-    const presentation = f.surface.activityEffects!.presentation!;
+    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(presentation.units).toBe(2);
     await f.setup.renderOnce();
     expect(f.setup.captureCharFrame()).not.toContain('TOP');

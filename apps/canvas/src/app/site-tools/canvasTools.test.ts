@@ -82,8 +82,7 @@ describe("Canvas management tool", () => {
     sessions.splice(sessions.findIndex(({ id }) => id === "canvas-b"), 1);
     expect(await search.execute({ query: "A", canvasId: "canvas-b" })).toMatchObject({ code: "canvas_not_found" });
     const active = await createCanvasReadTool(canvas, rendering).execute({});
-    expect(active).not.toHaveProperty("canvasId");
-    expect(active).not.toHaveProperty("canvasId");
+    expect(active).toHaveProperty("canvasId", "canvas-a");
   });
 
   it("lists, creates, renames, and archives sessions", async () => {

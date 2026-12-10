@@ -27,7 +27,6 @@ import {
   gridEntriesToCellPlaneOperation,
   isEncodedCellPlaneOperation,
   isCellPlaneOperation,
-  toLegacyCellPlaneOperation,
   type CellPlaneOperation,
   type CanvasSurfaceReader,
 } from '@chardesk/cell-plane';
@@ -114,7 +113,6 @@ type CanvasYDocument = {
   meta: Y.Map<unknown>;
   integrityIssues: Map<string, CollaborationIntegrityIssue>;
   undoManager: Y.UndoManager;
-  operationFormat: 'encoded' | 'legacy';
   collaboration: CanvasCollaborationBinding | null;
   repairingCollaborationPage: boolean;
 };
@@ -880,7 +878,6 @@ export class CanvasDocumentRegistry {
       document.root.meta.delete('lastMigration');
     }, HISTORY_IGNORED_ORIGIN);
     this.#syncDocumentPages(document);
-    document.operationFormat = 'encoded';
     document.undoManager.clear();
     this.#clearDocumentHistory(document);
     return true;
@@ -1164,11 +1161,7 @@ export class CanvasDocumentRegistry {
           if (timings) timings.forwardEncodeMs = performance.now() - forwardStartedAt;
           if (operation) {
             const pushStartedAt = profiling ? performance.now() : 0;
-            page.operations.push([
-              document.operationFormat === 'legacy'
-                ? toLegacyCellPlaneOperation(operation)
-                : operation,
-            ]);
+            page.operations.push([operation]);
             if (timings) timings.yjsPushMs = performance.now() - pushStartedAt;
             if (markdownBefore.size > 0) markdownChanges = this.#updateMarkdownBlocks(page, operation, { rows: [] },
               point => {
@@ -1324,11 +1317,7 @@ export class CanvasDocumentRegistry {
         this.runTransactionAt(
           address,
           () => {
-            page.operations.push([
-              document.operationFormat === 'legacy'
-                ? toLegacyCellPlaneOperation(operation)
-                : operation,
-            ]);
+            page.operations.push([operation]);
             if (projected) {
               markdownChanges = this.#updateMarkdownBlocks(page, operation, patch, projected.getCell);
               anchorChanges = this.#refreshAnchorsAfterContent(
@@ -1389,12 +1378,7 @@ export class CanvasDocumentRegistry {
             `bootstrap:${address.documentId}:${address.pageId}:${this.#operationSequence++}`,
             entries
           );
-          if (bootstrap)
-            page.operations.push([
-              document.operationFormat === 'legacy'
-                ? toLegacyCellPlaneOperation(bootstrap)
-                : bootstrap,
-            ]);
+          if (bootstrap) page.operations.push([bootstrap]);
         },
         'reset'
       );
@@ -1493,7 +1477,6 @@ export class CanvasDocumentRegistry {
       meta: root.meta,
       integrityIssues,
       undoManager: null!,
-      operationFormat: 'encoded',
       collaboration: null,
       repairingCollaborationPage: false,
     };
@@ -2117,11 +2100,7 @@ export class CanvasDocumentRegistry {
       if (!page || page.descriptor.kind !== 'cell-plane') return;
       document.doc.transact(
         () => {
-          page.operations.push([
-            document.operationFormat === 'legacy'
-              ? toLegacyCellPlaneOperation(envelope.operation)
-              : envelope.operation,
-          ]);
+          page.operations.push([envelope.operation]);
           this.#applyMarkdownBlockChanges(page, envelope.markdownChanges ?? []);
         },
         HISTORY_IGNORED_ORIGIN
@@ -2133,12 +2112,7 @@ export class CanvasDocumentRegistry {
       const page = document.pages.get(envelope.pageId);
       if (!page) return;
       document.doc.transact(() => {
-        if (envelope.operation)
-          page.operations.push([
-            document.operationFormat === 'legacy'
-              ? toLegacyCellPlaneOperation(envelope.operation)
-              : envelope.operation,
-          ]);
+        if (envelope.operation) page.operations.push([envelope.operation]);
         this.#applyAnchorChanges(page, envelope.changes);
         this.#applyMarkdownBlockChanges(page, envelope.markdownChanges ?? []);
       }, HISTORY_IGNORED_ORIGIN);

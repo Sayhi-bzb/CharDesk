@@ -199,6 +199,19 @@ type CellRangeSliderThumbContext = Readonly<{
   range: CellSliderRange;
 }>;
 
+const resolveRangeSlider = (tree: WidgetTree, parent?: WidgetNode) => {
+  if (parent?.kind !== "range-slider" || parent.children.length !== 2) return null;
+  const first = tree.nodes.get(parent.children[0]!);
+  const second = tree.nodes.get(parent.children[1]!);
+  if (first?.kind !== "range-slider-thumb" || second?.kind !== "range-slider-thumb") return null;
+  return {
+    parent,
+    thumbs: [first, second] as const,
+    values: [first.sliderValue, second.sliderValue] as const,
+    range: resolveCellSliderRange(parent.sliderMin, parent.sliderMax, parent.sliderStep),
+  };
+};
+
 export const resolveCellRangeSliderThumbContext = (
   tree: WidgetTree,
   thumbId: string
@@ -207,17 +220,23 @@ export const resolveCellRangeSliderThumbContext = (
   const parent = thumb?.kind === "range-slider-thumb" && thumb.parentId
     ? tree.nodes.get(thumb.parentId)
     : undefined;
-  if (parent?.kind !== "range-slider" || parent.children.length !== 2) return null;
-  const first = tree.nodes.get(parent.children[0]!);
-  const second = tree.nodes.get(parent.children[1]!);
-  if (first?.kind !== "range-slider-thumb" || second?.kind !== "range-slider-thumb") return null;
+  const context = resolveRangeSlider(tree, parent);
+  if (!context) return null;
+  const [first, second] = context.thumbs;
   const thumbIndex = first.id === thumbId ? 0 : second.id === thumbId ? 1 : null;
-  if (thumbIndex === null) return null;
-  return {
-    parent,
-    thumbs: [first, second],
-    thumbIndex,
-    values: [first.sliderValue, second.sliderValue],
-    range: resolveCellSliderRange(parent.sliderMin, parent.sliderMax, parent.sliderStep),
-  };
+  return thumbIndex === null ? null : { ...context, thumbIndex };
+};
+
+export const resolveCellRangeSliderPointerThumb = (
+  tree: WidgetTree,
+  parent: WidgetNode,
+  track: Readonly<{ x: number; width: number }> | undefined,
+  coordinate: number,
+): WidgetNode | null => {
+  const context = resolveRangeSlider(tree, parent);
+  if (!context || !track) return null;
+  const { thumbs, values, range } = context;
+  const focused = thumbs[0].focused ? 0 : thumbs[1].focused ? 1 : null;
+  const index = cellRangeSliderThumbIndexAtCoordinate(coordinate, track.x, track.width, values, range, focused);
+  return thumbs[index];
 };

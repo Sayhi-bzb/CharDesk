@@ -8,6 +8,7 @@ import type { TerminalWorkspace } from './workspace.ts';
 import type { LocalSessions } from './sessions.ts';
 import { localCapabilities, type LocalMaterialCompiler } from './capabilities.ts';
 import type { CanvasReadAppearance } from '../../canvas-capabilities/src/read.ts';
+import { canvasFailure, canvasRequestIdentity, permissionFor } from '../../canvas-capabilities/src/contracts.mjs';
 import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
 import {
   parseAgentIdentity,
@@ -227,15 +228,16 @@ export async function callRunningSession(
       body: JSON.stringify({ name, input, ...target, agent, invocation }),
       signal: AbortSignal.timeout(30000),
     });
-    return { found: true as const, result: await response.json() };
+    const result = await response.json();
+    if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Invalid owner response.');
+    return { found: true as const, result };
   } catch {
+    const details = canvasRequestIdentity({ ...input, canvasId: target.session ?? input.canvasId });
     return {
       found: true as const,
-      result: {
-        ok: false,
-        code: 'execution_unknown',
-        message: 'Owner connection lost. Inspect before retrying; no write was replayed.',
-      },
+      result: permissionFor(name, input) === 'write'
+        ? canvasFailure('execution_unknown', 'Owner connection lost. Inspect the Canvas before retrying.', details)
+        : canvasFailure('owner_unavailable', 'Owner connection lost. Retry the read when the Canvas is available.', details),
     };
   }
 }

@@ -1,15 +1,10 @@
 import type { Point } from "@/shared/types";
 
+import type { CanvasCameraManager } from "../../../engine/CanvasCameraManager";
+
 type CanvasWheelDecision =
-  | {
-      type: "zoom";
-      deltaZoom: number;
-      anchor: Point;
-    }
-  | {
-      type: "pan";
-      delta: Point;
-    }
+  | { type: "zoom"; deltaZoom: number; anchor: Point }
+  | { type: "pan"; delta: Point }
   | { type: "none" };
 
 export const getCanvasWheelOrigin = (
@@ -53,89 +48,6 @@ export const resolveCanvasWheelDecision = ({
   };
 };
 
-export type CanvasWheelExecutor = {
-  preventDefault: () => void;
-  flushOffset: () => void;
-  queueZoomDelta: (deltaZoom: number, mouseX: number, mouseY: number) => void;
-  queueOffsetDelta: (dx: number, dy: number) => void;
-};
-
-export const createCanvasWheelExecutor = ({
-  preventDefault,
-  flushOffset,
-  queueZoomDelta,
-  queueOffsetDelta,
-}: CanvasWheelExecutor): CanvasWheelExecutor => ({
-  preventDefault,
-  flushOffset,
-  queueZoomDelta,
-  queueOffsetDelta,
-});
-
-export const executeCanvasWheelDecision = (
-  decision: CanvasWheelDecision,
-  executor: CanvasWheelExecutor
-): void => {
-  switch (decision.type) {
-    case "zoom":
-      executor.preventDefault();
-      executor.flushOffset();
-      executor.queueZoomDelta(
-        decision.deltaZoom,
-        decision.anchor.x,
-        decision.anchor.y
-      );
-      break;
-    case "pan":
-      executor.preventDefault();
-      executor.queueOffsetDelta(decision.delta.x, decision.delta.y);
-      break;
-    case "none":
-      break;
-  }
-};
-
-type CanvasWheelHandler = ({
-  isCtrlOrMetaPressed,
-  deltaX,
-  deltaY,
-  shiftKey,
-  anchor,
-  preventDefault,
-}: {
-  isCtrlOrMetaPressed: boolean;
-  deltaX: number;
-  deltaY: number;
-  shiftKey: boolean;
-  anchor: Point;
-  preventDefault: () => void;
-}) => void;
-
-export const createCanvasWheelHandler = ({
-  executor,
-}: {
-  executor: CanvasWheelExecutor;
-}): CanvasWheelHandler => ({
-  isCtrlOrMetaPressed,
-  deltaX,
-  deltaY,
-  shiftKey,
-  anchor,
-  preventDefault,
-}) =>
-  executeCanvasWheelDecision(
-    resolveCanvasWheelDecision({
-      isCtrlOrMetaPressed,
-      deltaX,
-      deltaY,
-      shiftKey,
-      anchor,
-    }),
-    {
-      ...executor,
-      preventDefault,
-    }
-  );
 export type CanvasWheelRouteHandler = ({
   isCtrlOrMetaPressed,
   gestureDeltaX,
@@ -154,11 +66,9 @@ export type CanvasWheelRouteHandler = ({
   resolveAnchor: (origin: Point) => Point | null;
 }) => void;
 
-export const createCanvasWheelRouteHandler = ({
-  handler,
-}: {
-  handler: CanvasWheelHandler;
-}): CanvasWheelRouteHandler =>
+export const createCanvasWheelRouteHandler = (
+  camera: Pick<CanvasCameraManager, "flushPan" | "queueZoomAt" | "queuePan">
+): CanvasWheelRouteHandler =>
   ({
     isCtrlOrMetaPressed,
     gestureDeltaX,
@@ -170,13 +80,19 @@ export const createCanvasWheelRouteHandler = ({
   }) => {
     const anchor = resolveAnchor(origin);
     if (!anchor) return;
-
-    handler({
+    const decision = resolveCanvasWheelDecision({
       isCtrlOrMetaPressed,
       deltaX: gestureDeltaX,
       deltaY: gestureDeltaY,
       shiftKey,
       anchor,
-      preventDefault,
     });
+    if (decision.type === "none") return;
+    preventDefault();
+    if (decision.type === "zoom") {
+      camera.flushPan();
+      camera.queueZoomAt(decision.deltaZoom, decision.anchor);
+    } else {
+      camera.queuePan(decision.delta.x, decision.delta.y);
+    }
   };

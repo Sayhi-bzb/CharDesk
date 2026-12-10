@@ -61,12 +61,6 @@ export const resolveHoverGridPoint = (
   return raw;
 };
 
-export const resolveClampedZoom = (
-  currentZoom: number,
-  deltaZoom: number,
-  limits: { min: number; max: number }
-) => Math.max(limits.min, Math.min(limits.max, currentZoom * deltaZoom));
-
 export const resolveZoomAnchoredOffset = ({
   anchor,
   previousOffset,

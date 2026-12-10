@@ -247,8 +247,6 @@ export const useCanvasGestureAdapter = ({
         canvasClickRouteHandler({
           clientPoint: { x: mouseEvent.clientX, y: mouseEvent.clientY },
           preventDefault: () => event.preventDefault(),
-          resolveGridPoint: (clientPoint) =>
-            pointerContext.resolveGridPoint(clientPoint.x, clientPoint.y),
           resolveLinkHit: (clientPoint) =>
             pointerContext.resolveLinkHit(clientPoint.x, clientPoint.y),
           shouldOpenLink: () => shouldOpenCanvasLink(mouseEvent),

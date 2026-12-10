@@ -1,4 +1,4 @@
-import {permissionsFor} from '@chardesk/canvas-capabilities/contracts';
+import { canvasFailure, canvasRequestIdentity, permissionFor, permissionsFor } from '@chardesk/canvas-capabilities/contracts';
 import type { AgentToolExecutionContext } from '@chardesk/canvas-capabilities/types';
 type LocalAgentStatus = 'idle' | 'connecting' | 'connected' | 'error';
 export type LocalAgentRuntimeStatus = 'booting' | 'ready' | 'degraded' | 'unavailable';
@@ -293,6 +293,11 @@ export function connectLocalAgent(value = DEFAULT_LOCAL_AGENT_URL, remember = fa
       if (currentScope !== scope) { disconnectLocalAgent(); return; }
       let id: string | undefined;
       let response: string;
+      let target: ReturnType<typeof canvasRequestIdentity> = {};
+      let writeDispatched = false;
+      let failureCode = 'invalid_request';
+      const failureResponse = (code: string, message: string) =>
+        JSON.stringify({ id, result: canvasFailure(code, message, target) });
       try {
         const request = JSON.parse(data) as { id?: unknown; method?: unknown; params?: { name?: unknown; input?: unknown } };
         if (typeof request.id !== 'string' || request.id.length > 128) throw new Error('Invalid request ID');
@@ -315,19 +320,27 @@ export function connectLocalAgent(value = DEFAULT_LOCAL_AGENT_URL, remember = fa
             throw new Error('Canvas authorization is limited to the paired Canvas.');
           }
         };
+        failureCode = 'permission_denied';
         authorize(String(name), input as Record<string, unknown>);
         const scopedInput = scope === 'application' || String(name) !== 'canvas_manage' || (input as { action?: unknown }).action !== 'list'
           ? input as Record<string, unknown>
           : { action: 'list', canvasId: scope };
+        target = canvasRequestIdentity(scope === 'application' ? scopedInput : { ...scopedInput, canvasId: scope });
+        writeDispatched = permissionFor(String(name), scopedInput) === 'write';
+        failureCode = 'operation_failed';
         const result = name === 'canvas_code'
           ? await activePort.execute(name, scope === 'application' ? scopedInput : { ...scopedInput, canvasId: scope }, { authorize })
           : await activePort.execute(String(name), scopedInput);
         response = JSON.stringify({ id, result });
       } catch (error) {
-        response = JSON.stringify({ id, error: error instanceof Error ? error.message : 'Canvas request failed' });
+        response = writeDispatched
+          ? failureResponse('execution_unknown', 'The Canvas write may already have executed. Inspect the target before retrying.')
+          : failureResponse(failureCode, error instanceof Error ? error.message : 'Canvas request failed.');
       }
       if (new TextEncoder().encode(response).byteLength > MAX_AGENT_RESPONSE_BYTES) {
-        response = JSON.stringify({ id, error: 'Canvas response is too large; narrow the viewport or use format: text.' });
+        response = writeDispatched
+          ? failureResponse('execution_unknown', 'The write response is too large. Inspect the target before retrying.')
+          : failureResponse('response_too_large', 'Canvas response is too large; narrow the viewport or use format: text.');
       }
       if (id && !completed.has(id)) {
         completed.set(id, { request: data, response });

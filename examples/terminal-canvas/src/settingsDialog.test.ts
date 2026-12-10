@@ -15,7 +15,8 @@ import { createTextPreparation } from './text.ts';
 async function fixture(
   kittyKeyboard = true,
   prepareText?: ClipboardTextPreparation,
-  settings = new TerminalSettingsStore()
+  settings = new TerminalSettingsStore(),
+  replay?: CanvasSurface['replay']
 ) {
   const clock = new ManualClock();
   const setup = await createTestRenderer({ width: 90, height: 26, kittyKeyboard, clock });
@@ -32,6 +33,7 @@ async function fixture(
     resolveTerminalPolicy({ TERM_PROGRAM: 'WarpTerminal' }),
     settings
   );
+  surface.replay = replay;
   setup.renderer.root.add(surface);
   let clipboardCalls = 0,
     quits = 0;
@@ -71,6 +73,49 @@ async function fixture(
     },
   };
 }
+
+test('Replay settings expose shortcuts and switch Canvas animations without changing the frame', async () => {
+  let samples = 0;
+  const replay: NonNullable<CanvasSurface['replay']> = {
+    frame: () => {
+      samples++;
+      return { regions: [], labels: [], presentations: [], cursors: [] };
+    },
+    toggleTimeline: () => {},
+    timelineOpen: () => false,
+    ownsInput: () => false,
+  };
+  const f = await fixture(true, undefined, undefined, replay);
+  try {
+    expect(samples).toBeGreaterThan(0);
+    const content = f.model.plane.materialize();
+    f.surface.activateDock('settings');
+    expect(f.surface.panel?.tabs).toEqual(['View', 'Playback', 'Shortcuts']);
+    expect(f.surface.panel?.items).toEqual([
+      'Selection background', 'Language', 'Pan step', 'Theme',
+      'Refresh terminal colors', 'Reset this section',
+    ]);
+    f.setup.mockInput.pressTab();
+    expect(f.surface.panel?.items).toEqual(['Canvas animations']);
+    expect(f.surface.panel?.itemValues).toEqual(['‹ On ›']);
+    f.setup.mockInput.pressEnter();
+    expect(f.surface.panel?.itemValues).toEqual(['‹ Off ›']);
+    const samplesBeforeClose = samples;
+    await f.escape();
+    expect(samples).toBe(samplesBeforeClose);
+    expect(f.model.plane.materialize()).toEqual(content);
+    f.surface.activateDock('settings');
+    expect(f.surface.panel?.selectedTab).toBe(1);
+    f.setup.mockInput.pressEnter();
+    await f.escape();
+    expect(samples).toBeGreaterThan(samplesBeforeClose);
+    f.setup.mockInput.pressKey(KeyCodes.F1);
+    expect(f.surface.panel?.tabs).toEqual(['Timeline', 'Select', 'Records', 'App']);
+    expect(f.surface.panel?.items).toContain('Play or pause');
+  } finally {
+    await f.dispose();
+  }
+});
 
 test('Theme preferences preview drafts, import local themes, and restore saved settings', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'chardesk-theme-settings-'));
@@ -294,7 +339,7 @@ test('the shared status bar follows focused panels, menus, help and canvas witho
     expect(body).toContain('example.chardesk');
     expect(body).not.toContain('Enter confirm');
     expect(body).toContain('File unavailable');
-    expect(lines[surface.footerBounds.y]?.trim()).toBe('Open file · Enter confirm · Esc cancel');
+    expect(lines[surface.footerBounds.y]?.trim()).toStartWith('Open file · Enter confirm · Esc cancel');
     surface.input.closePanel(f);
     surface.contextMenu!.open();
     await setup.renderOnce();
@@ -305,7 +350,7 @@ test('the shared status bar follows focused panels, menus, help and canvas witho
     await setup.renderOnce();
     lines = setup.captureCharFrame().split('\n');
     expect(surface.statusBar.context).toBe('Shortcuts');
-    expect(lines[surface.footerBounds.y]?.trim()).toBe(
+    expect(lines[surface.footerBounds.y]?.trim()).toStartWith(
       'Shortcuts · Tab section · ↑↓ scroll · Esc close'
     );
     await f.escape();

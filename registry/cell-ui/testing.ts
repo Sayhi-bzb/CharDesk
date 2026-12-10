@@ -21,7 +21,6 @@ import {
   commandForGestureSignal,
   gestureCandidatesForFrame,
   resolvePointerAppearance,
-  validGestureCandidate,
 } from "./pointer.js";
 import { CellUiRuntime } from "./runtime.js";
 import { textViewportCommands } from "./text-viewport.js";
@@ -158,7 +157,7 @@ export class TestPilot {
       await this.pause();
       return;
     }
-    this.#cancelActivationFeedback();
+    this.#controller.cancel();
     this.#commit(command);
     if (command?.type === "dismiss") {
       await this.pause();
@@ -328,7 +327,7 @@ export class TestPilot {
   dispose(): void {
     if (this.#disposed) return;
     this.#tooltip?.cancelWait();
-    this.#cancelActivationFeedback();
+    this.#controller.cancel();
     this.#controller.cancelSliderPointers();
     this.#emitSceneDrag(this.#controller.cancelSceneDrag());
     this.#gestures.sync(() => false);
@@ -338,14 +337,6 @@ export class TestPilot {
 
   #commit(command: WidgetCommand | null): void {
     this.#controller.commit(command, this.#frame, this.#runtime.feedback.activationBlinkCount);
-  }
-
-  #flushActivationFeedbackCompletion(): void {
-    this.#controller.flush();
-  }
-
-  #cancelActivationFeedback(): boolean {
-    return this.#controller.cancel();
   }
 
   #emitSceneDrag(event: CellDragEvent | null): void {
@@ -393,23 +384,13 @@ export class TestPilot {
       },
     });
     const manipulatingBefore = this.#gestures.manipulatingIds;
-    const cancelledPointers = this.#gestures.sync((candidate, active) => {
-      const node = this.#frame.tree.nodes.get(candidate.targetId);
-      const transactionalSlider = candidate.slider && node?.sliderTransactional;
-      const sceneDrag = candidate.kind === "drag" && node?.drag;
-      return validGestureCandidate(this.#frame, candidate, active && (transactionalSlider === true || !!sceneDrag));
-    });
-    const pressChanged = this.#controller.syncPress(this.#frame, cancelledPointers);
-    for (const pointerId of cancelledPointers) {
-      this.#controller.cancelSliderPointer(pointerId);
-      this.#emitSceneDrag(this.#controller.cancelSceneDrag(pointerId));
-    }
+    const pressChanged = this.#controller.reconcilePointerTargets(this.#frame, [], (_pointerId, drag) => this.#emitSceneDrag(drag));
     const activationFeedbackChanged = this.#controller.sync(this.#frame);
     const manipulationChanged = !sameWidgetIdSet(manipulatingBefore, this.#gestures.manipulatingIds);
     if (pressChanged || activationFeedbackChanged || manipulationChanged) {
       this.#frame = this.#runtime.render(this.#render(), this.#renderState);
     }
-    if (activationFeedbackChanged) this.#flushActivationFeedbackCompletion();
+    if (activationFeedbackChanged) this.#controller.flush();
     this.#syncViewports();
     this.#tooltip?.syncWait();
     this.#controller.presented(this.#frame.confirmation);

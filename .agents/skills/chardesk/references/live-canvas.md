@@ -14,18 +14,18 @@ a local file.
   refreshes and MCP reconnects.
 - If a known text fragment needs an exact Cell position, consider
   `canvas_search`: its `origin` gives the match's first Cell. Search for the
-  fragment whose start matters; use surrounding context or `viewport` to
+  fragment whose start matters; use surrounding context or `bounds` to
   distinguish repeated matches.
 - To inspect the current area, omit the viewport for one exact window. The
   window can widen once to cover a Markdown block. Use `scope: "canvas"` for a
-  whole-page overview and pass one of its `regions` to read that area exactly.
+  whole-page overview and pass one of its `regions` as `bounds` for an exact read.
 - If the task changes content, read the affected area before writing.
 
 Keep operations on the user's target Canvas/page. If that Canvas is known,
 reuse it rather than enumerating Canvases. Scope Read or Search to a relevant
 region when available.
 
-For Slide Scenes, use `canvas_manage` with `list_pages` to discover
+For a Slide Canvas, use `canvas_manage` with `list_pages` to discover
 stable `pageId` values and names. Pass `pageId` to read, search, write, erase,
 or fill when operating on a specific page; omitting it uses the active
 page. Page-targeted content operations do not change the user's active page.
@@ -41,7 +41,7 @@ parallel dimension; do not default to appending below the lowest content.
 Use `canvas_code` when one task needs conditional, repeated, or
 clipboard-aware Canvas operations. Use `canvas.withOrigin([x, y])` when drawing
 or inspecting several regions from one local origin. Pass search match `bounds`
-directly to `canvas.fill({ bounds, style })` or `canvas.erase({ bounds })`.
+directly to read, fill, or erase in MCP or Code Mode.
 Preview reads changes from its own draft. Use `mode: "apply"` to commit edits
 to one Canvas page. See the [Code Mode contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/mcp/README.md#code-mode) for version, bounds, and errors.
 Capability arguments and results are ordinary JavaScript objects, so scripts do
@@ -75,10 +75,9 @@ Do not reread, copy, or rewrite a complete artifact merely to call a Canvas
 tool. Local MCP accepts `sourceRef` or inline `content` for `canvas_write`.
 Browser-only WebMCP calls use inline input.
 
-Use `level: "overview"` with a viewport to inspect a region's layout. Pass the
-returned `nextViewport` as `viewport` in a direct tool call or `bounds` in
-Code Mode. Use `markdownBlock.clipped` to decide whether to continue reading
-a partial block. Exact Code Mode reads support `rows()`, `columns()`, and
+Use `level: "overview"` with `bounds` to inspect a region's layout. Pass the
+returned `nextViewport` as `bounds` to continue reading. Use `markdownBlock.clipped`
+to decide whether to continue reading a partial block. Exact Code Mode reads support `rows()`, `columns()`, and
 `cells()` on the same snapshot.
 
 Use the [Canvas read contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/docs/content/docs/development/architecture/canvas-reading.mdx)

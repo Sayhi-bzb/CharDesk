@@ -6,7 +6,7 @@ import { TerminalCanvas } from './model.ts';
 import { CANVAS_TOP, CanvasSurface } from './surface.ts';
 import { resolveTerminalPolicy } from './terminalPolicy.ts';
 
-test('header actions reserve one row while footer tools and canvas follow resize without click-through', async () => {
+test('header tools and the single status row follow resize without click-through', async () => {
   const clock = new ManualClock();
   const setup = await createTestRenderer({ width: 100, height: 26, kittyKeyboard: true, clock });
   const model = new TerminalCanvas('Top 🦀');
@@ -18,17 +18,16 @@ test('header actions reserve one row while footer tools and canvas follow resize
     model.viewport = { ...model.viewport, x: 0, y: 0 };
     await setup.renderOnce();
     const lines = setup.captureCharFrame().split('\n');
-    expect(lines[0]?.trimEnd()).toBe('[Settings] [Minimap] [Sessions]');
+    expect(lines[0]).toStartWith('[Settings] [Minimap] [Canvas]');
+    expect(lines[0]).toEndWith('[Edit] [Hand] [Style] [Shape]');
     expect(lines[CANVAS_TOP]?.startsWith('Top 🦀')).toBe(true);
-    expect(lines[surface.footerBounds.y]).toContain('[Edit] [Hand] [Style]');
+    expect(lines[surface.footerBounds.y]).toContain('F1 for shortcuts');
     expect(lines[surface.footerBounds.y]).not.toContain('dock-demo.chardesk');
     expect(lines[surface.footerBounds.y]).not.toContain('unchanged');
-    expect(lines[surface.footerBounds.y]?.trimEnd()).toBe(
-      surface.dockControls.map((control) => control.label).join(' ')
-    );
-    expect(model.viewport.height).toBe(23);
+    expect(surface.dockControls).toEqual([]);
+    expect(model.viewport.height).toBe(24);
     const content = model.plane.materialize();
-    const hand = surface.dockControls.find((control) => control.id === 'hand')!;
+    const hand = surface.headerControls.find((control) => control.id === 'hand')!;
     await setup.mockMouse.click(hand.x + 1, hand.y);
     expect(surface.tool).toBe('hand');
     expect(model.plane.materialize()).toEqual(content);
@@ -45,8 +44,8 @@ test('header actions reserve one row while footer tools and canvas follow resize
     clock.advance(40);
     setup.resize(110, 30);
     await setup.renderOnce();
-    const edit = surface.dockControls.find((control) => control.id === 'edit')!;
-    expect(edit.y).toBe(28);
+    const edit = surface.headerControls.find((control) => control.id === 'edit')!;
+    expect(edit.y).toBe(0);
     expect(model.viewport.height).toBe(30 - CANVAS_TOP - surface.footerBounds.height);
     await setup.mockMouse.click(edit.x + 1, edit.y);
     await setup.renderOnce();
@@ -206,13 +205,10 @@ for (const kittyKeyboard of [false, true]) {
       expect(model.viewport.x).toBe(before.x - 10);
       expect(model.viewport.y).toBe(before.y - 5);
       await setup.renderOnce();
-      const footer = setup
-        .captureCharFrame()
-        .split('\n')
-        .slice(surface.height - 2, surface.height)
-        .join('\n');
-      expect(footer).toContain('Hand');
-      expect(footer).not.toMatch(/\b(?:View|Cursor|selection)\b|\(-?\d+, -?\d+\)/);
+      const frame = setup.captureCharFrame().split('\n');
+      expect(frame[0]).toContain('[Hand]');
+      expect(frame[surface.footerBounds.y]).toContain('F1 for shortcuts');
+      expect(frame[surface.footerBounds.y]).not.toMatch(/\b(?:View|Cursor|selection)\b|\(-?\d+, -?\d+\)/);
       expect(model.cursor).toEqual(cursor);
       expect(model.selection).toEqual(selection);
       expect(model.version).toBe(version);

@@ -76,6 +76,7 @@ export const computeMinimapTransformFromBounds = ({
   viewportSize,
   dimensions,
   padding,
+  anchorViewport = false,
 }: {
   contentBounds: MinimapRect | null;
   offset: Point;
@@ -83,6 +84,7 @@ export const computeMinimapTransformFromBounds = ({
   viewportSize: MinimapDimensions;
   dimensions: MinimapDimensions;
   padding: number;
+  anchorViewport?: boolean;
 }): MinimapTransform | null => {
   if (
     zoom <= 0 ||
@@ -98,6 +100,17 @@ export const computeMinimapTransformFromBounds = ({
     ? unionMinimapRects(contentBounds, viewportBounds)
     : viewportBounds;
   const fitted = fitWorldBoundsToFrame(commonBounds, dimensions, padding);
+  if (anchorViewport) {
+    const world = fitted.worldBounds;
+    world.x = Math.min(commonBounds.x, Math.max(
+      commonBounds.x + commonBounds.width - world.width,
+      viewportBounds.x + (viewportBounds.width - world.width) / 2
+    ));
+    world.y = Math.min(commonBounds.y, Math.max(
+      commonBounds.y + commonBounds.height - world.height,
+      viewportBounds.y + (viewportBounds.height - world.height) / 2
+    ));
+  }
   return {
     dimensions,
     contentBounds,

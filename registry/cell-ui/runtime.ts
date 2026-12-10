@@ -16,7 +16,8 @@ import { affectedSemanticIds, createSemanticSnapshot, updateSemanticSnapshotForC
   updateSemanticSnapshotForScroll } from "./semantics.js";
 import { isDescendantOf, reconcileWidgetTree, sameWidgetValue } from "./tree.js";
 import { classifyWidgetChange } from "./widget-change.js";
-import { createVisibleCellTextLayout, measureCellText, withCellTextScroll } from "./text.js";
+import { clampCellTextScroll, createVisibleCellTextLayout, withCellTextScroll } from "./text.js";
+import { clampScrollOffset } from "./scroll.js";
 import { resolveCellUiTheme, type CellUiTheme, type CellUiThemeInput } from "./theme.js";
 import { resolveCellUiPresentation, type CellUiPresentation } from "./presentation.js";
 import {
@@ -111,10 +112,7 @@ export class CellUiRuntime {
     const node = this.#frame?.tree.nodes.get(id);
     const metrics = this.#frame?.scene.entries.get(id)?.scrollMetrics;
     if (node?.kind !== "text-area" || node.focusActive || !metrics) return;
-    this.#textAreaPreviewOffsets.set(id, {
-      x: Math.max(0, Math.min(metrics.maxOffset.x, Math.trunc(offset.x))),
-      y: Math.max(0, Math.min(metrics.maxOffset.y, Math.trunc(offset.y))),
-    });
+    this.#textAreaPreviewOffsets.set(id, clampScrollOffset(offset, metrics));
   }
 
   render(
@@ -232,9 +230,7 @@ export class CellUiRuntime {
       nodes: new Map([...tree.nodes].map(([id, node]) => {
         if (node.kind !== "text-area" || node.focusActive || !node.textEditor) return [id, node];
         const offset = this.#textAreaPreviewOffsets.get(id) ?? { x: 0, y: 0 };
-        const extent = offset.x || offset.y ? measureCellText(node.textEditor) : null;
-        const x = extent ? Math.max(0, Math.min(offset.x, extent.width - (node.textEditor.viewport?.columns ?? 20))) : 0;
-        const y = extent ? Math.max(0, Math.min(offset.y, extent.height - (node.textEditor.viewport?.rows ?? 1))) : 0;
+        const { x, y } = offset.x || offset.y ? clampCellTextScroll(node.textEditor, offset) : { x: 0, y: 0 };
         if (x === node.textEditor.scrollX && y === node.textEditor.scrollY) return [id, node];
         return [id, { ...node, textEditor: withCellTextScroll(node.textEditor, x, y) }];
       })),

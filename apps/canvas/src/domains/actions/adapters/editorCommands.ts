@@ -28,14 +28,12 @@ type RunEditorCommandOptions = {
 };
 
 export const runEditorCommand = (
-  canvas: Pick<CanvasRuntime, "commands" | "queries" | "getState">,
+  canvas: Pick<CanvasRuntime, "commands" | "getState">,
   command: EditorCommand,
   options: RunEditorCommandOptions = {}
 ): boolean | Promise<ClipboardCommandResult> => {
   const source = options.source ?? "global-hotkey";
   if (shouldIgnoreEditorCommandByFocus(source, options.managedTextarea)) return false;
-
-  const state = canvas.getState();
 
   switch (command) {
     case "undo":
@@ -46,7 +44,6 @@ export const runEditorCommand = (
     case "copy-rich":
     case "copy-ansi":
     case "copy-markdown":
-      if (!canvas.queries.canCopyOrCut()) return false;
       return canvas.commands.selection.copy({
         event: options.clipboardEvent,
         rich: command === "copy" || command === "copy-rich",
@@ -54,7 +51,6 @@ export const runEditorCommand = (
         markdown: command === "copy-markdown",
       });
     case "cut":
-      if (!canvas.queries.canCopyOrCut()) return false;
       return canvas.commands.selection.cut({ event: options.clipboardEvent });
     case "paste":
       return canvas.commands.selection.paste({
@@ -64,6 +60,7 @@ export const runEditorCommand = (
     case "fill-selection-char": {
       const fillChar = options.fillChar ? getFirstGrapheme(options.fillChar) : "";
       if (!fillChar) return false;
+      const state = canvas.getState();
       if (
         state.interaction.staticGrid.mode === "text-edit"
         || !hasGridRangeSelection(getStaticGridSelection(state.interaction.staticGrid))

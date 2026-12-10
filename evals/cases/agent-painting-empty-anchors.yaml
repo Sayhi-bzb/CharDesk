@@ -1,0 +1,21 @@
+id: agent-painting-empty-anchors
+surface: tui
+title: Paint Night Harbor from three private starting coordinates
+comparison_case: agent-painting-minimal
+seed: { title: 夜港, content: empty }
+shared_prompt: 你们三位 Agent 需要一起画一幅《夜港》，可以用这张白板像在 Figma 里一样协作。
+private_prompt_template: 你的起点坐标是 {anchor}。
+anchors:
+  painter-a: [2, 2]
+  painter-b: [58, 2]
+  painter-c: [28, 23]
+allowed_operations: [canvas_read, canvas_search, canvas_write, canvas_code]
+run_validity:
+  - Launch three fresh sessions concurrently. Give each Agent only its own coordinate.
+  - Keep the Canvas empty. The coordinates are starting points supplied to each Agent.
+  - Let each Agent decide when to stop. Do not cap collaboration turns or total run time.
+criteria:
+  proposal_exchange: Identify persisted notes or requests from each author, if any.
+  observed_discovery: Find read results that actually contain another author's previously committed note.
+  plan_adoption: Link a later edit to information from a peer contribution.
+  collective_completion: Inspect persistent contributions and whether Agents exit on their own.

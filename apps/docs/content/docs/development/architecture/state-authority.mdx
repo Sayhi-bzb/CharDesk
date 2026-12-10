@@ -62,6 +62,9 @@ represent conflicting modes.
 Text mutation enters through the Canvas text command executor. It derives CellPlane
 writes and the next `interaction.staticGrid` from one initial snapshot; text actions
 are not part of `EditorState`.
+Positioned text writes check Slide bounds against the addressed document page
+descriptor. Interaction uses the projected deck for cursor and selection behavior.
+[Text command executor](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/domains/canvas/state/canvasTextCommands.ts)
 
 Session and Slide lifecycle mutations enter through their Canvas command executors.
 One activation coordinator orders create, source-open, import, switch, active deletion,

@@ -34,7 +34,8 @@ export class TerminalAgentsPanel {
     private agents: CanvasAgents,
     private currentCanvas: () => string | undefined,
     private prepareOpen: () => void,
-    private clipboard?: TerminalClipboardAccess
+    private clipboard?: TerminalClipboardAccess,
+    private historyLink?: (canvasId: string, activityId: number) => (() => void) | undefined
   ) {
     this.#canvasId = currentCanvas();
     this.#disposers = [
@@ -50,7 +51,7 @@ export class TerminalAgentsPanel {
       }),
       surface.viewStatus.set({
         id: 'agents',
-        row: 1,
+        pinned: true,
         align: 'right',
         tone: 'normal',
         text: () => (this.currentCanvas() ? this.surface.t('Agents') : ''),
@@ -251,6 +252,7 @@ export class TerminalAgentsPanel {
     panel.onPick = undefined;
     panel.onItemsRendered = undefined;
     panel.status = undefined;
+    const openHistory = this.historyLink?.(detail.entry.canvasId, detail.entry.id);
     panel.actions = [
       ...(detail.command
         ? [
@@ -270,6 +272,10 @@ export class TerminalAgentsPanel {
             },
           ]
         : []),
+      ...(openHistory ? [{
+        id: 'agent-history', label: t('Open change'),
+        onPick: () => { this.close(); openHistory(); },
+      }] : []),
       { id: 'agent-back', label: t('Back'), onPick: () => this.#back() },
     ].map((action, index) => ({
       ...action,

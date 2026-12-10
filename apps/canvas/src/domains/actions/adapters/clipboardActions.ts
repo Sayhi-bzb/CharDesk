@@ -13,14 +13,9 @@ import {
   type TextRenderResult,
 } from "@/domains/document/public";
 import { clipboard } from "@/shared/services/effects";
-import { parseAnsiTextCells } from "@/shared/utils/ansiText";
 import { readHtmlClipboard } from "./htmlClipboard";
 
 const DEFAULT_ANSI_PASTE_COLOR = "#ffffff";
-
-/** @deprecated Use the document text-rendering runtime for new clipboard paths. */
-export const parseAnsiClipboardText = (source: string, defaultColor = DEFAULT_ANSI_PASTE_COLOR) =>
-  parseAnsiTextCells(source, defaultColor);
 
 export type RenderClipboardText = (
   source: string,

@@ -235,6 +235,15 @@ export class TerminalSettingsStore {
   get values(): Readonly<TerminalSettings> {
     return this.#values;
   }
+  get replayAnimations() {
+    return this.#extra.replayAnimations !== false;
+  }
+  setReplayAnimations(enabled: boolean) {
+    if (this.replayAnimations === enabled) return;
+    this.#extra = { ...this.#extra, replayAnimations: enabled };
+    this.#notify();
+    this.#save();
+  }
   get renderProfile(): CharDeskTextRenderProfile {
     return {
       ...this.#textProfile,

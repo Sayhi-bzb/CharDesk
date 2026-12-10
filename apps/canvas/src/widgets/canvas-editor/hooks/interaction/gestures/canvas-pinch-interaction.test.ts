@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CanvasViewportState } from "@/domains/canvas/public";
 import {
-  createCanvasPinchExecutor,
-  createCanvasPinchHandler,
   createCanvasPinchRouteHandler,
-  executeCanvasPinchDecision,
   resolveCanvasPinchDecision,
   type CanvasPinchStart,
 } from "@/widgets/canvas-editor/hooks/interaction/gestures/pinchInteraction";
@@ -99,52 +95,11 @@ describe("canvas pinch interaction", () => {
     ).toEqual({ type: "none" });
   });
 
-  it("executes a pinch with one atomic viewport update", () => {
-    let viewport: CanvasViewportState = pinchStart.viewport;
-    const setViewport = vi.fn(
-      (updater: (current: CanvasViewportState) => CanvasViewportState) => {
-        viewport = updater(viewport);
-      }
-    );
-
-    executeCanvasPinchDecision(
-      {
-        type: "viewport",
-        viewport: { offset: { x: -80, y: -40 }, zoom: 2 },
-      },
-      { setViewport }
-    );
-
-    expect(setViewport).toHaveBeenCalledTimes(1);
-    expect(viewport).toEqual({ offset: { x: -80, y: -40 }, zoom: 2 });
-  });
-
-  it("creates pinch executors and handlers around the viewport command", () => {
-    let viewport: CanvasViewportState = pinchStart.viewport;
-    const executor = createCanvasPinchExecutor({
-      setViewport: (updater) => {
-        viewport = updater(viewport);
-      },
-    });
-    const handler = createCanvasPinchHandler({ executor });
-
-    handler({
-      pinchStart,
-      scale: 2,
-      currentViewport: viewport,
-      currentAnchor: pinchStart.anchor,
-      zoomBounds: { min: 0.25, max: 4 },
-    });
-
-    expect(viewport).toEqual({ offset: { x: -80, y: -40 }, zoom: 2 });
-  });
-
-  it("routes the current pinch center through local anchor resolution", () => {
-    const handler = vi.fn();
+  it("queues one viewport update from the current local pinch center", () => {
+    const queueViewport = vi.fn();
     const preventDefault = vi.fn();
     const resolveAnchor = vi.fn(() => ({ x: 130, y: 120 }));
-    const route = createCanvasPinchRouteHandler({ handler });
-
+    const route = createCanvasPinchRouteHandler(queueViewport);
     route({
       pinchStart,
       scale: 2,
@@ -155,33 +110,26 @@ describe("canvas pinch interaction", () => {
       resolveAnchor,
     });
 
-    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(preventDefault).toHaveBeenCalledOnce();
     expect(resolveAnchor).toHaveBeenCalledWith({ x: 150, y: 160 });
-    expect(handler).toHaveBeenCalledWith({
-      pinchStart,
-      scale: 2,
-      currentViewport: pinchStart.viewport,
-      currentAnchor: { x: 130, y: 120 },
-      zoomBounds: { min: 0.25, max: 4 },
-    });
+    expect(queueViewport).toHaveBeenCalledExactlyOnceWith({ offset: { x: -50, y: 0 }, zoom: 2 });
   });
 
-  it("does not execute when the current pinch center cannot resolve", () => {
-    const handler = vi.fn();
+  it.each([null, pinchStart.anchor])("suppresses native pinch without a changed viewport for %j", (anchor) => {
+    const queueViewport = vi.fn();
     const preventDefault = vi.fn();
-    const route = createCanvasPinchRouteHandler({ handler });
-
+    const route = createCanvasPinchRouteHandler(queueViewport);
     route({
       pinchStart,
-      scale: 2,
+      scale: 1,
       currentViewport: pinchStart.viewport,
       origin: { x: 30, y: 40 },
       zoomBounds: { min: 0.25, max: 4 },
       preventDefault,
-      resolveAnchor: vi.fn(() => null),
+      resolveAnchor: () => anchor,
     });
 
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(handler).not.toHaveBeenCalled();
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(queueViewport).not.toHaveBeenCalled();
   });
 });

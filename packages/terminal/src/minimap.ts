@@ -13,11 +13,18 @@ import {
   computeMinimapTransformFromBounds,
   computeMinimapViewportRect,
   minimapPointToWorld,
+  worldPointToMinimap,
   clampMinimapCameraCenter,
   type MinimapTransform,
 } from '@chardesk/editor-core/minimap/geometry';
 
 const ROW_ASPECT = 2;
+const snapViewportAxis = (origin: number, size: number, limit: number) => {
+  const start = Math.max(0, Math.min(limit - 2, Math.round(origin)));
+  const end = Math.min(limit, Math.max(start + 2, Math.round(origin + size)));
+  return { start, size: end - start };
+};
+
 export const minimapPanel = (width: number, height: number): CellRect | null =>
   width >= 60 && height >= 18 ? { x: width - 30, y: height - 13, width: 28, height: 10 } : null;
 
@@ -29,6 +36,32 @@ export type MinimapFrame = {
   colors: readonly MinimapColor[];
   hasContent: boolean;
 };
+
+export function projectMinimapObservation(frame: MinimapFrame, bounds: CellRect): CellRect & { marker?: string } {
+  const width = frame.panel.width - 2;
+  const height = frame.panel.height - 2;
+  const first = worldPointToMinimap({ x: bounds.x, y: bounds.y * ROW_ASPECT }, frame.transform);
+  const last = worldPointToMinimap({
+    x: bounds.x + bounds.width,
+    y: (bounds.y + bounds.height) * ROW_ASPECT,
+  }, frame.transform);
+  const left = Math.max(0, Math.floor(first.x));
+  const top = Math.max(0, Math.floor(first.y / ROW_ASPECT));
+  const right = Math.min(width, Math.ceil(last.x));
+  const bottom = Math.min(height, Math.ceil(last.y / ROW_ASPECT));
+  if (left < right && top < bottom)
+    return { x: left, y: top, width: right - left, height: bottom - top };
+
+  const x = (first.x + last.x) / 2;
+  const y = (first.y + last.y) / (2 * ROW_ASPECT);
+  return {
+    x: Math.min(width - 1, Math.max(0, Math.floor(x))),
+    y: Math.min(height - 1, Math.max(0, Math.floor(y))),
+    width: 1,
+    height: 1,
+    marker: last.x <= 0 ? '←' : first.x >= width ? '→' : last.y <= 0 ? '↑' : '↓',
+  };
+}
 type ContentRow = {
   groups: Map<string, { color: MinimapColor; spans: CellRect[] }>;
   bounds: CellRect | null;
@@ -162,20 +195,21 @@ export class TerminalMinimap {
       viewportSize: { width: view.width, height: view.height * ROW_ASPECT },
       dimensions: { width, height: height * ROW_ASPECT },
       padding: 0,
+      anchorViewport: true,
     })!;
     const key = JSON.stringify([width, height, transform.worldBounds, transform.scale, foreground]);
     if (this.#raster?.key !== key)
       this.#raster = { key, ...this.#rasterize(transform, width, height * ROW_ASPECT, foreground) };
     const { pixels, colors } = this.#raster;
     const box = computeMinimapViewportRect(transform);
+    const columns = snapViewportAxis(box.x, box.width, width);
+    const rows = snapViewportAxis(box.y / ROW_ASPECT, box.height / ROW_ASPECT, height);
     const viewport = {
-      x: Math.max(0, Math.min(width - 2, Math.floor(box.x))),
-      y: Math.max(0, Math.min(height - 2, Math.floor(box.y / ROW_ASPECT))),
-      width: Math.max(2, Math.min(width, Math.ceil(box.width))),
-      height: Math.max(2, Math.min(height, Math.ceil(box.height / ROW_ASPECT))),
+      x: columns.start,
+      y: rows.start,
+      width: columns.size,
+      height: rows.size,
     };
-    viewport.width = Math.min(viewport.width, width - viewport.x);
-    viewport.height = Math.min(viewport.height, height - viewport.y);
     return { panel, transform, viewport, pixels, colors, hasContent: this.#bounds !== null };
   }
 

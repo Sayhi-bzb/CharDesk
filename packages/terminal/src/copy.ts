@@ -11,7 +11,6 @@ export const messages = {
   edit: 'Edit',
   hand: 'Hand',
   minimap: 'Minimap',
-  minimapEmpty: 'No content',
   minimapSmall: 'Minimap needs at least 60 columns × 18 rows.',
   clipboardWorking: 'Clipboard…',
   copyDispatched: 'Copy unconfirmed',

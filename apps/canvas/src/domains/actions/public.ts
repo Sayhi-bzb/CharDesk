@@ -28,7 +28,6 @@ export {
 export type { ShortcutDisplayStroke, ShortcutPlatform } from './core';
 export {
   buildClipboardPayload,
-  parseAnsiClipboardText,
   readClipboardPayload,
   writeClipboardPayload,
 } from './adapters/clipboardActions';

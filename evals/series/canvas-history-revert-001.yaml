@@ -1,0 +1,18 @@
+id: canvas-history-revert-001
+case: ../cases/canvas-history-revert.yaml
+comparisons:
+  - variant: initial
+    baseline: ../runs/pi-canvas-history-baseline-001/run.yaml
+    treatment: ../runs/pi-canvas-history-treatment-001/run.yaml
+  - variant: historical-note
+    baseline: ../runs/pi-canvas-history-baseline-002/run.yaml
+    treatment: ../runs/pi-canvas-history-treatment-002/run.yaml
+findings:
+  - Both baseline runs left the later edits intact and could not recover the overwritten value.
+  - Both treatment runs restored the original value and retained the later edits.
+  - On the initial prompt, the treatment inspected a change rather than opening a historical Canvas.
+  - On the explicit historical-note prompt, the treatment read the historical version, recovered the note, and verified the live change after reverting.
+limits:
+  - One model and one execution per tool set and prompt.
+  - The second pair clarified the task and expanded the local history tool description. The individual effects of those changes were not isolated.
+  - The baseline exposed read, search, and undo. Both arms excluded arbitrary writes and shell access.

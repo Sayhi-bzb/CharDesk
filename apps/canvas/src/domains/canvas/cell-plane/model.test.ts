@@ -255,7 +255,7 @@ describe("CellPlaneIndex", () => {
     }]);
     const visited: Array<[number, number, string]> = [];
 
-    plane.visitCells(
+    plane.visit(
       { x: 128, y: 0, width: 2, height: 1 },
       (x, y, cell) => visited.push([x, y, cell.char])
     );
@@ -271,7 +271,7 @@ describe("CellPlaneIndex", () => {
     }], 3)]);
     const read = () => {
       const visited: Array<[number, string]> = [];
-      plane.visitCells(
+      plane.visit(
         { x: 0, y: 0, width: 3, height: 1 },
         (x, _y, cell) => visited.push([x, cell.char])
       );
@@ -298,7 +298,7 @@ describe("CellPlaneIndex", () => {
     const plane = new CellPlaneIndex([encoded]);
     const visited: Array<[number, number, string]> = [];
 
-    plane.visitCells(
+    plane.visit(
       { x, y: -1, width: 1, height: 1 },
       (cellX, cellY, cell) => visited.push([cellX, cellY, cell.char])
     );

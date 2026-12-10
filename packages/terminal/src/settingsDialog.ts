@@ -7,7 +7,9 @@ import { TERMINAL_SETTING_DEFINITIONS, type SettingsSection } from './settings.t
 import type { TerminalUpdates } from './updates.ts';
 import type { TerminalClipboardAccess } from './clipboard.ts';
 
-const sections: readonly { id: SettingsSection; label: string }[] = [
+type SettingsTab = { id: SettingsSection | 'playback'; label: string };
+
+const editorSections: readonly SettingsTab[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'navigation', label: 'Navigation' },
   { id: 'paste', label: 'Paste' },
@@ -16,8 +18,13 @@ const sections: readonly { id: SettingsSection; label: string }[] = [
   { id: 'updates', label: 'Updates' },
 ];
 
+const replaySections: readonly SettingsTab[] = [
+  { id: 'appearance', label: 'View' },
+  { id: 'playback', label: 'Playback' },
+  { id: 'shortcuts', label: 'Shortcuts' },
+];
+
 export class TerminalSettingsDialog {
-  #panel: TerminalPanel | null = null;
   #section = 0;
   #closingKey: string | null = null;
   #detach: () => void;
@@ -29,7 +36,8 @@ export class TerminalSettingsDialog {
   readonly #text: TerminalTextSettings;
   readonly #markdownTheme: TerminalMarkdownThemeSettings;
   #cancelRecording = () => {
-    if (this.isOpen) this.#shortcuts.cancelRecording(this.#panel!);
+    const panel = this.#panel;
+    if (panel) this.#shortcuts.cancelRecording(panel);
   };
   constructor(
     private surface: CanvasSurface,
@@ -53,16 +61,23 @@ export class TerminalSettingsDialog {
     surface.renderer.on('blur', this.#cancelRecording);
     surface.renderer.on('resize', this.#cancelRecording);
   }
-  get isOpen() {
-    return this.#panel !== null && this.surface.panel === this.#panel;
-  }
+  get #panel() { return this.surface.input.ownedPanel(this); }
+  get isOpen() { return this.#panel !== null; }
   get recordingShortcut() {
     return this.isOpen && this.#shortcuts.recording;
   }
+  get #sections() {
+    return this.surface.replay ? replaySections : editorSections;
+  }
+  get #sectionId() {
+    return this.#sections[this.#section]!.id;
+  }
   #definitions() {
-    return TERMINAL_SETTING_DEFINITIONS.filter(
-      (def) => def.section === sections[this.#section]!.id
-    );
+    if (this.surface.replay && this.#sectionId === 'appearance')
+      return TERMINAL_SETTING_DEFINITIONS.filter(({ id }) =>
+        id === 'selectionColor' || id === 'language' || id === 'panStep'
+      );
+    return TERMINAL_SETTING_DEFINITIONS.filter(({ section }) => section === this.#sectionId);
   }
   open() {
     this.#markdownTheme.leave();
@@ -70,7 +85,7 @@ export class TerminalSettingsDialog {
     this.surface.cancelGesture();
     this.surface.model.cancelPendingPaste();
     this.surface.help = false;
-    this.#panel = {
+    const panel: TerminalPanel = {
       dialog: true,
       title: '',
       hint: '',
@@ -91,43 +106,44 @@ export class TerminalSettingsDialog {
       },
       onClose: () => this.close(),
     };
-    this.surface.input.openPanel(this.#panel, this, new Set());
+    this.surface.input.openPanel(panel, this, new Set());
     this.#refresh();
   }
   openUpdates() {
-    this.#section = sections.findIndex((section) => section.id === 'updates');
+    const index = this.#sections.findIndex((section) => section.id === 'updates');
+    if (index < 0) return;
+    this.#section = index;
     this.open();
   }
   close() {
     this.#markdownTheme.leave();
     this.surface.input.closePanel(this);
-    this.#panel = null;
     this.#shortcuts.leave();
     this.#text.leave();
     this.surface.requestRender();
   }
   #refresh() {
-    if (!this.isOpen) return;
+    const panel = this.#panel;
+    if (!panel) return;
     if (this.#markdownTheme.active) {
       this.#markdownTheme.refresh();
       return;
     }
-    const panel = this.#panel!;
     panel.itemValues = undefined;
     panel.activeItem = undefined;
     panel.title = this.surface.t('Settings');
     panel.hint = this.surface.t('Tab section · Enter change');
-    panel.tabs = sections.map((section) => this.surface.t(section.label));
+    panel.tabs = this.#sections.map((section) => this.surface.t(section.label));
     panel.selectedTab = this.#section;
-    if (sections[this.#section]!.id === 'updates') {
+    if (this.#sectionId === 'updates') {
       this.#refreshUpdates(panel);
       return;
     }
-    if (sections[this.#section]!.id === 'rendering') {
+    if (this.#sectionId === 'rendering') {
       this.#text.refresh(panel);
       return;
     }
-    if (sections[this.#section]!.id === 'shortcuts') {
+    if (this.#sectionId === 'shortcuts') {
       this.#shortcuts.refresh(panel);
       return;
     }
@@ -137,6 +153,15 @@ export class TerminalSettingsDialog {
       panel.selected = index;
       this.#change(1);
     };
+    if (this.#sectionId === 'playback') {
+      panel.items = [this.surface.t('Canvas animations')];
+      const enabled = this.surface.settings.replayAnimations;
+      panel.itemValues = [`‹ ${this.surface.t(enabled ? 'On' : 'Off')} ›`];
+      panel.status = undefined;
+      panel.error = undefined;
+      this.surface.requestRender();
+      return;
+    }
     const definitions = this.#definitions();
     panel.items = definitions.map((def) => this.surface.t(def.label));
     const values = definitions.map((def) => {
@@ -145,7 +170,7 @@ export class TerminalSettingsDialog {
       )!;
       return `‹ ${this.surface.t(choice.label)} ›`;
     });
-    if (sections[this.#section]!.id === 'appearance') {
+    if (this.#sectionId === 'appearance') {
       panel.items.push(this.surface.t('Theme'), this.surface.t('Refresh terminal colors'));
       values.push(this.#markdownTheme.label());
     }
@@ -154,7 +179,7 @@ export class TerminalSettingsDialog {
     const store = this.surface.settings;
     const appearance = this.surface.appearance.getSnapshot();
     panel.status =
-      sections[this.#section]!.id === 'appearance'
+      this.#sectionId === 'appearance'
         ? appearance.status === 'refreshing'
           ? this.surface.t('Refreshing colors…')
           : appearance.status === 'unavailable'
@@ -197,9 +222,8 @@ export class TerminalSettingsDialog {
     panel.hint = t('Use your installation method · restart after upgrading');
     this.surface.requestRender();
   }
-  #changeUpdate(direction: number) {
-    const panel = this.#panel!,
-      updates = this.updates;
+  #changeUpdate(panel: TerminalPanel, direction: number) {
+    const updates = this.updates;
     switch (panel.selected) {
       case 0:
         this.surface.settings.set(
@@ -221,7 +245,7 @@ export class TerminalSettingsDialog {
           void this.clipboard
             .write({ plain: command, rich: null }, { rich: false, ansi: false })
             .then((result) => {
-              if (!this.isOpen || this.#panel !== panel) return;
+              if (this.#panel !== panel) return;
               if (result.status === 'written')
                 this.surface.feedback.show(() => this.surface.messages.copied);
               else if (result.status === 'dispatched')
@@ -229,14 +253,14 @@ export class TerminalSettingsDialog {
               else this.surface.feedback.show(() => this.surface.messages.clipboardFailed, 'error');
             })
             .catch(() => {
-              if (this.isOpen && this.#panel === panel)
+              if (this.#panel === panel)
                 this.surface.feedback.show(() => this.surface.messages.clipboardFailed, 'error');
             });
         break;
       }
       case 4:
         void updates?.openReleaseNotes().catch(() => {
-          if (this.isOpen && this.#panel === panel) {
+          if (this.#panel === panel) {
             panel.error = this.surface.t('Could not open release notes');
             this.surface.requestRender();
           }
@@ -246,25 +270,34 @@ export class TerminalSettingsDialog {
   }
   #change(direction: number) {
     const panel = this.#panel;
-    if (!panel || !this.isOpen) return;
-    if (sections[this.#section]!.id === 'updates') {
-      this.#changeUpdate(direction);
+    if (!panel) return;
+    const section = this.#sectionId;
+    if (section === 'playback') {
+      const settings = this.surface.settings;
+      settings.setReplayAnimations(!settings.replayAnimations);
+      return;
+    }
+    if (section === 'updates') {
+      this.#changeUpdate(panel, direction);
       this.#refresh();
       return;
     }
     const definitions = this.#definitions(),
       definition = definitions[panel.selected];
-    if (sections[this.#section]!.id === 'appearance' && panel.selected === definitions.length) {
+    if (section === 'appearance' && panel.selected === definitions.length) {
       this.#markdownTheme.open(panel);
       return;
     }
     if (
       !definition &&
-      sections[this.#section]!.id === 'appearance' &&
+      section === 'appearance' &&
       panel.selected === definitions.length + 1
     )
       void this.surface.appearance.refresh();
-    else if (!definition) this.surface.settings.reset(sections[this.#section]!.id);
+    else if (!definition) {
+      this.surface.settings.reset(section);
+      if (this.surface.replay && section === 'appearance') this.surface.settings.reset('navigation');
+    }
     else {
       const index = definition.choices.findIndex(
         (choice) => choice.value === this.surface.settings.values[definition.id]
@@ -278,7 +311,8 @@ export class TerminalSettingsDialog {
     this.#refresh();
   }
   key(key: KeyEvent) {
-    if (!this.isOpen) {
+    const panel = this.#panel;
+    if (!panel) {
       if (key.eventType === 'repeat' && key.name === this.#closingKey) return true;
       this.#closingKey = null;
       return false;
@@ -296,24 +330,24 @@ export class TerminalSettingsDialog {
     if (key.eventType === 'repeat' && key.name === this.#closingKey) return true;
     this.#closingKey = null;
     if (
-      sections[this.#section]!.id === 'rendering' &&
+      this.#sectionId === 'rendering' &&
       key.name !== 'tab' &&
-      this.#text.key(this.#panel!, key)
+      this.#text.key(panel, key)
     )
       return true;
     if (
-      sections[this.#section]!.id === 'shortcuts' &&
+      this.#sectionId === 'shortcuts' &&
       (this.#shortcuts.recording || (key.name !== 'escape' && key.name !== 'tab'))
     ) {
-      this.#shortcuts.key(this.#panel!, key);
+      this.#shortcuts.key(panel, key);
       return true;
     }
     if (
       key.name === 'escape' &&
-      sections[this.#section]!.id === 'shortcuts' &&
+      this.#sectionId === 'shortcuts' &&
       this.#shortcuts.editing
     ) {
-      this.#shortcuts.key(this.#panel!, key);
+      this.#shortcuts.key(panel, key);
       return true;
     }
     if (key.name === 'escape') {
@@ -324,11 +358,10 @@ export class TerminalSettingsDialog {
     else if (key.name === 'tab') {
       this.#shortcuts.leave();
       this.#text.leave();
-      this.#section = (this.#section + (key.shift ? -1 : 1) + sections.length) % sections.length;
-      this.#panel!.selected = 0;
+      this.#section = (this.#section + (key.shift ? -1 : 1) + this.#sections.length) % this.#sections.length;
+      panel.selected = 0;
       this.#refresh();
     } else if (key.name === 'up' || key.name === 'down') {
-      const panel = this.#panel!;
       panel.selected =
         (panel.selected + (key.name === 'up' ? -1 : 1) + panel.items.length) % panel.items.length;
       this.#refresh();
@@ -337,14 +370,14 @@ export class TerminalSettingsDialog {
     return true;
   }
   paste(text: string) {
-    if (this.isOpen && this.#markdownTheme.active) {
+    const panel = this.#panel;
+    if (!panel) return;
+    if (this.#markdownTheme.active) {
       this.#markdownTheme.paste(text);
       return;
     }
-    if (this.isOpen && sections[this.#section]!.id === 'rendering')
-      this.#text.paste(this.#panel!, text);
-    if (this.isOpen && sections[this.#section]!.id === 'shortcuts')
-      this.#shortcuts.paste(this.#panel!, text);
+    if (this.#sectionId === 'rendering') this.#text.paste(panel, text);
+    if (this.#sectionId === 'shortcuts') this.#shortcuts.paste(panel, text);
   }
   dispose() {
     this.close();

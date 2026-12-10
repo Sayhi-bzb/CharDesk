@@ -5,6 +5,7 @@ import {
   segmentGraphemes,
 } from "@chardesk/protocol";
 import type { CellPoint, CellRect, WidgetId } from "./types.js";
+import { boundScrollOffset } from "./scroll.js";
 
 export type CellTextSelection = Readonly<{ anchor: number; head: number }>;
 export type CellTextComposition = Readonly<{
@@ -226,6 +227,14 @@ export const measureCellText = (snapshot: CellTextSnapshot) => {
     width: prepared.maxWidth + 1,
     height: prepared.doc.lines,
   };
+};
+
+export const clampCellTextScroll = (snapshot: CellTextSnapshot, offset: CellPoint): CellPoint => {
+  const { width, height } = measureCellText(snapshot);
+  return boundScrollOffset(offset, {
+    x: Math.max(0, width - (snapshot.viewport?.columns ?? 20)),
+    y: Math.max(0, height - (snapshot.viewport?.rows ?? 1)),
+  });
 };
 
 export class CellTextEditor {
@@ -461,9 +470,9 @@ export class CellTextEditor {
 
   #changed(reveal: boolean, increment = true): CellTextSnapshot {
     if (increment) this.#revision += 1;
-    const extent = measureCellText(this.snapshot());
-    this.#scrollX = Math.max(0, Math.min(this.#scrollX, extent.width - this.#viewport.columns));
-    this.#scrollY = Math.max(0, Math.min(this.#scrollY, extent.height - this.#viewport.rows));
+    const { x, y } = clampCellTextScroll(this.snapshot(), { x: this.#scrollX, y: this.#scrollY });
+    this.#scrollX = x;
+    this.#scrollY = y;
     if (reveal) this.#revealCaret();
     return this.snapshot();
   }

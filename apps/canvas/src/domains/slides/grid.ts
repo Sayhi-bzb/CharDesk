@@ -18,6 +18,11 @@ export const isSlidePointInBounds = (point: Point, size: SlideSize) =>
   point.y >= 0 &&
   point.y < size.rows;
 
+export const clampSlidePoint = (point: Point, size: SlideSize): Point => ({
+  x: Math.min(size.columns - 1, Math.max(0, point.x)),
+  y: Math.min(size.rows - 1, Math.max(0, point.y)),
+});
+
 export const isSlideCellInBounds = (
   point: Point,
   cell: Pick<GridCell, "char">,

@@ -1,13 +1,15 @@
 import type { AgentToolDefinition, AgentToolExecutionContext } from './types.ts';
 import { newAsyncContext, type QuickJSHandle } from 'quickjs-emscripten';
 import { CANVAS_CODE_TOOL, CANVAS_CODE_TOOL_NAME } from './definitions.ts';
-import { validateCanvasToolInput } from './index.ts';
-import { isCanvasReadViewport, type CanvasReadViewport } from '@chardesk/editor-core/viewport';
-import { canvasScriptRegions } from './contracts.mjs';
+import { inputContractFailure } from './inputContractFailure.ts';
+import { canvasRecoveryProperties, type CanvasRecovery } from './contracts.mjs';
+import { isCanvasReadViewport } from '@chardesk/editor-core/viewport';
+import { invalidCanvasBounds, normalizeCanvasRegionInput } from './regionInput.ts';
 
 type Capability = (input: Record<string, unknown>) => Promise<unknown>;
 export type CanvasCodeDependencies = Readonly<{
   clipboard?: { readText(): Promise<string>; writeText(text: string): Promise<void> };
+  onClipboardWrite?: () => void;
   read: AgentToolDefinition;
   search: AgentToolDefinition;
   write: AgentToolDefinition;
@@ -26,8 +28,21 @@ export type CanvasCodeDependencies = Readonly<{
 }>;
 
 const SCRIPT_FILE = 'chardesk-canvas-code.js';
+const canvasRecovery = (record: Record<string, unknown>): CanvasRecovery => {
+  const details: CanvasRecovery = {};
+  for (const key of Object.keys(canvasRecoveryProperties) as (keyof CanvasRecovery)[]) {
+    const value = record[key];
+    if (key === 'nextViewport') {
+      if (isCanvasReadViewport(value)) details[key] = value;
+    } else if (key === 'fields') {
+      if (Array.isArray(value) && value.every(field => typeof field === 'string')) details[key] = value;
+    } else if (typeof value === 'string') details[key] = value;
+  }
+  return details;
+};
+
 class CanvasCodeScriptError extends Error {
-  readonly diagnostic: {
+  readonly diagnostic: CanvasRecovery & {
     name: string;
     message: string;
     code?: string;
@@ -54,6 +69,7 @@ class CanvasCodeScriptError extends Error {
       .filter((frame) => frame.line > 0 && frame.line <= scriptLines)
       .slice(0, 20);
     this.diagnostic = {
+      ...canvasRecovery(record),
       name: typeof record.name === 'string' ? record.name : 'ThrownValue',
       message,
       ...(typeof record.code === 'string' ? { code: record.code } : {}),
@@ -126,11 +142,11 @@ const errorResult = (code: string, message: string) => ({ ok: false, code, messa
 
 class CanvasCapabilityError extends Error {
   readonly code: string;
-  readonly nextViewport?: CanvasReadViewport;
-  constructor(code: string, message: string, nextViewport?: CanvasReadViewport) {
+  readonly recovery: CanvasRecovery;
+  constructor(code: string, message: string, recovery: CanvasRecovery = {}) {
     super(message);
     this.code = code;
-    this.nextViewport = nextViewport;
+    this.recovery = recovery;
   }
 }
 
@@ -261,6 +277,7 @@ export const createCanvasCodeTool = (
         (left, right) => persistenceRank[right] - persistenceRank[left]
       )[0];
     const checkBudget = () => {
+      executionContext?.signal?.throwIfAborted();
       operations += 1;
       if (operations > MAX_OPERATIONS) throw new Error('Canvas code operation limit exceeded.');
       if (performance.now() - executionStarted > timeoutMs)
@@ -268,16 +285,12 @@ export const createCanvasCodeTool = (
     };
     let undone = false;
     const checkedInput = (name: string, raw: Record<string, unknown>) => {
-      const region = canvasScriptRegions[name];
-      if (region && raw.bounds !== undefined) {
-        const { bounds, ...rest } = raw;
-        if (!isCanvasReadViewport(bounds) || region.some(key => rest[key] !== undefined)) {
-          throw new CanvasCapabilityError('invalid_input', `Use valid bounds [x,y,width,height] or ${region.join(' and ')}.`);
-        }
-        const [x, y, width, height] = bounds;
-        raw = region.length === 1 ? { ...rest, viewport: bounds } : { ...rest, at: [x, y], size: [width, height] };
+      const normalized = normalizeCanvasRegionInput(name, raw);
+      if (!normalized) {
+        const { code, message, fields } = invalidCanvasBounds(name, raw);
+        throw new CanvasCapabilityError(code, message, { fields });
       }
-      const next = canvasId && raw.canvasId === undefined ? { ...raw, canvasId } : raw;
+      const next = canvasId && normalized.canvasId === undefined ? { ...normalized, canvasId } : normalized;
       if ((mode === 'apply' || dependencies.draft) && next.canvasId !== undefined && next.canvasId !== canvasId) {
         throw new CanvasCapabilityError('invalid_input', 'A Code call may target only one Canvas.');
       }
@@ -292,9 +305,8 @@ export const createCanvasCodeTool = (
           throw new CanvasCapabilityError('permission_denied', error instanceof Error ? error.message : 'Canvas permission denied.');
         }
       }
-      if (validateCanvasToolInput(name, next) === false) {
-        throw new CanvasCapabilityError('invalid_input', 'Parameters do not match the Canvas operation contract.');
-      }
+      const invalid = inputContractFailure(name, next);
+      if (invalid) throw new CanvasCapabilityError(invalid.code, invalid.message, { fields: invalid.fields });
       return next;
     };
     const call = async (tool: AgentToolDefinition, input: Record<string, unknown>) => {
@@ -307,7 +319,7 @@ export const createCanvasCodeTool = (
         throw new CanvasCapabilityError(
           'code' in result && typeof result.code === 'string' ? result.code : 'operation_failed',
           'message' in result ? String(result.message) : 'Canvas operation failed.',
-          'nextViewport' in result && isCanvasReadViewport(result.nextViewport) ? result.nextViewport : undefined,
+          canvasRecovery(result as Record<string, unknown>),
         );
       }
       if (dependencies.draft && result && typeof result === 'object' && !Array.isArray(result)) {
@@ -343,7 +355,7 @@ export const createCanvasCodeTool = (
     const manage = async (raw: Record<string, unknown>) => {
       checkBudget();
       const input = checkedInput(dependencies.manage.name, raw);
-      if (raw.action !== 'list' && raw.action !== 'list_pages' && (mode === 'preview' || dependencies.draft))
+      if (raw.action !== 'list' && raw.action !== 'list_pages')
         throw new CanvasCapabilityError('unsupported_capability', 'Run Canvas lifecycle changes outside Code Mode.');
       return call(dependencies.manage, input);
     };
@@ -374,6 +386,7 @@ export const createCanvasCodeTool = (
     const pendingHostCalls = new Set<Promise<void>>();
     const deferreds: ReturnType<QuickJSContext['newPromise']>[] = [];
     try {
+      executionContext?.signal?.throwIfAborted();
       try {
         await awaitWithTimeout(
           warmCanvasCodeRuntime(),
@@ -388,7 +401,7 @@ export const createCanvasCodeTool = (
       qjsContext.runtime.setMemoryLimit(32 * 1024 * 1024);
       qjsContext.runtime.setMaxStackSize(512 * 1024);
       qjsContext.runtime.setInterruptHandler(
-        () => performance.now() - executionStarted > timeoutMs
+        () => executionContext?.signal?.aborted === true || performance.now() - executionStarted > timeoutMs
       );
       const bridge = (invokeCapability: () => Promise<unknown>) => {
         const deferred = qjsContext.newPromise();
@@ -414,10 +427,13 @@ export const createCanvasCodeTool = (
               const code = qjsContext.newString(error instanceof CanvasCapabilityError ? error.code : 'operation_failed');
               qjsContext.setProp(value, 'code', code);
               code.dispose();
-              if (error instanceof CanvasCapabilityError && error.nextViewport) {
-                const viewport = nativeToQuickJS(qjsContext, error.nextViewport);
-                qjsContext.setProp(value, 'nextViewport', viewport);
-                viewport.dispose();
+              if (error instanceof CanvasCapabilityError) {
+                for (const [key, field] of Object.entries(error.recovery)) {
+                  if (field === undefined) continue;
+                  const handle = nativeToQuickJS(qjsContext, field);
+                  qjsContext.setProp(value, key, handle);
+                  handle.dispose();
+                }
               }
               const phase = qjsContext.newString('capability');
               qjsContext.setProp(value, 'phase', phase);
@@ -464,6 +480,7 @@ export const createCanvasCodeTool = (
           if (mode === 'preview') return { preview: true, text };
           if (!dependencies.clipboard) throw new CanvasCapabilityError('unsupported_capability', 'Clipboard is unavailable.');
           clipboardWriteStarted = true;
+          dependencies.onClipboardWrite?.();
           await dependencies.clipboard.writeText(text);
           return { written: true };
         });
@@ -577,6 +594,7 @@ const canvas = Object.freeze({ read, search: async (input = {}) => await __searc
             (dumped as { type?: string }).type === 'pending')) &&
         performance.now() - executionStarted <= timeoutMs
       ) {
+        executionContext?.signal?.throwIfAborted();
         if (bridgeFailure) throw bridgeFailure;
         const jobs = qjsContext.runtime.executePendingJobs(-1);
         if (jobs.error) {
@@ -611,6 +629,7 @@ const canvas = Object.freeze({ read, search: async (input = {}) => await __searc
       const result = serializable(rawResult);
       truncated = result.truncated;
       if (bridgeFailure) throw bridgeFailure;
+      executionContext?.signal?.throwIfAborted();
       const receipt = checkpoint?.commit();
       committedOperationId = receipt ? receipt.operationId : writes > 0 ? operationId : undefined;
       return {
@@ -649,8 +668,8 @@ const canvas = Object.freeze({ read, search: async (input = {}) => await __searc
       }
       return {
         ...errorResult(
-          'execution_failed',
-          error instanceof Error ? error.message : 'Canvas code failed.'
+          executionContext?.signal?.aborted ? 'request_cancelled' : 'execution_failed',
+          executionContext?.signal?.aborted ? 'Canvas Code cancelled.' : error instanceof Error ? error.message : 'Canvas code failed.'
         ),
         scriptHash,
         phase: error instanceof CanvasCodeScriptError ? error.phase : 'runtime',
@@ -665,7 +684,7 @@ const canvas = Object.freeze({ read, search: async (input = {}) => await __searc
         operations,
         writes,
         mutationState:
-          clipboardWriteStarted || (!dependencies.draft && (pendingHostCalls.size > 0 || (mode === 'apply' && writes > 0)))
+          clipboardWriteStarted || (!dependencies.draft && (pendingHostCalls.size > 0 || undone || (mode === 'apply' && writes > 0)))
             ? 'inspect'
             : mode === 'preview' && writes > 0
               ? 'preview'

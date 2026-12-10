@@ -127,6 +127,7 @@
       "project": ["src/**/*.{ts,tsx}", "*.config.ts"]
     },
     "apps/cell-ui": {
+      "playwright": false,
       "entry": ["src/main.tsx", "src/component-props.typecheck.ts", "src/**/*.test.ts", "src/**/*.dom.test.tsx", "e2e/**/*.ts", "functions/**/*.ts", "*.config.ts"],
       "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "functions/**/*.ts", "*.config.ts"]
     },

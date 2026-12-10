@@ -108,7 +108,7 @@ test('guide tabs, row scrolling and contextual descriptions share the panel inpu
     const app = f.surface.panelTabControls[2]!;
     await f.setup.mockMouse.click(app.x + 1, app.y);
     expect(f.surface.panel?.selectedTab).toBe(2);
-    expect(f.surface.panel?.items).toContain('Sessions');
+    expect(f.surface.panel?.items).toContain('Canvas');
     f.setup.mockInput.pressTab();
     await f.setup.renderOnce();
     const layout = f.surface.panelLayout;

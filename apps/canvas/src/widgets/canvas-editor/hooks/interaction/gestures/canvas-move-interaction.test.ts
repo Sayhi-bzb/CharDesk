@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { resolveCanvasMoveDecision } from "@/widgets/canvas-editor/hooks/interaction/gestures/moveInteraction";
 import type { CanvasLinkHit } from "@/widgets/canvas-editor/hooks/interaction/core/linkHitTesting";
+import { createCanvasMoveRouteHandler } from "./moveExecution";
 
 const linkHit: CanvasLinkHit = {
   y: 2,
@@ -61,4 +62,23 @@ describe("canvas move interaction decisions", () => {
     });
   });
 
+  it("resolves and applies the unsnapped eraser hover point", () => {
+    const setHoveredGrid = vi.fn();
+    const route = createCanvasMoveRouteHandler({
+      updateColorPickerHover: vi.fn(), updateLinkHover: vi.fn(), setHoveredGrid, setCursor: vi.fn(),
+    });
+    const eraserHoverPoint = { x: 4, y: 4 };
+    const resolveMoveContext = vi.fn(() => ({ point: baseInput.point, linkHit, eraserHoverPoint }));
+    route({
+      hasColorPickerTarget: false,
+      tool: "eraser",
+      clientPoint: { x: 34, y: 45 },
+      resolveMoveContext,
+      staticRangeMoveHit: false,
+    });
+    expect(resolveMoveContext).toHaveBeenCalledExactlyOnceWith({
+      clientPoint: { x: 34, y: 45 }, shouldResolveEraserHoverPoint: true,
+    });
+    expect(setHoveredGrid).toHaveBeenCalledExactlyOnceWith(eraserHoverPoint);
+  });
 });

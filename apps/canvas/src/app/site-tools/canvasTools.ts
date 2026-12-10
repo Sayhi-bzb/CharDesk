@@ -1,4 +1,5 @@
 import { parseCanvasReadRequest, readCanvasSurface, INVALID_CANVAS_READ } from "@chardesk/canvas-capabilities/read";
+import { canvasFailure, canvasManageListingOutputSchema, canvasManageListingSchema, type CanvasRecovery } from "@chardesk/canvas-capabilities/contracts";
 import { isCanvasSearchContext, searchCanvasWithContext } from "@chardesk/canvas-capabilities/search";
 import { renderBrowserReadImage } from "./canvasReadImage";
 import { projectWelcomeSurface } from '@/shared/canvas-appearance/welcome';
@@ -12,8 +13,9 @@ import { CHARDESK_CONTENT_THEMES } from "@chardesk/rendering/theme";
 import { COLOR_PRIMARY_TEXT } from "@/shared/lib/constants";
 import { measureCanvasMutationImpact, prepareCanvasErase, prepareCanvasRowsWrite, type CanvasMutationImpact, type CanvasStrokeStyle } from "@/domains/canvas/public";
 import { captureCanvasAgentMutation } from "../canvasActivity";
+import { CanvasVersionConflict } from '@chardesk/editor-core/contentVersion';
 
-import { CANVAS_READ_TOOL, CANVAS_WRITE_TOOL, CANVAS_SEARCH_TOOL, CANVAS_MANAGE_TOOL, CANVAS_ERASE_TOOL, CANVAS_FILL_TOOL } from "./canvasToolDefinitions";
+import { CANVAS_READ_TOOL, CANVAS_WRITE_TOOL, CANVAS_SEARCH_TOOL, CANVAS_MANAGE_TOOL, CANVAS_ERASE_TOOL, CANVAS_FILL_TOOL, CANVAS_UNDO_TOOL } from "./canvasToolDefinitions";
 export { CANVAS_READ_TOOL_NAME, CANVAS_WRITE_TOOL_NAME, CANVAS_SEARCH_TOOL_NAME, CANVAS_MANAGE_TOOL_NAME, CANVAS_ERASE_TOOL_NAME, CANVAS_FILL_TOOL_NAME, CANVAS_UNDO_TOOL_NAME } from "./canvasToolDefinitions";
 
 type CanvasTargetHost = Pick<CanvasRuntime, "getState">;
@@ -29,15 +31,16 @@ const resolveCanvasTarget = (canvas: CanvasTargetHost, input: { canvasId?: unkno
 
 const targetOutput = (target: { id: string; explicit: boolean }) => target.explicit ? { canvasId: target.id } : {};
 
-const createMutationOperationId = () => `op-${globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+export const canvasAddress = (canvasId: string, pageId?: string) => ({
+  canvasId, ...(pageId ? { pageId } : {}),
+});
 
-const beginMutation = (canvas: CanvasMutationHost, target: { id: string }, pageId?: string, context?: AgentToolExecutionContext) => {
-  if (context?.history === "inherit") return { operationId: undefined, checkpoint: undefined };
-  const beginCheckpoint = canvas.commands.history?.beginCheckpoint;
-  if (!beginCheckpoint) return { operationId: undefined, checkpoint: undefined };
-  const operationId = createMutationOperationId();
-  return { operationId, checkpoint: beginCheckpoint(operationId, target.id, pageId) };
-};
+export const canvasVersionConflict = (error: CanvasVersionConflict, target?: CanvasRecovery) =>
+  canvasFailure(error.code, error.message, {
+    canvasId: error.documentId, ...target, baseVersion: error.baseVersion, currentVersion: error.currentVersion,
+  });
+
+const createMutationOperationId = () => `op-${globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
 
 const mutationChanged = (result: { writtenCells?: number } | null | undefined, impact: CanvasMutationImpact, styledCells = 0) =>
   Boolean((result?.writtenCells ?? 0) > 0 || styledCells > 0 || impact.overwrittenCells > 0 || impact.clearedCells > 0 || impact.styledCells > 0);
@@ -65,6 +68,7 @@ const canonicalizeDefaultForeground = <T extends { kind: string }>(
 type CanvasPersistenceHost = {
   persistence?: unknown;
   flushPersistence?: (sessionId?: string) => Promise<void>;
+  flushDocumentPersistence?: (sessionId: string) => Promise<string | null>;
 };
 type CanvasHistoryHost = {
   beginCheckpoint?: (operationId?: string, canvasId?: string, pageId?: string) => { commit: (() => void) | (() => { changed: boolean; operationId?: string }); cancel: () => void };
@@ -74,10 +78,59 @@ export type CanvasPromotionHost = {
   commands?: { sessions?: Pick<CanvasRuntime["commands"]["sessions"], "promoteEphemeral"> };
 };
 type CanvasMutationHost = Pick<CanvasRuntime, "ready" | "getState" | "materializeSession"> &
-  CanvasPersistenceHost & CanvasPromotionHost & { commands: { history?: CanvasHistoryHost } };
+  CanvasPersistenceHost & CanvasPromotionHost & {
+    documents?: Pick<CanvasRuntime['documents'], 'getContentVersion' | 'assertContentVersion' | 'getDocumentAddress'> &
+      Partial<Pick<CanvasRuntime['documents'], 'canUndoOperationAt'>>;
+    commands: { history?: CanvasHistoryHost };
+  };
+
+const assertMutationVersion = (canvas: CanvasMutationHost, id: string, baseVersion: unknown, observed?: string) => {
+  if (typeof baseVersion !== 'string') return;
+  if (observed !== undefined && baseVersion !== observed) throw new CanvasVersionConflict(id, baseVersion, observed);
+  if (canvas.documents) canvas.documents.assertContentVersion(id, baseVersion);
+  else if (observed === undefined) throw new Error('This Canvas cannot verify a content version.');
+};
+
+const mutationVersion = (canvas: CanvasMutationHost, id: string) => {
+  const version = canvas.documents?.getContentVersion(id);
+  return version ? { version } : {};
+};
+
+const commitCanvasMutation = <T extends { writtenCells?: number } | null | undefined>(
+  canvas: CanvasMutationHost,
+  canvasId: string,
+  pageId: string | undefined,
+  context: AgentToolExecutionContext | undefined,
+  apply: () => T,
+  missingResultError?: string,
+) => {
+  const history = context?.history === "inherit" ? undefined : canvas.commands.history;
+  const operationId = history?.beginCheckpoint ? createMutationOperationId() : undefined;
+  const checkpoint = history?.beginCheckpoint?.(operationId, canvasId, pageId);
+  try {
+    const result = captureCanvasAgentMutation(canvas, apply);
+    if (!result && missingResultError) throw new Error(missingResultError);
+    const receipt = checkpoint?.commit();
+    return { result, version: mutationVersion(canvas, canvasId), receipt, operationId };
+  } catch (error) {
+    checkpoint?.cancel();
+    throw error;
+  }
+};
+
+export const retainedCanvasOperation = (canvas: Pick<CanvasMutationHost, 'documents'>,
+  canvasId: string, pageId: string | undefined, operationId: string | undefined) => {
+  if (!operationId) return {};
+  if (canvas.documents?.canUndoOperationAt) {
+    const address = canvas.documents.getDocumentAddress(canvasId, pageId);
+    if (!address || !canvas.documents.canUndoOperationAt(address, operationId)) return {};
+  }
+  return { operationId };
+};
 type CanvasPersistenceResult = {
   persisted: boolean;
   persistence: "saved" | "pending" | "failed" | "unavailable";
+  persistedVersion?: string;
   persistenceError?: string;
 };
 export const promoteCanvasMutationTarget = (
@@ -101,15 +154,21 @@ const mutationPageSize = (snapshot: NonNullable<Awaited<ReturnType<CanvasRuntime
   snapshot.slideDeck?.slides.find(({ id }) => id === snapshot.pageId)?.size;
 
 export const confirmCanvasPersistence = async (canvas: CanvasPersistenceHost, canvasId: string): Promise<CanvasPersistenceResult> => {
-  if (!canvas.persistence || !canvas.flushPersistence) return { persisted: false, persistence: "unavailable" };
+  if (!canvas.persistence || (!canvas.flushDocumentPersistence && !canvas.flushPersistence))
+    return { persisted: false, persistence: "unavailable" };
   try {
-    await canvas.flushPersistence(canvasId);
+    if (canvas.flushDocumentPersistence) {
+      const persistedVersion = await canvas.flushDocumentPersistence(canvasId);
+      return persistedVersion ? { persisted: true, persistence: "saved", persistedVersion }
+        : { persisted: false, persistence: "unavailable" };
+    }
+    await canvas.flushPersistence?.(canvasId);
     return { persisted: true, persistence: "saved" };
   } catch (error) {
     return {
       persisted: false,
       persistence: error instanceof CanvasPersistenceTimeoutError ? "pending" : "failed",
-      ...(error instanceof CanvasPersistenceTimeoutError ? { persistenceError: error.message } : { persistenceError: error instanceof Error ? error.message : "Canvas persistence is pending." }),
+      persistenceError: error instanceof Error ? error.message : "Canvas persistence failed.",
     };
   }
 };
@@ -127,6 +186,8 @@ export const createCanvasManageTool = (
   readOnly = false,
 ): AgentToolDefinition => ({
   ...CANVAS_MANAGE_TOOL,
+  ...(readOnly ? { description: "List Canvases or pages in a Slide Canvas.",
+    inputSchema: canvasManageListingSchema, outputSchema: canvasManageListingOutputSchema } : {}),
   readOnly,
   execute: async (input) => {
     if (!Object.keys(input).every((key) => ["action", "canvasId", "name", "mode", "includeArchived", "pageId", "afterPageId", "index"].includes(key))
@@ -165,36 +226,37 @@ export const createCanvasManageTool = (
           : await canvas.materializeSession?.(target.id);
         const deck = snapshot?.slideDeck;
         if (!deck) return { ok: false, code: "invalid_input", message: "Page actions require a Slide Canvas." };
-        const pages = () => deck.slides.map((page, index) => ({ pageId: page.id, name: page.name, index, size: [page.size.columns, page.size.rows], active: page.id === deck.activeSlideId }));
-        if (input.action === "list_pages") return { ...targetOutput(target), pages: pages() };
-        if (target.id !== state.activeCanvasId || !canvas.commands.slides) return { ok: false, code: "canvas_not_active", message: "Slide page mutations require the active Slide Canvas." };
+        if (input.action === "list_pages") {
+          const pages = deck.slides.map((page, index) => ({ pageId: page.id, name: page.name, index, size: [page.size.columns, page.size.rows], active: page.id === deck.activeSlideId }));
+          return { canvasId: target.id, pages };
+        }
+        const slides = canvas.commands.slides;
+        if (target.id !== state.activeCanvasId || !slides)
+          return canvasFailure("canvas_not_active", "Slide page mutations require the active Slide Canvas.", { canvasId: target.id });
         if (input.action === "create_page") {
           if (input.name !== undefined && (typeof input.name !== "string" || !input.name.trim())) return { ok: false, code: "invalid_input", message: "name must be non-blank." };
-          const before = new Set(deck.slides.map((page) => page.id));
-          canvas.commands.slides.addWithOptions(input.name as string | undefined, input.afterPageId as string | undefined, false);
-          const next = canvas.getState().slideDeck;
-          const created = next?.slides.find((page) => !before.has(page.id));
-          if (!created) return { ok: false, code: "page_create_failed", message: "Unable to create Slide page." };
-          const persisted = await confirmCanvasPersistence(canvas, target.id);
-          const index = next!.slides.findIndex((page) => page.id === created.id);
-          return { ...targetOutput(target), pageId: created.id, name: created.name, index, size: [created.size.columns, created.size.rows], active: created.id === next!.activeSlideId, ...persisted };
+          const created = slides.addWithOptions(input.name as string | undefined, input.afterPageId as string | undefined, false);
+          if (!created) return canvasFailure("page_create_failed", "Unable to create Slide page.", { canvasId: target.id });
+          return { ...created, ...await confirmCanvasPersistence(canvas, created.canvasId) };
         }
         if (typeof input.pageId !== "string" || !input.pageId) return { ok: false, code: "invalid_input", message: "pageId is required for this page action." };
-        const page = deck.slides.find(({ id }) => id === input.pageId);
-        if (!page) return { ok: false, code: "page_not_found", message: "Slide page not found." };
+        const address = canvasAddress(target.id, input.pageId);
+        if (!deck.slides.some(({ id }) => id === input.pageId)) return canvasFailure("page_not_found", "Slide page not found.", address);
+        let receipt: ReturnType<typeof slides.rename> | ReturnType<typeof slides.remove>;
         if (input.action === "rename_page") {
           if (typeof input.name !== "string" || !input.name.trim()) return { ok: false, code: "invalid_input", message: "name must be non-blank." };
-          canvas.commands.slides.rename(input.pageId, input.name);
-        } else if (input.action === "duplicate_page") canvas.commands.slides.duplicate(input.pageId);
-        else if (input.action === "delete_page") canvas.commands.slides.remove(input.pageId);
-        else if (input.action === "reorder_page") {
+          receipt = slides.rename(input.pageId, input.name);
+        } else if (input.action === "duplicate_page") {
+          receipt = slides.duplicate(input.pageId);
+        } else if (input.action === "delete_page") {
+          if (deck.slides.length === 1) return canvasFailure("last_slide", "A Slide Canvas must keep at least one page.", address);
+          receipt = slides.remove(input.pageId);
+        } else {
           if (!Number.isSafeInteger(input.index) || (input.index as number) < 0) return { ok: false, code: "invalid_input", message: "index must be a non-negative safe integer." };
-          canvas.commands.slides.move(input.pageId, input.index as number);
+          receipt = slides.move(input.pageId, input.index as number);
         }
-        const persisted = await confirmCanvasPersistence(canvas, target.id);
-        const next = canvas.getState().slideDeck;
-        const changed = next?.slides.find(({ id }) => id === input.pageId);
-        return { ...targetOutput(target), ...(changed ? { pageId: changed.id, name: changed.name, index: next!.slides.findIndex(({ id }) => id === changed.id), size: [changed.size.columns, changed.size.rows], active: changed.id === next!.activeSlideId } : { pageId: input.pageId, deleted: true }), ...persisted };
+        if (!receipt) return canvasFailure("page_operation_failed", "Unable to apply the Slide page action.", address);
+        return { ...receipt, ...await confirmCanvasPersistence(canvas, receipt.canvasId) };
       }
       if (input.action === "create") {
         if (input.name !== undefined && (typeof input.name !== "string" || !input.name.trim())) return { ok: false, code: "invalid_input", message: "name must be non-blank." };
@@ -220,11 +282,11 @@ export const createCanvasManageTool = (
         if (isSourceBackedCanvasSession(session)) return { ok: false, code: "permission_denied", message: "Source-backed Canvas names are managed by their source." };
         canvas.commands.sessions.rename(session.id, input.name);
         const persisted = await confirmCanvasPersistence(canvas, session.id);
-        return { ...targetOutput(target), name: input.name.trim(), mode: session.mode, archived: session.archived === true, ...persisted };
+        return { canvasId: target.id, name: input.name.trim(), mode: session.mode, archived: session.archived === true, ...persisted };
       }
       if (!canvas.commands.sessions.archive(session.id)) return { ok: false, code: "archive_failed", message: "Canvas cannot be archived." };
       const persisted = await confirmCanvasPersistence(canvas, session.id);
-      return { ...targetOutput(target), archived: true, ...persisted };
+      return { canvasId: target.id, archived: true, ...persisted };
     } catch { return { ok: false, code: "canvas_not_ready", message: "Unable to manage Canvases." }; }
   },
 });
@@ -261,7 +323,8 @@ export const createCanvasSearchTool = (
       return { ok: false, code: "canvas_not_ready", message: "Unable to read the Canvas content." };
     }
     try {
-      return { ...targetOutput(target), ...(snapshot.pageId ? { pageId: snapshot.pageId } : {}), ...searchCanvasWithContext(snapshot.surface, input.query, { ...options, context: input.context }) };
+      return { ...canvasAddress(target.id, snapshot.pageId), version: snapshot.version ?? null,
+        ...searchCanvasWithContext(snapshot.surface, input.query, { ...options, context: input.context }) };
     } catch (error) {
       if (error instanceof CanvasSearchError) return { ok: false, code: error.code, message: error.message };
       return { ok: false, code: "search_failed", message: "Unable to search Canvas content." };
@@ -278,7 +341,7 @@ export const createCanvasEraseTool = (
   execute: async (input, context) => {
     const at = input.at;
     const size = input.size;
-    if (Object.keys(input).some((key) => !["canvasId", "pageId", "at", "size"].includes(key))
+    if (Object.keys(input).some((key) => !["canvasId", "pageId", "at", "size", "baseVersion"].includes(key))
       || !Array.isArray(at) || at.length !== 2 || !at.every(Number.isSafeInteger)
       || !Array.isArray(size) || size.length !== 2 || !size.every((value) => Number.isSafeInteger(value) && value > 0)
       || (input.pageId !== undefined && (typeof input.pageId !== "string" || input.pageId.length === 0))) {
@@ -286,11 +349,12 @@ export const createCanvasEraseTool = (
     }
     const target = resolveCanvasTarget(canvas, input);
     if ("error" in target) return { ok: false, code: target.error, message: target.error === "canvas_not_found" ? "Canvas not found." : "Open a Canvas first." };
-    let mutation: ReturnType<typeof beginMutation> | undefined;
+    let pageId = input.pageId as string | undefined;
     try {
       await canvas.ready;
       const snapshot = await canvas.materializeSession(target.id, input.pageId as string | undefined);
       if (!snapshot) return { ok: false, code: "canvas_not_ready", message: "The target Canvas content is not ready." };
+      pageId = snapshot.pageId ?? pageId;
       const state = canvas.getState();
       const session = state.canvasSessions.find(({ id }) => id === target.id);
       if (session?.migrationPending) return { ok: false, code: "canvas_not_ready", message: "Wait for this Canvas migration to finish before erasing." };
@@ -298,24 +362,26 @@ export const createCanvasEraseTool = (
       const point = { x: at[0]!, y: at[1]! };
       const prepared = prepareCanvasErase(point, [size[0]!, size[1]!]);
       const impact = measureCanvasMutationImpact(snapshot.surface, prepared.patch);
+      assertMutationVersion(canvas, target.id, input.baseVersion ?? snapshot.version, snapshot.version);
+      if (context?.signal?.aborted)
+        return canvasFailure("request_cancelled", "Canvas erase cancelled before execution.", canvasAddress(target.id, snapshot.pageId));
       const destination = promoteCanvasMutationTarget(canvas, target, session, prepared.bounds, mutationPageSize(snapshot));
-      const active = target.id === state.activeCanvasId;
-      mutation = beginMutation(canvas, destination, input.pageId as string | undefined, context);
-      const result = captureCanvasAgentMutation(canvas, () => active && input.pageId === undefined
-        ? canvas.commands.text.eraseAt?.(point, [size[0]!, size[1]!])
-        : canvas.commands.text.eraseAtSession?.(destination.id, point, [size[0]!, size[1]!], input.pageId as string | undefined));
-      if (!active && !result) {
-        mutation.checkpoint?.cancel();
-        return { ok: false, code: "erase_failed", message: "Targeted Canvas erases are unavailable on this host." };
-      }
+      const active = target.id === state.activeCanvasId && input.pageId === undefined &&
+        (!pageId || pageId === state.slideDeck?.activeSlideId);
+      const { result, version, receipt, operationId: candidateOperationId } = commitCanvasMutation(
+        canvas, destination.id, pageId, context,
+        () => active
+          ? canvas.commands.text.eraseAt?.(point, [size[0]!, size[1]!])
+          : canvas.commands.text.eraseAtSession?.(destination.id, point, [size[0]!, size[1]!], pageId),
+        active ? undefined : "Targeted Canvas erases are unavailable on this host.",
+      );
       const persisted = await confirmCanvasPersistence(canvas, destination.id);
-      const receipt = mutation.checkpoint?.commit();
       const changed = receipt ? receipt.changed : mutationChanged(result, impact);
-      const operationId = receipt ? receipt.operationId : changed ? mutation.operationId : undefined;
+      const operationId = receipt ? receipt.operationId : changed ? candidateOperationId : undefined;
       const bounds = impact.clearedBounds ?? result?.bounds ?? [point.x, point.y, size[0]!, size[1]!] as [number, number, number, number];
-      return { ...targetOutput(destination), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, bounds, erasedCells: impact.clearedCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
+      return { ...canvasAddress(destination.id, pageId), ...version, ...persisted, bounds, erasedCells: impact.clearedCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...retainedCanvasOperation(canvas, destination.id, pageId, operationId) };
     } catch (error) {
-      mutation?.checkpoint?.cancel();
+      if (error instanceof CanvasVersionConflict) return canvasVersionConflict(error, canvasAddress(target.id, pageId));
       return { ok: false, code: error instanceof CanvasWriteError ? error.code : "erase_failed", message: error instanceof Error ? error.message : "Unable to erase Canvas content." };
     }
   },
@@ -330,7 +396,7 @@ export const createCanvasFillTool = (
   execute: async (input, context) => {
     const at = input.at;
     const size = input.size;
-    if (Object.keys(input).some((key) => !["canvasId", "pageId", "at", "size", "style"].includes(key))
+    if (Object.keys(input).some((key) => !["canvasId", "pageId", "at", "size", "style", "baseVersion"].includes(key))
       || !Array.isArray(at) || at.length !== 2 || !at.every(Number.isSafeInteger)
       || !Array.isArray(size) || size.length !== 2 || !size.every((value) => Number.isSafeInteger(value) && value > 0)
       || !isCanvasStrokeStyle(input.style)
@@ -339,11 +405,12 @@ export const createCanvasFillTool = (
     }
     const target = resolveCanvasTarget(canvas, input);
     if ("error" in target) return { ok: false, code: target.error, message: target.error === "canvas_not_found" ? "Canvas not found." : "Open a Canvas first." };
-    let mutation: ReturnType<typeof beginMutation> | undefined;
+    let pageId = input.pageId as string | undefined;
     try {
       await canvas.ready;
       const snapshot = await canvas.materializeSession(target.id, input.pageId as string | undefined);
       if (!snapshot) return { ok: false, code: "canvas_not_ready", message: "The target Canvas content is not ready." };
+      pageId = snapshot.pageId ?? pageId;
       const state = canvas.getState();
       const session = state.canvasSessions.find(({ id }) => id === target.id);
       if (session?.migrationPending) return { ok: false, code: "canvas_not_ready", message: "Wait for this Canvas migration to finish before styling." };
@@ -352,28 +419,30 @@ export const createCanvasFillTool = (
       const style = input.style as CanvasStrokeStyle;
       const rows = fillRows(snapshot.surface, origin, [size[0]!,size[1]!], style);
       const prepared = prepareCanvasRowsWrite(origin, rows, "patch");
+      assertMutationVersion(canvas, target.id, input.baseVersion ?? snapshot.version, snapshot.version);
+      if (context?.signal?.aborted)
+        return canvasFailure("request_cancelled", "Canvas fill cancelled before execution.", canvasAddress(target.id, snapshot.pageId));
       const destination = promoteCanvasMutationTarget(canvas, target, session, prepared.bounds, mutationPageSize(snapshot));
-      const active = target.id === state.activeCanvasId;
-      mutation = beginMutation(canvas, destination, input.pageId as string | undefined, context);
-      const result = captureCanvasAgentMutation(canvas, () => active && input.pageId === undefined
-        ? canvas.commands.text.writeRowsAt(rows, origin, "patch")
-        : canvas.commands.text.writeRowsAtSession?.(destination.id, rows, origin, "patch", input.pageId as string | undefined));
-      if (!active && !result) {
-        mutation.checkpoint?.cancel();
-        return { ok: false, code: "fill_failed", message: "Targeted Canvas fills are unavailable on this host." };
-      }
+      const active = target.id === state.activeCanvasId && input.pageId === undefined &&
+        (!pageId || pageId === state.slideDeck?.activeSlideId);
+      const { result, version, receipt, operationId: candidateOperationId } = commitCanvasMutation(
+        canvas, destination.id, pageId, context,
+        () => active
+          ? canvas.commands.text.writeRowsAt(rows, origin, "patch")
+          : canvas.commands.text.writeRowsAtSession?.(destination.id, rows, origin, "patch", pageId),
+        active ? undefined : "Targeted Canvas fills are unavailable on this host.",
+      );
       const persisted = await confirmCanvasPersistence(canvas, destination.id);
-      const receipt = mutation.checkpoint?.commit();
       const impact: CanvasMutationImpact = {
         overwrittenCells: 0, overwrittenBounds: null, clearedCells: 0, clearedBounds: null,
         styledCells: result?.writtenCells ?? 0, styledBounds: prepared.bounds,
       };
       const changed = receipt ? receipt.changed : mutationChanged(result, impact);
-      const operationId = receipt ? receipt.operationId : changed ? mutation.operationId : undefined;
+      const operationId = receipt ? receipt.operationId : changed ? candidateOperationId : undefined;
       const bounds: [number, number, number, number] = [origin.x, origin.y, size[0]!, size[1]!];
-      return { ...targetOutput(destination), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, bounds, styledCells: impact.styledCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
+      return { ...canvasAddress(destination.id, pageId), ...version, ...persisted, bounds, styledCells: impact.styledCells, ...impactOutput(impact), ...(receipt ? { changed } : {}), ...retainedCanvasOperation(canvas, destination.id, pageId, operationId) };
     } catch (error) {
-      mutation?.checkpoint?.cancel();
+      if (error instanceof CanvasVersionConflict) return canvasVersionConflict(error, canvasAddress(target.id, pageId));
       return { ok: false, code: error instanceof CanvasWriteError ? error.code : "fill_failed", message: error instanceof Error ? error.message : "Unable to style Canvas content." };
     }
   },
@@ -382,16 +451,8 @@ export const createCanvasFillTool = (
 export const createCanvasUndoTool = (
   canvas: CanvasMutationHost,
 ): AgentToolDefinition => ({
-  name: "canvas_undo",
-  title: "Undo Canvas operation",
-  description: "Undo one latest Canvas mutation returned by a canvas_* tool or Canvas Code. Pass the returned operationId. Undo is scoped to the selected Canvas/page and is rejected when a later edit has already been made.",
-  readOnly: false,
-  inputSchema: { type: "object", properties: {
-    operationId: { type: "string", minLength: 1 },
-    canvasId: { type: "string", minLength: 1 },
-    pageId: { type: "string", minLength: 1 },
-  }, required: ["operationId"], additionalProperties: false },
-  execute: async (input) => {
+  ...CANVAS_UNDO_TOOL,
+  execute: async (input, context) => {
     if (Object.keys(input).some((key) => !["operationId", "canvasId", "pageId"].includes(key))
       || typeof input.operationId !== "string" || !input.operationId
       || (input.canvasId !== undefined && (typeof input.canvasId !== "string" || !input.canvasId))
@@ -404,10 +465,15 @@ export const createCanvasUndoTool = (
       await canvas.ready;
       const undoOperation = canvas.commands.history?.undoOperation;
       if (!undoOperation) return { ok: false, code: "undo_unavailable", message: "Canvas undo is unavailable on this host." };
-      const undone = undoOperation(input.operationId, target.id, input.pageId as string | undefined);
+      const slide = canvas.getState().canvasSessions?.find(({ id }) => id === target.id)?.mode === 'slide';
+      const pageId = (input.pageId as string | undefined) ?? (slide ? canvas.documents?.getDocumentAddress(target.id)?.pageId : undefined);
+      if (context?.signal?.aborted)
+        return canvasFailure("request_cancelled", "Canvas undo cancelled before execution.", canvasAddress(target.id, pageId));
+      const undone = undoOperation(input.operationId, target.id, pageId);
       if (!undone) return { ok: false, code: "operation_not_undoable", message: "The operation is no longer the latest edit on this Canvas/page." };
+      const version = mutationVersion(canvas, target.id);
       const persisted = await confirmCanvasPersistence(canvas, target.id);
-      return { ...targetOutput(target), ...(input.pageId ? { pageId: input.pageId } : {}), operationId: input.operationId, undone: true, ...persisted };
+      return { ...canvasAddress(target.id, pageId), ...version, operationId: input.operationId, undone: true, ...persisted };
     } catch {
       return { ok: false, code: "undo_failed", message: "Unable to undo the Canvas operation." };
     }
@@ -419,7 +485,7 @@ type CanvasWriteHost = CanvasMutationHost & {
 };
 
 const hasValidWriteTarget = (input: Record<string, unknown>): input is Record<string, unknown> & { at: [number, number]; canvasId?: unknown; pageId?: string } =>
-  Object.keys(input).every((key) => ["canvasId", "pageId", "at", "format", "writeMode", "content", "style"].includes(key))
+  Object.keys(input).every((key) => ["canvasId", "pageId", "at", "format", "writeMode", "content", "style", "baseVersion"].includes(key))
   && Array.isArray(input.at) && input.at.length === 2 && input.at.every(Number.isSafeInteger)
   && (input.pageId === undefined || (typeof input.pageId === "string" && input.pageId.length > 0));
 
@@ -463,12 +529,15 @@ export const createCanvasWriteTool = (
     const target = resolveCanvasTarget(canvas, input);
     if ("error" in target) return { ok: false, code: target.error, message: target.error === "canvas_not_found" ? "Canvas not found." : "Open a Canvas first." };
     const canvasId = target.id;
-    let mutation: ReturnType<typeof beginMutation> | undefined;
+    let pageId = input.pageId as string | undefined;
     try {
       const material = parseCanvasWriteMaterial(input);
       await canvas.ready;
       const snapshot = await canvas.materializeSession(canvasId, input.pageId);
       if (!snapshot) return { ok: false, code: "canvas_not_ready", message: "The target Canvas content is not ready." };
+      pageId = snapshot.pageId ?? pageId;
+      const baseVersion = input.baseVersion ?? snapshot.version;
+      assertMutationVersion(canvas, canvasId, baseVersion, snapshot.version);
       const state = canvas.getState();
       const session = state.canvasSessions.find(({ id }) => id === canvasId);
       if (session?.migrationPending) return { ok: false, code: "canvas_not_ready", message: "Wait for this Canvas migration to finish before writing." };
@@ -478,39 +547,40 @@ export const createCanvasWriteTool = (
       const preparation = prepareBrowserWrite(material, state.brushColor, rendering);
       const usedRenderer = preparation instanceof Promise;
       const { rows } = usedRenderer ? await preparation : preparation;
-      const latest = usedRenderer ? await canvas.materializeSession(canvasId, input.pageId) : snapshot;
+      const latest = usedRenderer ? await canvas.materializeSession(canvasId, pageId) : snapshot;
       if (!latest) return { ok: false, code: "canvas_not_ready", message: "The target Canvas content is not ready." };
       const current = canvas.getState();
       const currentSession = current.canvasSessions.find(({ id }) => id === canvasId);
-      if (usedRenderer && (!currentSession || currentSession.migrationPending || isSourceBackedCanvasSession(currentSession))) {
-        return { ok: false, code: currentSession?.migrationPending ? "canvas_not_ready" : "write_failed",
-          message: "The target Canvas changed during rendering." };
+      if (usedRenderer && (!currentSession || currentSession.migrationPending || isSourceBackedCanvasSession(currentSession)))
+        return canvasFailure(currentSession?.migrationPending ? "canvas_not_ready" : "target_changed",
+          "The target Canvas changed during rendering. Read the target again.", canvasAddress(canvasId, pageId));
+      if (usedRenderer && !target.explicit && input.pageId === undefined &&
+        (current.activeCanvasId !== canvasId || (pageId && current.slideDeck?.activeSlideId !== pageId))) {
+        return canvasFailure("target_changed", "The active Canvas or Slide changed during rendering. Read the target again.", canvasAddress(canvasId, pageId));
       }
-      if (usedRenderer && canvasId === state.activeCanvasId && input.pageId === undefined && (current.activeCanvasId !== canvasId || current.slideDeck?.activeSlideId !== state.slideDeck?.activeSlideId)) {
-        return { ok: false, code: "write_failed", message: "The active Canvas or Slide changed during rendering; nothing was written. Read the current target again." };
-      }
-      context?.signal?.throwIfAborted();
+      if (context?.signal?.aborted)
+        return canvasFailure("request_cancelled", "Canvas write cancelled before execution.", canvasAddress(canvasId, pageId));
       const position = { x: input.at[0], y: input.at[1] };
       const mode = material.writeMode;
       const prepared = prepareCanvasRowsWrite(position, rows, mode);
       const impact = measureCanvasMutationImpact(latest.surface, prepared.patch);
-      const useActive = canvasId === state.activeCanvasId && input.pageId === undefined;
+      const useActive = canvasId === current.activeCanvasId && input.pageId === undefined &&
+        (!pageId || pageId === current.slideDeck?.activeSlideId);
+      assertMutationVersion(canvas, canvasId, baseVersion, latest.version);
       const destination = promoteCanvasMutationTarget(canvas, target, currentSession, prepared.bounds, mutationPageSize(latest));
-      mutation = beginMutation(canvas, destination, input.pageId, context);
-      const result = captureCanvasAgentMutation(canvas, () => useActive
-        ? canvas.commands.text.writeRowsAt(rows, position, mode)
-        : canvas.commands.text.writeRowsAtSession?.(destination.id, rows, position, mode, input.pageId));
-      if (!useActive && !result) {
-        mutation.checkpoint?.cancel();
-        return { ok: false, code: "write_failed", message: "Targeted Canvas writes are unavailable on this host." };
-      }
+      const { result, version, receipt, operationId: candidateOperationId } = commitCanvasMutation(
+        canvas, destination.id, pageId, context,
+        () => useActive
+          ? canvas.commands.text.writeRowsAt(rows, position, mode)
+          : canvas.commands.text.writeRowsAtSession?.(destination.id, rows, position, mode, pageId),
+        useActive ? undefined : "Targeted Canvas writes are unavailable on this host.",
+      );
       const persisted = await confirmCanvasPersistence(canvas, destination.id);
-      const receipt = mutation.checkpoint?.commit();
       const changed = receipt ? receipt.changed : mutationChanged(result, impact);
-      const operationId = receipt ? receipt.operationId : changed ? mutation.operationId : undefined;
-      return { ...targetOutput(destination), ...(input.pageId ? { pageId: input.pageId } : {}), ...persisted, ...(result ?? { bounds: null, writtenCells: 0, skippedWhitespaceCells: 0 }), ...impactOutput(impact), ...(receipt ? { changed } : {}), ...(operationId ? { operationId } : {}) };
+      const operationId = receipt ? receipt.operationId : changed ? candidateOperationId : undefined;
+      return { ...canvasAddress(destination.id, pageId), ...version, ...persisted, ...(result ?? { bounds: null, writtenCells: 0, skippedWhitespaceCells: 0 }), ...impactOutput(impact), ...(receipt ? { changed } : {}), ...retainedCanvasOperation(canvas, destination.id, pageId, operationId) };
     } catch (error) {
-      mutation?.checkpoint?.cancel();
+      if (error instanceof CanvasVersionConflict) return canvasVersionConflict(error, canvasAddress(canvasId, pageId));
       return { ok: false, code: error instanceof CanvasWriteError ? error.code : "write_failed",
         message: error instanceof Error ? error.message : "Unable to write Canvas content." };
     }
@@ -560,12 +630,12 @@ export const createCanvasReadTool = (
     if (!request) return INVALID_CANVAS_READ;
     try {
       await canvas.ready;
-      const target = resolveCanvasTarget(canvas, input);
+      const target = resolveCanvasTarget(canvas, request);
       if ("error" in target) return { ok: false, code: target.error, message: target.error === "canvas_not_found" ? "Canvas not found." : "Open a Canvas first." };
       const canvasId = target.id;
-      const snapshot = input.pageId === undefined
+      const snapshot = request.pageId === undefined
         ? await canvas.materializeSession(canvasId)
-        : await canvas.materializeSession(canvasId, input.pageId as string);
+        : await canvas.materializeSession(canvasId, request.pageId);
       if (!snapshot) return { ok: false, code: "canvas_not_ready", message: "The Canvas content is not ready." };
       const theme = rendering.getContext().themeMode;
       const palette = rendering.getArtifactPalette?.() ?? { color: CHARDESK_CONTENT_THEMES[theme].foreground, background: CHARDESK_CONTENT_THEMES[theme].background };
@@ -573,7 +643,7 @@ export const createCanvasReadTool = (
         display: projectWelcomeSurface(snapshot.surface, palette),
         markdownBlocks: snapshot.markdownBlocks,
         origin: canvas.getReadViewportOrigin?.(canvasId, snapshot.pageId),
-        target: { ...targetOutput(target), ...(snapshot.pageId ? { pageId: snapshot.pageId } : {}) },
+        target: canvasAddress(canvasId, snapshot.pageId),
         theme,
         palette,
         version: snapshot.version,

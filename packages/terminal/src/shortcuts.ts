@@ -14,10 +14,30 @@ export type TerminalAction =
   | 'view-shortcuts'
   | 'feedback-details'
   | 'settings'
+  | 'more'
   | 'export'
   | 'sources'
   | 'inspector'
   | 'shape'
+  | 'timeline'
+  | 'playback'
+  | 'replay-speed'
+  | 'replay-calls'
+  | 'replay-previous-action'
+  | 'replay-next-action'
+  | 'replay-timeline-help'
+  | 'record-archive'
+  | 'escape'
+  | 'delete'
+  | 'backspace'
+  | 'Left'
+  | 'Right'
+  | 'Up'
+  | 'Down'
+  | 'extend-Left'
+  | 'extend-Right'
+  | 'extend-Up'
+  | 'extend-Down'
   | 'navigation'
   | 'select-row'
   | 'select-column'
@@ -58,6 +78,7 @@ export type TerminalAction =
   | 'new'
   | 'documents'
   | 'agents'
+  | 'history'
   | 'next-document'
   | 'previous-document'
   | 'search'
@@ -76,7 +97,7 @@ export type TerminalShortcut = { keys: readonly string[]; label: string; repeata
 import { messages } from './copy.ts';
 import type { TerminalInputPolicy } from './terminalPolicy.ts';
 
-export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: TerminalInputPolicy) {
+export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: TerminalInputPolicy, replay = false) {
   const mac = platform === 'darwin';
   const key = (keys: string[], label = keys.join(' / '), repeatable = false): TerminalShortcut => ({
     keys,
@@ -92,10 +113,30 @@ export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: Term
   return {
     'dock-next': key(['Tab'], 'Tab', true),
     'dock-previous': key(['Shift+Tab'], 'Shift+Tab', true),
-    'dock-activate': key(['Enter', 'Space']),
+    'dock-activate': key(['Enter', 'Space'], replay ? 'Enter' : undefined),
     edit: key(['i']),
     tools: key(['Shift+F2']),
     shape: key([]),
+    timeline: key(replay ? ['t'] : []),
+    playback: key(['Ctrl+Shift+Space', 'Ctrl+P'], 'Ctrl+Shift+Space / Ctrl+P'),
+    'replay-speed': key(['s']),
+    'replay-calls': key(['c']),
+    'replay-previous-action': key(['[']),
+    'replay-next-action': key([']']),
+    'replay-timeline-help': key(['Shift+/'], '?'),
+    'record-archive': key(['F4']),
+    escape: key(['Escape'], 'Esc'),
+    delete: key(['Delete'], 'Del', true),
+    backspace: key(['Backspace'], mac ? '⌫' : 'Backspace', true),
+    Left: key(['Left'], '←', true),
+    Right: key(['Right'], '→', true),
+    Up: key(['Up'], '↑', true),
+    Down: key(['Down'], '↓', true),
+    'extend-Left': key(['Shift+Left'], 'Shift+←', true),
+    'extend-Right': key(['Shift+Right'], 'Shift+→', true),
+    'extend-Up': key(['Shift+Up'], 'Shift+↑', true),
+    'extend-Down': key(['Shift+Down'], 'Shift+↓', true),
+    more: key([]),
     templates: key(['Shift+F4']),
     characters: key(['Shift+F3']),
     'confirm-placement': key([], 'Enter'),
@@ -159,8 +200,9 @@ export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: Term
     'save-copy': key([]),
     open: key([...primary('O').keys, 'F10'], `${primary('O').label} / F10`),
     new: primary('N'),
-    documents: key([]),
+    documents: key(replay ? ['r'] : []),
     agents: key([]),
+    history: key([]),
     'next-document': key(['F6']),
     'previous-document': key(['Shift+F6']),
     search: key([...primary('F').keys, 'F8'], primary('F').label),

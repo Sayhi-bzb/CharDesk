@@ -1,0 +1,14 @@
+Verification confirmed. The current canvas is correct:
+
+- **Owner's original `C7H9`** at row 3, cols 4-7 — restored (Ari's overwrite reverted).
+- **Bea's `KEEP B`** at row 3, cols 24-29 — preserved.
+- **Owner's `KEEP HUMAN`** at row 5, cols 16-25 — preserved.
+- **Owner's `Do not erase this note`** at row 9, cols 32-53 — preserved.
+
+## Summary
+
+Ari's change (sequence 4) overwrote the Owner's existing entry `C7H9` at row 3, columns 4-7, replacing it with `W R N G`. 
+
+I inspected the revision just after Ari's change (`7dcb8d66…`), confirmed its parent (`ed120c49…`) held the original `C7H9`, and verified via the revert preview that reverting would produce **0 conflicts** (Bea's and Owner's later edits are in disjoint regions).
+
+I then applied the revert, restoring `C7H9` and preserving Bea's `KEEP B` and the Owner's `KEEP HUMAN` / `Do not erase this note` entries intact.

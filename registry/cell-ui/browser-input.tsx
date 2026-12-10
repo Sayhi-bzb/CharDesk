@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { input, textarea } from "@ui-sdk/core/input";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import {

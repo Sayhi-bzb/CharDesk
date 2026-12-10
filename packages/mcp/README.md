@@ -10,6 +10,25 @@ adapter and richer output schemas without redefining names, descriptions, or
 input schemas. `sourceRef` and `scriptRef` are local-bridge extensions resolved by this package
 before forwarding; browser hosts do not read local file paths.
 
+Browser WebMCP requires inline `content` or `script`. Stdio MCP accepts inline
+input or a file reference. `canvas_manage` and `canvas_history` declare required
+and optional inputs per action. A local history revert apply requires the
+`baseVersion` returned by preview, even when it includes a `requestId`.
+
+For a read–edit sequence, reuse the returned `canvasId`, Slide `pageId`, and
+`bounds` when applicable. Pass the read or search `version` as `baseVersion` to
+`canvas_write`, `canvas_fill`, or `canvas_erase`. Reuse the preview `version`
+with the same script for `canvas_code` apply. A `version_conflict` means the
+edit needs a fresh read. Use the edit's returned Canvas and page to read back
+or undo, including when editing Welcome creates a new Canvas.
+
+Web and local writes check the version captured for the call even when
+`baseVersion` is omitted. Pass `baseVersion` to protect edits based on an
+earlier call. In a content mutation receipt, `version` identifies the result
+at commit and `persistedVersion` identifies the snapshot confirmed by storage.
+The saved snapshot can include a newer edit. A pending or failed save can
+follow a successful edit. Web save confirmation covers browser storage.
+
 Each Agent runs a stdio adapter. Adapters send authenticated, bounded HTTP calls
 to an independent local bridge; only the bridge maintains a WebSocket to the
 paired browser page. Idle adapters hold no bridge connections or session slots.
@@ -87,6 +106,15 @@ cancelled, disconnected, and timed-out requests release their budget. Ordinary
 calls time out after 10 seconds; `canvas_code` after 30 seconds. Writes are never
 automatically replayed: a disconnect or timeout after dispatch reports
 `execution_unknown`, so inspect the Canvas before retrying.
+
+Tool and bridge failures carry `ok: false`, `code`, and `message` in stdio
+`structuredContent`. WebMCP and `chardesk canvas --json` expose the error
+object directly. When supplied, `fields` contains JSON Pointers to the input
+fields involved in the failure. A `request_cancelled` from the bridge confirms
+it stopped before dispatching a write. If the client cannot tell whether the
+bridge received a write, it reports `execution_unknown` with any known Canvas
+or page ID. For retrying local writes, see the
+[request identity contract](../local-runtime/TRANSACTIONS.md#implementation-and-verification).
 
 ```sh
 npx -y @chardesk/mcp bridge status
@@ -189,7 +217,9 @@ keep their normal defaults.
 Results include `scriptHash`, the SHA-256 of the exact executed UTF-8 source.
 Failures preserve `error.name`, `error.message` and available `error.frames`
 with one-based user-script `line`/`column`, excluding injected wrapper frames and
-host stacks. `phase` separates load, evaluate, capability and runtime failures.
+host stacks. A capability rejection also preserves `error.code` and available
+recovery fields such as `error.nextViewport`. `phase` separates load, evaluate,
+capability and runtime failures.
 `mutationState` is `none`, `preview` or `inspect`; `inspect` requires reading the
 affected state before retrying a dispatched host side effect. Uncommitted draft
 edits are discarded. Pending host side effects can also report

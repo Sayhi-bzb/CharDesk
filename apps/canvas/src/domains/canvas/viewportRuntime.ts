@@ -18,19 +18,26 @@ const DEFAULT_VIEWPORT: CanvasViewportState = {
   offset: { x: 0, y: 0 },
   zoom: 1,
 };
+const CANVAS_ZOOM_LIMITS = { min: MIN_ZOOM, max: MAX_ZOOM };
+
+export const clampCanvasZoom = (
+  zoom: number,
+  limits = CANVAS_ZOOM_LIMITS
+) => Math.max(limits.min, Math.min(limits.max, zoom));
 
 export const normalizeCanvasViewport = (
-  viewport: CanvasViewportState | null | undefined
-): CanvasViewportState => ({
-  offset: {
-    x: Number.isFinite(viewport?.offset.x) ? viewport!.offset.x : 0,
-    y: Number.isFinite(viewport?.offset.y) ? viewport!.offset.y : 0,
-  },
-  zoom: Math.max(
-    MIN_ZOOM,
-    Math.min(MAX_ZOOM, Number.isFinite(viewport?.zoom) ? viewport!.zoom : 1)
-  ),
-});
+  viewport: { offset?: Partial<CanvasViewportState["offset"]> | null; zoom?: number } | null | undefined
+): CanvasViewportState => {
+  const { x = DEFAULT_VIEWPORT.offset.x, y = DEFAULT_VIEWPORT.offset.y } = viewport?.offset ?? {};
+  const zoom = viewport?.zoom ?? DEFAULT_VIEWPORT.zoom;
+  return {
+    offset: {
+      x: Number.isFinite(x) ? x : DEFAULT_VIEWPORT.offset.x,
+      y: Number.isFinite(y) ? y : DEFAULT_VIEWPORT.offset.y,
+    },
+    zoom: clampCanvasZoom(Number.isFinite(zoom) ? zoom : DEFAULT_VIEWPORT.zoom),
+  };
+};
 
 const cloneViewport = (viewport: CanvasViewportState): CanvasViewportState => ({
   offset: { ...viewport.offset },

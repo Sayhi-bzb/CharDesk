@@ -4,10 +4,11 @@ import { captureMarkdownCells, markdownCellSemantics, exportMarkdownRegion, type
 import { resolveCharDeskCanvasCellVisual } from '@chardesk/rendering/canvas';
 import { isCanvasReadViewport, readCanvasViewport, type CanvasReadViewport, type CanvasReadImageDetail } from './readViewport';
 import { CANVAS_READ_IMAGE_LIMITS, captureCanvasReadImage, type CanvasReadImageRenderer } from './readImage';
-import { canvasReadFormats, canvasReadIncludes, canvasReadLevels } from './contracts.mjs';
+import { canvasReadDefaults, canvasReadFormats, canvasReadIncludes } from './contracts.mjs';
 import { CANVAS_EXACT_READ_LIMIT, exactViewportSuggestion, resolveExactCanvasRead, selectCanvasReadLevel, type CanvasReadLevel, type CanvasReadOrigin } from './readWindow';
 import type { AgentToolContentBlock } from './types';
 import { readCanvasTextRegion } from './textRegion';
+import { validateCanvasToolInput } from './validation';
 
 export type CanvasReadRequest = Readonly<{
   canvasId?: string;
@@ -25,24 +26,18 @@ export const INVALID_CANVAS_READ = Object.freeze({
   message: 'Use viewport [x,y,width,height] for an exact read or an overview, or scope:"canvas" for a whole-page overview. Pass only one of scope and viewport.',
 });
 
-const isChoice = <T extends string>(value: unknown, choices: readonly T[]): value is T =>
-  choices.some((choice) => choice === value);
-
 export function parseCanvasReadRequest(input: Record<string, unknown>): CanvasReadRequest | null {
-  const { canvasId, pageId, viewport, scope, level, format = 'markdown', include = [], detail = 'auto' } = input;
   if (
-    Object.keys(input).some(key => !['canvasId', 'pageId', 'viewport', 'scope', 'level', 'format', 'include', 'detail'].includes(key)) ||
-    (canvasId !== undefined && (typeof canvasId !== 'string' || !canvasId)) ||
-    (pageId !== undefined && (typeof pageId !== 'string' || !pageId)) ||
-    (viewport !== undefined && !isCanvasReadViewport(viewport)) ||
-    (scope !== undefined && (scope !== 'canvas' || viewport !== undefined || (level !== undefined && level !== 'overview'))) ||
-    (level === 'overview' && scope === undefined && viewport === undefined) ||
-    (level !== undefined && !isChoice(level, canvasReadLevels)) ||
-    !isChoice(format, canvasReadFormats) ||
-    !Array.isArray(include) || include.length > canvasReadIncludes.length ||
-    !include.every(item => isChoice(item, canvasReadIncludes)) ||
-    !isChoice(detail, ['low', 'high', 'original', 'auto'])
+    Object.keys(input).some(key => key === 'bounds' || key === 'version') ||
+    validateCanvasToolInput('canvas_read', input) !== true ||
+    (input.viewport !== undefined && !isCanvasReadViewport(input.viewport))
   ) return null;
+  const {
+    canvasId, pageId, viewport, scope, level,
+    format = canvasReadDefaults.format,
+    include = canvasReadDefaults.include,
+    detail = canvasReadDefaults.detail,
+  } = input as Partial<CanvasReadRequest>;
   return { canvasId, pageId, viewport, scope, level, format, include: [...new Set(include)], detail };
 }
 

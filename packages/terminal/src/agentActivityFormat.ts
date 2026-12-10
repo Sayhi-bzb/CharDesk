@@ -10,6 +10,7 @@ const actions: Record<string, readonly [string, string]> = {
   canvas_erase: ['Erase', 'Erasing'],
   canvas_code: ['Code', 'Running code'],
   canvas_undo: ['Undo', 'Undoing'],
+  canvas_history: ['History', 'Checking history'],
 };
 export function activityAction(entry: CanvasAgentActivity, t: Translate) {
   const [done, working] = actions[entry.operation] ?? ['Operation', 'Working'];

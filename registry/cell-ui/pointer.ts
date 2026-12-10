@@ -10,9 +10,9 @@ import { boundScrollOffset, scrollCommandForOffset, scrollOffsetFor } from "./sc
 import { isActionableKind, isPortalKind, supportsPressFeedback } from "./widget-capabilities.js";
 import { isMountedDragSource, isWidgetHidden } from "./widget-visibility.js";
 import {
-  cellRangeSliderThumbIndexAtCoordinate,
   cellSliderValueAtCoordinate,
   constrainCellRangeSliderThumbValue,
+  resolveCellRangeSliderPointerThumb,
   resolveCellRangeSliderThumbContext,
   resolveCellSliderRange,
 } from "./slider.js";
@@ -62,19 +62,10 @@ export const resolvePointerAppearance = (frame: FrameSnapshot, point: CellPoint)
       return { hoveredId: null, cursor: "default" };
     }
     if (node.kind === "range-slider") {
-      const track = frame.scene.entries.get(node.id)?.decorationBounds;
-      const thumbs = node.children.map((childId) => frame.tree.nodes.get(childId)!);
-      if (!track || thumbs.length !== 2) return { hoveredId: null, cursor: "default" };
-      const focusedIndex = thumbs.findIndex((thumb) => thumb.focused);
-      const thumbIndex = cellRangeSliderThumbIndexAtCoordinate(
-        point.x + 0.5,
-        track.x,
-        track.width,
-        [thumbs[0]!.sliderValue, thumbs[1]!.sliderValue],
-        resolveCellSliderRange(node.sliderMin, node.sliderMax, node.sliderStep),
-        focusedIndex === 0 || focusedIndex === 1 ? focusedIndex : null,
+      const thumb = resolveCellRangeSliderPointerThumb(
+        frame.tree, node, frame.scene.entries.get(node.id)?.decorationBounds, point.x + 0.5,
       );
-      return { hoveredId: thumbs[thumbIndex]!.id, cursor: "pointer" };
+      return thumb ? { hoveredId: thumb.id, cursor: "pointer" } : { hoveredId: null, cursor: "default" };
     }
     if (isActionableKind(node.kind)) {
       return { hoveredId: id, cursor: "pointer" };
@@ -98,28 +89,12 @@ export const gestureCandidatesForFrame = (
   const rangeSlider = path
     .map((id) => frame.tree.nodes.get(id))
     .find((node) => node?.kind === "range-slider");
-  const rangeTrack = rangeSlider
-    ? frame.scene.entries.get(rangeSlider.id)?.decorationBounds
-    : undefined;
-  const rangeThumbs = rangeSlider?.children.map((id) => frame.tree.nodes.get(id)!);
-  const focusedRangeThumb = rangeThumbs?.findIndex((thumb) => thumb.focused) ?? -1;
-  const rangeThumbIndex = rangeSlider && rangeTrack && rangeThumbs?.length === 2
-    ? cellRangeSliderThumbIndexAtCoordinate(
-        precisePoint.x,
-        rangeTrack.x,
-        rangeTrack.width,
-        [rangeThumbs[0]!.sliderValue, rangeThumbs[1]!.sliderValue],
-        resolveCellSliderRange(
-          rangeSlider.sliderMin,
-          rangeSlider.sliderMax,
-          rangeSlider.sliderStep,
-        ),
-        focusedRangeThumb === 0 || focusedRangeThumb === 1 ? focusedRangeThumb : null,
+  const rangeThumb = rangeSlider
+    ? resolveCellRangeSliderPointerThumb(
+        frame.tree, rangeSlider, frame.scene.entries.get(rangeSlider.id)?.decorationBounds, precisePoint.x,
       )
     : null;
-  const item = rangeThumbIndex !== null && rangeThumbs
-    ? rangeThumbs[rangeThumbIndex]!.id
-    : directItem;
+  const item = rangeThumb?.id ?? directItem;
   let scroll: WidgetId | undefined;
   for (const id of path) {
     const metrics = frame.scene.entries.get(id)?.scrollMetrics;

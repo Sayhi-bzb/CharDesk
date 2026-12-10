@@ -17,7 +17,7 @@ maps are not search content.
 ## Query and position
 
 ```json
-{ "query": "Hello", "viewport": [0, 0, 100, 50] }
+{ "query": "Hello", "bounds": [0, 0, 100, 50] }
 ```
 
 在 full-access local MCP 中可增加 `canvasId` 指定目标 Canvas；省略时使用
@@ -40,7 +40,7 @@ non-whitespace character; empty/blank rows and other control characters are reje
 This finds `Hello Alice` above `Welcome`, not merely two nearby strings.
 Queries are limited to 4096 UTF-16 units and 64 rows.
 
-Omit `viewport` to search all content. A supplied rectangle uses the same Cell
+Omit `bounds` to search all content. `viewport` is a legacy input alias. A supplied rectangle uses the same Cell
 coordinates as [reading](/development/architecture/canvas-reading), but search always uses original
 precision regardless of the read level. The complete template must fit
 inside it. Boundary-clipped glyphs do not match.
@@ -49,7 +49,7 @@ inside it. Boundary-clipped glyphs do not match.
 
 Literal matching joins only gaps shorter than the longest template row.
 Regex matching uses each finite stored row envelope, clipped by the input
-viewport: missing internal Cells are spaces, and `^`/`$` refer to that envelope's
+bounds. Missing internal Cells are spaces, and `^`/`$` refer to that envelope's
 edges, not storage spans or the template's origin. Unstored exterior space is
 not searchable. Envelopes over 16384 Cells are rejected, never split silently.
 
@@ -88,7 +88,7 @@ and `read` grants.
 
 Each call returns at most 20 matches. Non-null `next` is the last returned match's
 `origin` `[x,y]`; pass it as `after` with identical
-query, regex, ignoreCase, and viewport to continue
+query, regex, ignoreCase, and bounds to continue
 strictly after that position. Confirm the `canvasId` still belongs to the same
 Canvas. Calls observe
 current content, not a shared snapshot; restart after an edit if consistency matters.

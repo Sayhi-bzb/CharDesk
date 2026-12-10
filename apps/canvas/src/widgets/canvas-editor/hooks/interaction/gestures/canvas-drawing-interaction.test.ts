@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveDrawingUpdateDecision } from "@/widgets/canvas-editor/hooks/interaction/gestures/drawingInteraction";
+import { resolveDrawingUpdateDecision } from "@chardesk/editor-core/interaction/drawing";
 
 describe("drawing interaction updates", () => {
   it("does nothing without a previous grid point", () => {

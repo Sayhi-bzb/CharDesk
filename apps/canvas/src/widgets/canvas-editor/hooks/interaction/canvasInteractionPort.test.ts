@@ -3,7 +3,7 @@ import {
   createCanvasInteractionPort,
   InteractionStateCapture,
   type CanvasInteractionPortDependencies,
-} from './canvasInteractionPort';
+} from '@chardesk/editor-core/interaction/controller';
 
 const createDependencies = () => {
   const capture = new InteractionStateCapture();

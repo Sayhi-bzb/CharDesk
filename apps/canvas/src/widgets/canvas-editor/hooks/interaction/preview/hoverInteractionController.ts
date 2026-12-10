@@ -7,7 +7,6 @@ export type HoverInteractionController = {
   clearLinkHover: () => void;
   updateColorPickerHover: (point: Point | null) => void;
   setCursor: (cursor: string) => void;
-  getLinkCandidate: () => CanvasLinkHit | null;
 };
 
 export const createHoverInteractionController = ({
@@ -19,10 +18,7 @@ export const createHoverInteractionController = ({
   setHoveredLink: (hit: CanvasLinkHit | null) => void;
   setHoveredGrid: (point: Point | null) => void;
 }): HoverInteractionController => {
-  let linkCandidate: CanvasLinkHit | null = null;
-
   const updateLinkHover: HoverInteractionController["updateLinkHover"] = (hit) => {
-    linkCandidate = hit;
     setHoveredLink(hit);
     setCursor(shouldUseCanvasLinkPointer(hit) ? "pointer" : "");
   };
@@ -41,6 +37,5 @@ export const createHoverInteractionController = ({
     clearLinkHover,
     updateColorPickerHover,
     setCursor,
-    getLinkCandidate: () => linkCandidate,
   };
 };

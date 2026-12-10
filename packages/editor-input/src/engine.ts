@@ -136,7 +136,7 @@ export function connectBindings<T extends object, E extends KeymapEvent, Context
           priority:
             inputPriority(options.priority ?? 0) +
             (entry.userDefined ? 100_000 : 0) +
-            (entry.weight ?? entry.priority ?? 0),
+            entry.weight,
           enabled: () =>
             (options.enabled?.() ?? true) && catalog.isEnabled(entry, options.context()),
           commands: [

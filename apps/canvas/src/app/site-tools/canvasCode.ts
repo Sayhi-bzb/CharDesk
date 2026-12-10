@@ -1,5 +1,6 @@
 import { createCanvasCodeTool as createSharedCodeTool } from '@chardesk/canvas-capabilities/code';
 import { openCanvasCodeDraft } from '@chardesk/canvas-capabilities/codeDraft';
+import { canvasFailure, canvasRequestIdentity } from '@chardesk/canvas-capabilities/contracts';
 import { CANVAS_CODE_TOOL } from './canvasToolDefinitions';
 import type { AgentToolDefinition } from './contracts';
 import type { CanvasToolRendering } from './canvasRendering';
@@ -9,6 +10,8 @@ import { CanvasVersionConflict } from '@chardesk/editor-core/contentVersion';
 import { isSourceBackedCanvasSession } from '@/domains/sessions/public';
 import { captureCanvasAgentMutation } from '../canvasActivity';
 import {
+  canvasAddress,
+  canvasVersionConflict,
   confirmCanvasPersistence,
   createCanvasEraseTool,
   createCanvasFillTool,
@@ -16,6 +19,7 @@ import {
   createCanvasSearchTool,
   createCanvasWriteTool,
   promoteCanvasMutationTarget,
+  retainedCanvasOperation,
   type CanvasPromotionHost,
 } from './canvasTools';
 export const createCanvasCodeTool = (dependencies: Parameters<typeof createSharedCodeTool>[0]) =>
@@ -30,7 +34,8 @@ export { warmCanvasCodeRuntime, CANVAS_CODE_TOOL_NAME } from '@chardesk/canvas-c
 
 type CanvasCodeHost = Pick<CanvasRuntime, 'documents' | 'ready' | 'getState' | 'materializeSession'> &
   Partial<Pick<CanvasRuntime, 'getReadViewportOrigin'>> &
-  CanvasPromotionHost & { persistence?: unknown; flushPersistence?: CanvasRuntime['flushPersistence'] };
+  CanvasPromotionHost & { persistence?: unknown; flushPersistence?: CanvasRuntime['flushPersistence'];
+    flushDocumentPersistence?: CanvasRuntime['flushDocumentPersistence'] };
 
 export const createTransactionalCanvasCodeTool = (
   canvas: CanvasCodeHost,
@@ -40,16 +45,22 @@ export const createTransactionalCanvasCodeTool = (
   ...CANVAS_CODE_TOOL,
   async execute(input, context) {
     let draft: ReturnType<typeof openCanvasCodeDraft> | undefined;
+    let target = canvasRequestIdentity(input);
+    let clipboardWriteStarted = false;
+    const inspect = () => clipboardWriteStarted ? { mutationState: 'inspect' } : {};
     try {
       await canvas.ready;
       const canvasId = (input.canvasId as string | undefined) ?? canvas.getState().activeCanvasId;
       const snapshot = await canvas.materializeSession(canvasId, input.pageId as string | undefined);
       const address = snapshot && canvas.documents.getDocumentAddress(canvasId, snapshot.pageId);
-      if (!snapshot || !address) return { ok: false, code: 'canvas_not_found', message: 'Canvas content is unavailable.' };
+      if (!snapshot || !address) return canvasFailure('canvas_not_found', 'Canvas content is unavailable.', target);
+      target = canvasAddress(canvasId, snapshot.pageId);
       const readOrigin = canvas.getReadViewportOrigin?.(canvasId, snapshot.pageId);
       const document = canvas.documents.getDocument(canvasId);
-      context?.signal?.throwIfAborted();
-      draft = openCanvasCodeDraft(canvas.documents, address);
+      if (context?.signal?.aborted)
+        return canvasFailure('request_cancelled', 'Canvas Code cancelled before execution.', target);
+      const { baseVersion: expectedVersion, ...scriptInput } = input;
+      draft = openCanvasCodeDraft(canvas.documents, address, typeof expectedVersion === 'string' ? expectedVersion : undefined);
       const { documents, baseVersion } = draft;
       const state = { ...canvas.getState(), activeCanvasId: canvasId, slideDeck: snapshot.slideDeck };
       const pageSize = snapshot.mode === 'slide'
@@ -67,6 +78,7 @@ export const createTransactionalCanvasCodeTool = (
         stage(prepareCanvasRowsWrite(at, rows, mode));
       const eraseAt: CanvasRuntime['commands']['text']['eraseAt'] = (at, size) => stage(prepareCanvasErase(at, size));
       const port = {
+        documents,
         ready: canvas.ready,
         getState: () => state,
         getReadViewportOrigin: () => readOrigin,
@@ -85,6 +97,7 @@ export const createTransactionalCanvasCodeTool = (
       let undoId: string | undefined;
       const tool = createCanvasCodeTool({
         draft: true,
+        onClipboardWrite: () => { clipboardWriteStarted = true; },
         read: createCanvasReadTool(port, rendering),
         search: createCanvasSearchTool(port),
         write: createCanvasWriteTool(port, rendering),
@@ -99,18 +112,22 @@ export const createTransactionalCanvasCodeTool = (
           },
         },
       });
-      const result = await tool.execute({ ...input, canvasId, ...(snapshot.pageId ? { pageId: snapshot.pageId } : {}) }, context);
-      if (!result || typeof result !== 'object' || ('ok' in result && result.ok === false)) return result;
+      const result = await tool.execute({ ...scriptInput, ...target }, context);
+      if (!result || typeof result !== 'object') return result;
+      if ('ok' in result && result.ok === false) return { ...target, ...result };
       const { patch, bounds, changed } = draft.summarize();
-      if (input.mode !== 'apply') return { ...result, version: baseVersion, bounds, changed };
-      context?.signal?.throwIfAborted();
+      if (input.mode !== 'apply') return { ...result, ...target, version: baseVersion, bounds, changed };
+      if (context?.signal?.aborted) {
+        return { ...canvasFailure('request_cancelled', 'Canvas Code cancelled before committing the draft.', target), ...inspect() };
+      }
       const session = canvas.getState().canvasSessions.find(({ id }) => id === canvasId);
       if (!session || session.migrationPending || canvas.documents.getDocument(canvasId) !== document ||
         !canvas.documents.getDocumentAddress(canvasId, address.pageId)) {
-        return { ok: false, code: 'canvas_not_ready', message: 'The target Canvas changed during Code execution.' };
+        return { ...canvasFailure(session?.migrationPending ? 'canvas_not_ready' : 'target_changed',
+          'The target Canvas changed during Code execution. Read the target again.', target), ...inspect() };
       }
       if ((changed || undoId) && isSourceBackedCanvasSession(session)) {
-        return { ok: false, code: 'source_backed_canvas', message: 'Edit the Canvas source file.' };
+        return { ...canvasFailure('source_backed_canvas', 'Edit the Canvas source file.', target), ...inspect() };
       }
       canvas.documents.assertContentVersion(canvasId, baseVersion);
       const destination = promoteCanvasMutationTarget(canvas, { id: canvasId, explicit: false }, session, bounds, pageSize);
@@ -123,24 +140,24 @@ export const createTransactionalCanvasCodeTool = (
         if (undoId) {
           if (!canvas.documents.undoOperation(undoId, canvasId, address.pageId))
             throw new Error('The operation is no longer undoable.');
-          return { changed: true, version: canvas.documents.getContentVersion(canvasId) };
+          return { changed: true, version: canvas.documents.getContentVersion(canvasId), operationId: undefined };
         }
         return canvas.documents.commitContentPatchAt(commitAddress, patch, {
           baseVersion: promoted ? canvas.documents.getContentVersion(destination.id) : baseVersion,
           operationId: `op-${crypto.randomUUID()}`,
         });
       });
+      const pageId = snapshot.pageId ? commitAddress.pageId : undefined;
+      const persisted = await confirmCanvasPersistence(canvas, destination.id);
+      const { operationId, ...committed } = receipt;
       return {
-        ...result, operationId: undefined, ...receipt, bounds,
-        ...(promoted ? { canvasId: destination.id } : {}),
-        ...await confirmCanvasPersistence(canvas, destination.id),
+        ...result, ...committed, bounds,
+        ...canvasAddress(destination.id, pageId), ...persisted,
+        ...retainedCanvasOperation(canvas, destination.id, pageId, operationId),
       };
     } catch (error) {
-      if (error instanceof CanvasVersionConflict) return {
-        ok: false, code: error.code, message: error.message,
-        baseVersion: error.baseVersion, currentVersion: error.currentVersion,
-      };
-      return { ok: false, code: 'execution_failed', message: error instanceof Error ? error.message : 'Canvas Code failed.' };
+      if (error instanceof CanvasVersionConflict) return { ...canvasVersionConflict(error, target), ...inspect() };
+      return { ...canvasFailure('execution_failed', error instanceof Error ? error.message : 'Canvas Code failed.', target), ...inspect() };
     } finally {
       draft?.dispose();
     }

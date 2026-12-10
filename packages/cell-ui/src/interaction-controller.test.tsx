@@ -1,9 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { CellInteractionController, type InteractionClock } from "./interaction-controller.js";
 import { CellUiRuntime } from "./runtime.js";
-import { Button, Root, ScrollArea, Select, SelectContent, SelectItem, SelectTrigger, Text, Toggle, RadioGroup, RadioItem, Menu, MenuItem } from "./react.js";
+import { Button, Root, ScrollArea, Select, SelectContent, SelectItem, SelectTrigger, Slider, Text, Toggle, RadioGroup, RadioItem, Menu, MenuItem } from "./react.js";
 import type { WidgetCommand } from "./interaction.js";
 import { createKeyInput } from "@chardesk/keyboard";
+import { gestureCandidatesForFrame } from "./pointer.js";
+import { getEventPath } from "./scene.js";
 
 const manualClock = () => {
   const callbacks = new Set<() => void>();
@@ -103,6 +105,53 @@ const discreteView = (kind: string) => <Root id="root">{kind === "toggle"
   : kind === "radio"
     ? <RadioGroup value="save"><RadioItem id="save" value="save"><Text>Save</Text></RadioItem></RadioGroup>
     : <Button id="save"><Text>Save</Text></Button>}</Root>;
+
+it.each(["lost capture", "removed target"])("cancels a pressed pointer once after %s", (cause) => {
+  const runtime = new CellUiRuntime({ viewport: { width: 12, height: 2 } });
+  const controller = new CellInteractionController(() => {}, () => {});
+  const frame = runtime.render(discreteView("button"));
+  const { x, y } = frame.scene.entries.get("save")!.layoutBounds;
+  const point = { x, y };
+  const path = getEventPath(frame.scene, "save");
+  controller.beginPointer(frame, 7, point, gestureCandidatesForFrame(frame, path, point));
+  expect(controller.snapshot.pressActiveId).toBe("save");
+
+  const removed = cause === "removed target";
+  const next = removed ? runtime.render(<Root id="root" />) : frame;
+  const cancelled: number[] = [];
+  const observe = (pointerId: number) => cancelled.push(pointerId);
+  expect(controller.reconcilePointerTargets(next, removed ? [] : [7, 7], observe)).toBe(true);
+  expect(controller.reconcilePointerTargets(next, [], observe)).toBe(false);
+  expect(controller.snapshot.pressActiveId).toBeNull();
+  expect(cancelled).toEqual([7]);
+  runtime.dispose();
+});
+
+it("releases a lost slider pointer once and cancels its edit", () => {
+  const runtime = new CellUiRuntime({ viewport: { width: 12, height: 2 } });
+  const frame = runtime.render(<Root><Slider id="gain" label="Gain" value={0} /></Root>);
+  const emit = vi.fn();
+  const controller = new CellInteractionController(() => {}, emit);
+  const observe = vi.fn();
+  const { x, y } = frame.scene.entries.get("gain")!.layoutBounds;
+  const point = { x, y };
+  controller.beginPointer(frame, 7, point, gestureCandidatesForFrame(frame, getEventPath(frame.scene, "gain"), point));
+  controller.commit({
+    type: "set-value", targetId: "gain", value: 0,
+    slider: { pointerId: 7, phase: "begin" },
+  }, frame, 0);
+  emit.mockClear();
+  const cancelGesture = vi.spyOn(controller.gestures, "cancel");
+  const cancelPress = vi.spyOn(controller.press, "cancelPointer");
+  controller.reconcilePointerTargets(frame, [7, 7], observe);
+  expect(cancelGesture).toHaveBeenCalledExactlyOnceWith(7);
+  expect(cancelPress).toHaveBeenCalledExactlyOnceWith(7);
+  expect(observe).toHaveBeenCalledExactlyOnceWith(7, null);
+  expect(emit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: "set-value", slider: { pointerId: 7, phase: "cancel" },
+  }));
+  runtime.dispose();
+});
 
 it.each(["button", "toggle", "radio"])("%s shares key phases, commits once, and owns a cancellable clock without a browser", (kind) => {
   const time = manualClock();

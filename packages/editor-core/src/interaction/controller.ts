@@ -141,6 +141,7 @@ export const createCanvasInteractionPort = ({
         event.button === 0 &&
         !event.isCtrlOrMetaPressed &&
         !event.shiftKey &&
+        event.allowRangeMove !== false &&
         event.gridPoint &&
         canStartStaticRangeMove?.(event.gridPoint)
       ) {

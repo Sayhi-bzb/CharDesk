@@ -8,6 +8,7 @@ import {
   type CanvasStorePersistence,
 } from "./state/editorStore";
 import { createCanvasFacade } from "./state/canvasCommands";
+import { publishRestoredCanvasSession } from "./state/canvasSessionCommands";
 import {
   isSourceBackedCanvasSession,
   type CanvasMode,
@@ -178,7 +179,8 @@ export class CanvasRuntime {
     this.ready = this.persistence
       ? this.persistence.initialize(
           this.documents,
-          mutableStore,
+          this.store,
+          (restore) => publishRestoredCanvasSession(this.#commits, this.documents, restore),
           initialSessions
         ).then(() => {
           const state = this.store.getState();
@@ -207,6 +209,9 @@ export class CanvasRuntime {
     this.persistence?.subscribe(listener) ?? (() => undefined);
 
   retryPersistence = () => this.persistence?.retry() ?? Promise.resolve();
+
+  flushDocumentPersistence = (sessionId: string) =>
+    this.persistence ? withPersistenceTimeout(this.persistence.flushDocumentVersion(sessionId)) : Promise.resolve(null);
 
   flushPersistence = async (sessionId?: string) => {
     if (!this.persistence) throw new Error("Canvas persistence is unavailable.");
@@ -238,8 +243,10 @@ export class CanvasRuntime {
     pageId?: string,
   ): Promise<CanvasSearchResult | null> => {
     await this.ready;
-    const snapshot = await this.materializeSession(sessionId, pageId);
-    return snapshot ? searchCanvasSurface(snapshot.surface, query, options) : null;
+    const resident = this.#resolveResidentSession(sessionId, pageId);
+    const session = resident instanceof Promise ? await resident : resident;
+    const reader = session && this.documents.getContentReader(session.id, pageId);
+    return reader ? searchCanvasSurface(reader, query, options) : null;
   };
 
   getReadViewportOrigin = (canvasId: string, pageId?: string) => {
@@ -250,21 +257,22 @@ export class CanvasRuntime {
     return viewport && GridManager.screenToGrid(0, 0, viewport.offset.x, viewport.offset.y, viewport.zoom);
   };
 
+  #resolveResidentSession(sessionId: string, pageId?: string) {
+    const session = this.store
+      .getState()
+      .canvasSessions.find((candidate) => candidate.id === sessionId);
+    if (!session || (pageId !== undefined && session.mode !== "slide")) return null;
+    if (this.documents.getDocument(session.id)) return session;
+    return this.persistence?.ensureLoaded({ descriptor: session }).then((loaded) => loaded ? session : null) ?? null;
+  }
+
   materializeSession = async (
     sessionId: string,
     pageId?: string,
   ): Promise<CanvasSessionMaterialization | null> => {
-    const session = this.store
-      .getState()
-      .canvasSessions.find((candidate) => candidate.id === sessionId);
+    const resident = this.#resolveResidentSession(sessionId, pageId);
+    const session = resident instanceof Promise ? await resident : resident;
     if (!session) return null;
-    if (
-      !this.documents.getDocument(session.id) &&
-      !(await this.persistence?.ensureLoaded({ descriptor: session }))
-    ) {
-      return null;
-    }
-    if (pageId !== undefined && session.mode !== "slide") return null;
 
     if (session.mode === "slide") {
       const descriptor = readSlideDeckDescriptor(this.documents, session.id);
@@ -305,16 +313,20 @@ export class CanvasRuntime {
       };
     }
 
-    const seed = this.documents.getDocumentSeed(session.id, session.mode);
-    if (!seed) return null;
+    const address = this.documents.getDocumentAddress(session.id);
+    if (!address) return null;
+    const document = this.documents.getDocumentDraft(session.id);
+    const grid = document?.pages.find(({ id }) => id === address.pageId)?.grid
+      ?? this.documents.getDocumentSeed(session.id, session.mode)?.grid;
+    if (!grid) return null;
     return {
       id: session.id,
       version: this.documents.getContentVersion(session.id),
       name: session.name,
       mode: session.mode,
-      surface: createGridSurfaceReader(new Map(seed.grid)),
-      markdownBlocks: this.documents.getMarkdownBlocksAt({ documentId: session.id, pageId: this.documents.getDocumentAddress(session.id)!.pageId }),
-      document: this.documents.getDocumentDraft(session.id),
+      surface: createGridSurfaceReader(new Map(grid)),
+      markdownBlocks: this.documents.getMarkdownBlocksAt(address),
+      document,
       slideDeck: null,
     };
   };

@@ -10,8 +10,6 @@ type CanvasMoveExecutor = {
   setCursor: (cursor: string) => void;
 };
 
-export const createCanvasMoveExecutor = (executor: CanvasMoveExecutor): CanvasMoveExecutor => executor;
-
 const executeCanvasMoveDecision = (
   decision: CanvasMoveDecision,
   executor: CanvasMoveExecutor
@@ -40,37 +38,7 @@ type CanvasMoveContext = {
   eraserHoverPoint: Point | null;
 };
 
-export const createCanvasMoveHandler = ({ executor }: { executor: CanvasMoveExecutor }) => ({
-  hasColorPickerTarget,
-  tool,
-  point,
-  linkHit,
-  eraserHoverPoint,
-  staticRangeMoveHit,
-}: {
-  hasColorPickerTarget: boolean;
-  tool: ToolType;
-  point: Point | null;
-  linkHit: CanvasLinkHit | null;
-  eraserHoverPoint: Point | null;
-  staticRangeMoveHit: boolean;
-}) => executeCanvasMoveDecision(
-  resolveCanvasMoveDecision({
-    hasColorPickerTarget,
-    tool,
-    point,
-    linkHit,
-    eraserHoverPoint,
-    staticRangeMoveHit,
-  }),
-  executor
-);
-
-export const createCanvasMoveRouteHandler = ({
-  handler,
-}: {
-  handler: ReturnType<typeof createCanvasMoveHandler>;
-}) => ({
+export const createCanvasMoveRouteHandler = (executor: CanvasMoveExecutor) => ({
   hasColorPickerTarget,
   tool,
   clientPoint,
@@ -86,18 +54,19 @@ export const createCanvasMoveRouteHandler = ({
   }) => CanvasMoveContext;
   staticRangeMoveHit: boolean;
 }) => {
-  const moveContext = resolveMoveContext({
+  const { point, linkHit, eraserHoverPoint } = resolveMoveContext({
     clientPoint,
     shouldResolveEraserHoverPoint: tool === "eraser",
   });
-  handler({
+  const decision = resolveCanvasMoveDecision({
     hasColorPickerTarget,
     tool,
-    point: moveContext.point,
-    linkHit: moveContext.linkHit,
-    eraserHoverPoint: moveContext.eraserHoverPoint,
+    point,
+    linkHit,
+    eraserHoverPoint,
     staticRangeMoveHit,
   });
+  executeCanvasMoveDecision(decision, executor);
 };
 
 export type CanvasMoveRouteHandler = ReturnType<typeof createCanvasMoveRouteHandler>;

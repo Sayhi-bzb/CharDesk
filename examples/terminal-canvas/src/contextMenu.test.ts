@@ -194,8 +194,13 @@ test('keyboard opens the menu without a dock button; menu focus blocks typing, p
     f.model.commands.selectAll();
     const original = f.model.plane.materialize(),
       selection = structuredClone(f.model.selection);
+    await f.setup.renderOnce();
+    const header = f.setup.captureCharFrame().split('\n')[0];
+    const settings = f.surface.headerControls.find(({ id }) => id === 'settings')!;
     f.setup.mockInput.pressKey(KeyCodes.F10, { shift: true });
     expect(f.menu.isOpen).toBe(true);
+    await f.setup.renderOnce();
+    expect(f.setup.captureCharFrame().split('\n')[0]).toBe(header);
     await f.setup.mockInput.typeText('SHOULD_NOT_TYPE', 0);
     await f.setup.mockInput.pasteBracketedText('SHOULD_NOT_PASTE');
     f.setup.mockInput.pressKey('z', { super: true });
@@ -208,10 +213,14 @@ test('keyboard opens the menu without a dock button; menu focus blocks typing, p
     f.setup.mockInput.pressKey(KeyCodes.F10, { shift: true });
     expect(f.menu.isOpen).toBe(true);
     const before = structuredClone(f.model.cursor);
-    await f.setup.mockMouse.click(79, CANVAS_TOP + 10);
+    await f.setup.mockMouse.click(settings.x + 1, settings.y);
     expect(f.menu.isOpen).toBe(false);
+    expect(f.surface.panel).toBeNull();
     expect(f.model.cursor).toEqual(before);
     expect(f.model.selection).toEqual(selection);
+    await f.setup.renderOnce();
+    await f.setup.mockMouse.click(settings.x + 1, settings.y);
+    expect(f.surface.panel).not.toBeNull();
   } finally {
     await f.dispose();
   }
@@ -350,7 +359,7 @@ test('menus close on target changes, blur, resize and disposal; narrow menus fit
       () => f.surface.setTool(f.surface.tool === 'edit' ? 'hand' : 'edit'),
       () => f.model.pan(1, 0),
       () => f.setup.renderer.emit('blur'),
-      () => f.setup.resize(18, 9),
+      () => f.setup.resize(18, 6),
     ]) {
       f.menu.open();
       expect(f.menu.isOpen).toBe(true);

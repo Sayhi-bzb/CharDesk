@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { canvasCodeRows, canvasCodeRowsScript } from "../../../tests/fixtures/canvas-code-draft";
+import { fixture as bridgeFixture } from "../../../packages/mcp/test/fixture.mjs";
 
 const execute = (page: Page, name: string, input: Record<string, unknown>) =>
   page.evaluate(async ({ name, input }) => {
@@ -35,6 +36,105 @@ test.describe("WebMCP native Canvas", () => {
     expect(reference.content.length).toBeGreaterThan(100);
   });
 
+  test("requires the parameters for each Slide page action and reads back a rename", async ({ page }) => {
+    await page.goto("/?webmcp=polyfill");
+    await ready(page);
+    const { canvasId } = await execute(page, "canvas_manage", { action: "create", mode: "slide", name: "Contract test" });
+    const { pages } = await execute(page, "canvas_manage", { action: "list_pages", canvasId });
+    const { pageId } = pages[0];
+    expect(await execute(page, "canvas_manage", { action: "rename_page", canvasId, pageId }))
+      .toMatchObject({ ok: false, code: "invalid_input", fields: ["/name"] });
+    expect(await execute(page, "canvas_manage", { action: "rename_page", canvasId, pageId, name: "Renamed" }))
+      .toMatchObject({ pageId, name: "Renamed" });
+    expect(await execute(page, "canvas_manage", { action: "list_pages", canvasId }))
+      .toMatchObject({ pages: [{ pageId, name: "Renamed" }] });
+    expect(await execute(page, "canvas_manage", { action: "delete_page", canvasId, pageId }))
+      .toMatchObject({ ok: false, code: "last_slide", pageId });
+    const copy = await execute(page, "canvas_manage", { action: "duplicate_page", pageId });
+    expect(copy).toMatchObject({ canvasId, index: 1, active: true });
+    expect(copy.pageId).not.toBe(pageId);
+    await execute(page, "canvas_write", { canvasId, pageId: copy.pageId, at: [0, 0], content: "Copy" });
+    const bounds = [0, 0, 4, 1];
+    expect(await execute(page, "canvas_read", { canvasId, pageId: copy.pageId, bounds, format: "text" }))
+      .toMatchObject({ pageId: copy.pageId, content: "Copy" });
+    expect(await execute(page, "canvas_read", { canvasId, pageId, bounds, format: "text" }))
+      .toMatchObject({ pageId, content: "    " });
+    expect(await execute(page, "canvas_manage", { action: "reorder_page", canvasId, pageId: copy.pageId, index: 0 }))
+      .toMatchObject({ pageId: copy.pageId, index: 0 });
+    expect(await execute(page, "canvas_manage", { action: "delete_page", canvasId, pageId: copy.pageId }))
+      .toMatchObject({ canvasId, pageId: copy.pageId, deleted: true });
+    await execute(page, "canvas_manage", { action: "create", name: "Other" });
+    expect(await execute(page, "canvas_manage", { action: "rename_page", canvasId, pageId, name: "Ignored" }))
+      .toMatchObject({ ok: false, code: "canvas_not_active", canvasId });
+    expect(await execute(page, "canvas_manage", { action: "list_pages", canvasId }))
+      .toMatchObject({ pages: [{ pageId, name: "Renamed" }] });
+  });
+
+  test("validates actual browser receipts against the stdio tools list", async ({ page }) => {
+    await page.goto("/?webmcp=polyfill");
+    await ready(page);
+    let cleanup: (() => Promise<void>) | undefined;
+    try {
+      const bridge = await bridgeFixture({ after: (close: () => Promise<void>) => { cleanup = close; } },
+        { origin: new URL(page.url()).origin });
+      const { pairing } = await bridge.running();
+      await page.evaluate(async (url) => {
+        const entry = "/src/shared/services/local-agent.ts";
+        const { connectLocalAgent } = await import(entry);
+        connectLocalAgent(url);
+      }, pairing.bridgeUrl);
+      await expect.poll(async () => (await bridge.health()).pageReady).toBe(true);
+      const client = await bridge.client();
+      const { tools } = await client.listTools();
+      for (const name of ["canvas_manage", "canvas_code", "canvas_undo"])
+        expect(tools.find((tool: { name: string }) => tool.name === name)?.outputSchema).toBeDefined();
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError).toBe(false);
+        return result.structuredContent;
+      };
+      const { canvasId } = await call("canvas_manage", { action: "create", mode: "slide" });
+      const { pages: [{ pageId }] } = await call("canvas_manage", { action: "list_pages", canvasId });
+      const copy = await call("canvas_manage", { action: "duplicate_page", canvasId, pageId });
+      expect(copy.pageId).not.toBe(pageId);
+      const result = await call("canvas_code", {
+        canvasId, pageId: copy.pageId, mode: "apply", script: 'await canvas.write({at:[0,0],content:"A"});',
+      });
+      expect(result).toMatchObject({ canvasId, pageId: copy.pageId, changed: true, bounds: [0, 0, 1, 1] });
+      expect(await call("canvas_undo", { canvasId, pageId: copy.pageId, operationId: result.operationId }))
+        .toMatchObject({ canvasId, pageId: copy.pageId, undone: true });
+      expect(await call("canvas_search", { canvasId, pageId: copy.pageId, query: "A" }))
+        .toMatchObject({ matches: [] });
+    } finally {
+      await cleanup?.();
+    }
+  });
+
+  test("reuses the target and version of a search across a Canvas switch", async ({ page }) => {
+    await page.goto("/?webmcp=polyfill");
+    await ready(page);
+    const first = await execute(page, "canvas_manage", { action: "create", name: "First" });
+    const { version } = await execute(page, "canvas_write", { at: [0, 0], content: "Port" });
+    const { canvasId, matches } = await execute(page, "canvas_search", { query: "Port" });
+    expect(canvasId).toBe(first.canvasId);
+    expect(await execute(page, "canvas_search", { query: "Port" })).toMatchObject({ canvasId, version });
+    const { bounds } = matches[0];
+    const second = await execute(page, "canvas_manage", { action: "create", name: "Second" });
+    await execute(page, "canvas_write", { at: [0, 0], content: "Other" });
+    const fill = await execute(page, "canvas_fill", { canvasId, bounds, baseVersion: version, style: { color: "#2563eb" } });
+    expect(fill).toMatchObject({ canvasId, version: expect.any(String), persistence: "saved", persistedVersion: fill.version });
+    expect(fill.version).not.toBe(version);
+    expect(await execute(page, "canvas_read", { canvasId, bounds, include: ["storedStyle"] })).toMatchObject({
+      canvasId, version: fill.version, spans: [{ attributes: { storedStyle: { color: "#2563eb" } } }],
+    });
+    expect(await execute(page, "canvas_read", { bounds, format: "text" })).toMatchObject({ canvasId: second.canvasId, content: "Othe" });
+    const conflict = { ok: false, code: "version_conflict", baseVersion: version, currentVersion: fill.version };
+    expect(await execute(page, "canvas_erase", { canvasId, bounds, baseVersion: version })).toMatchObject(conflict);
+    expect(await execute(page, "canvas_write", { canvasId, at: [0, 0], content: "Lost", baseVersion: version })).toMatchObject(conflict);
+    expect(await execute(page, "canvas_fill", { canvasId, bounds, style: {}, baseVersion: version })).toMatchObject(conflict);
+    expect(await execute(page, "canvas_undo", { canvasId: fill.canvasId, operationId: fill.operationId })).toMatchObject({ canvasId, undone: true });
+  });
+
   test("reads and pans without changing the human camera", async ({ page }) => {
     await page.goto("/?webmcp=polyfill");
     await ready(page);
@@ -54,8 +154,15 @@ test.describe("WebMCP native Canvas", () => {
     await execute(page, "canvas_write", { at: [680, 240], content: "角落🦀" });
     const overview = await execute(page, "canvas_read", { scope: "canvas" });
     expect(overview).toMatchObject({ level: "overview", scope: "canvas", regions: expect.arrayContaining([[586, 201, 100, 40]]) });
-    const corner = await execute(page, "canvas_read", { viewport: overview.regions.at(-1), level: "exact", format: "text" });
+    const found = await execute(page, "canvas_search", { bounds: overview.regions.at(-1), query: "角落🦀" });
+    const { bounds } = found.matches[0];
+    const corner = await execute(page, "canvas_read", { bounds, level: "exact", format: "text" });
     expect(corner.content).toContain("角落🦀");
+    expect(await execute(page, "canvas_fill", { bounds, style: { attrs: { bold: true } } }))
+      .toMatchObject({ bounds, styledCells: bounds[2] });
+    expect(await execute(page, "canvas_erase", { bounds, at: [680, 240], size: [6, 1] }))
+      .toMatchObject({ ok: false, code: "invalid_input", message: expect.stringContaining("bounds") });
+    expect(await execute(page, "canvas_erase", { bounds })).toMatchObject({ bounds, erasedCells: 3 });
     await expect(page.getByTestId("zoom-reset")).toHaveText(zoom!);
   });
 

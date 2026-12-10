@@ -16,7 +16,7 @@ async function until(check: () => boolean) {
     await Bun.sleep(2);
   }
 }
-async function fixture(platform: NodeJS.Platform = 'darwin') {
+async function fixture(platform: NodeJS.Platform = 'darwin', replay?: CanvasSurface['replay']) {
   const root = await mkdtemp(join(tmpdir(), 'chardesk-session-ui-'));
   const sessions = await LocalSessions.open(
     resolveAppPaths({ environment: { CHARDESK_HOME: root } })
@@ -32,6 +32,7 @@ async function fixture(platform: NodeJS.Platform = 'darwin') {
     clock,
   });
   const surface = new CanvasSurface(setup.renderer, workspace.model, '', platform);
+  surface.replay = replay;
   setup.renderer.root.add(surface);
   let quits = 0;
   const detach = attachControls(
@@ -68,6 +69,209 @@ async function fixture(platform: NodeJS.Platform = 'darwin') {
     },
   };
 }
+
+test('Replay shortcuts share the keymap across Canvas, Timeline and Records', async () => {
+  let timeline = false;
+  let seeks = 0;
+  let playback = 0;
+  const host: { surface?: CanvasSurface } = {};
+  const f = await fixture('darwin', {
+    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    toggleTimeline: () => { timeline = !timeline; },
+    timelineOpen: () => timeline,
+    ownsInput: () => timeline && !host.surface?.panel,
+    togglePlayback: () => { playback++; },
+    commands: { Right: () => { seeks++; } },
+    sessions: {
+      list: () => [{ id: '1', title: 'record', revision: '1' }],
+      active: () => undefined,
+      open: async () => {},
+      manage: async () => {},
+    },
+  });
+  host.surface = f.surface;
+  try {
+    const input = f.setup.mockInput;
+    input.pressKey('t');
+    expect(timeline).toBe(true);
+    input.pressKey('\x1b[C');
+    expect(seeks).toBe(1);
+    input.pressKey('q');
+    expect(f.quits).toBe(0);
+    input.pressKey('r');
+    expect(f.surface.panel?.title).toBe('Records');
+    input.pressKey('r');
+    input.pressKey('t');
+    expect(f.surface.panel?.input).toBe('rt');
+    expect(timeline).toBe(true);
+    input.pressKey('p', { ctrl: true });
+    expect(playback).toBe(1);
+    f.escape();
+    expect(f.surface.panel).toBeNull();
+    f.surface.model.editor.keymap.setUserBindings('terminal.documents', [['F3']]);
+    f.surface.model.editor.keymap.setUserBindings('terminal.record-archive', [['F6']]);
+    input.pressKey('r');
+    expect(f.surface.panel).toBeNull();
+    input.pressKey('\x1bOR');
+    expect(f.surface.panel?.title).toBe('Records');
+    expect(f.surface.panel?.hint).toContain('F6 archive');
+    input.pressKey('\x1bOP');
+    expect(f.surface.panel?.title).toBe('Shortcuts');
+    input.pressTab();
+    input.pressTab();
+    const panel = f.surface.panel!;
+    expect(panel.itemHints?.[panel.items.indexOf('Open Records')]).toBe('F3');
+    input.pressKey('q', { ctrl: true });
+    expect(f.quits).toBe(1);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Records has keyboard actions and Mac Delete preserves normal filter editing', async () => {
+  const managed: string[] = [];
+  const f = await fixture('darwin', {
+    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    toggleTimeline: () => {},
+    timelineOpen: () => false,
+    ownsInput: () => false,
+    sessions: {
+      list: (query) => 'record'.startsWith(query) ? [{ id: '1', title: 'record', revision: '1' }] : [],
+      active: () => undefined,
+      open: async () => {},
+      manage: async (_record, action) => { managed.push(action); },
+    },
+  });
+  try {
+    f.surface.activateDock('documents');
+    expect(f.surface.panel?.title).toBe('Records');
+    expect(f.surface.panelFooterControls).toEqual([]);
+    expect(f.surface.panel?.hint).toContain('⌫ delete');
+    f.setup.mockInput.pressKey('r');
+    expect(f.surface.panel?.input).toBe('r');
+    f.setup.mockInput.pressKey('\x1b[3~');
+    expect(f.surface.panel?.title).toBe('Delete record?');
+    f.setup.mockInput.pressEnter();
+    expect(f.surface.panel?.input).toBe('r');
+    f.setup.mockInput.pressKey('\x7f');
+    expect(f.surface.panel?.input).toBe('');
+    expect(f.surface.panel?.title).toBe('Records');
+    f.setup.mockInput.pressKey('\x7f');
+    expect(f.surface.panel?.title).toBe('Delete record?');
+    expect(f.surface.panel?.selected).toBe(1);
+    expect(managed).toEqual([]);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Records stays open after switching and keeps a neighboring row after archive or delete', async () => {
+  const records = ['record a', 'record b', 'record c', 'record d'].map((id) => ({
+    id, title: id, revision: '1', archived: false,
+  }));
+  let active = 'record a';
+  const f = await fixture('darwin', {
+    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    toggleTimeline: () => {},
+    timelineOpen: () => false,
+    ownsInput: () => false,
+    sessions: {
+      list: (query, archived) => records.filter((record) => record.archived === archived && record.title.includes(query)),
+      active: () => active,
+      open: async (id) => { active = id; },
+      manage: async (selection, action) => {
+        const index = records.findIndex(({ id }) => id === selection.id);
+        if (action === 'delete') records.splice(index, 1);
+        else records[index]!.archived = action === 'archive';
+      },
+    },
+  });
+  try {
+    f.surface.activateDock('documents');
+    await f.setup.mockInput.typeText('record', 0);
+    f.setup.mockInput.pressArrow('down');
+    f.setup.mockInput.pressEnter();
+    await until(() => f.surface.panel?.activeItem === 1 && !f.surface.panel.busy);
+    expect(f.surface.panel).toMatchObject({ title: 'Records', input: 'record', selected: 1 });
+    f.setup.mockInput.pressKey('F4');
+    await until(() => f.surface.panel?.items.length === 3);
+    expect(f.surface.panel).toMatchObject({ input: 'record', selected: 1, items: ['record a', 'record c', 'record d'] });
+    f.setup.mockInput.pressArrow('down');
+    f.setup.mockInput.pressKey('\x1b[3~');
+    expect(f.surface.panel?.title).toBe('Delete record d?');
+    f.setup.mockInput.pressArrow('up');
+    f.setup.mockInput.pressEnter();
+    await until(() => f.surface.panel?.title === 'Records');
+    expect(f.surface.panel).toMatchObject({ input: 'record', selected: 1, items: ['record a', 'record c'] });
+    expect(active).toBe('record b');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('deleting the active recording opens the nearest filtered record and stops when no results remain', async () => {
+  const records = ['other', 'run a', 'run b'].map((id) => ({ id, title: id, revision: '1' }));
+  const opened: string[] = [];
+  let active: string | undefined = 'run a';
+  const f = await fixture('darwin', {
+    frame: () => ({ regions: [], labels: [], presentations: [], cursors: [] }),
+    toggleTimeline: () => {},
+    timelineOpen: () => false,
+    ownsInput: () => false,
+    sessions: {
+      list: (query) => records.filter((record) => record.title.includes(query)),
+      active: () => active,
+      open: async (id) => { opened.push(id); active = id; },
+      manage: async (record) => {
+        records.splice(records.findIndex(({ id }) => id === record.id), 1);
+        if (active === record.id) active = undefined;
+      },
+    },
+  });
+  try {
+    f.surface.activateDock('documents');
+    await f.setup.mockInput.typeText('run', 0);
+    f.setup.mockInput.pressKey('\x1b[3~');
+    expect(f.surface.panel?.title).toBe('Delete run a?');
+    f.setup.mockInput.pressArrow('up');
+    f.setup.mockInput.pressEnter();
+    await until(() => f.surface.panel?.title === 'Records' && f.surface.panel.activeItem === 0 && !f.surface.panel.busy);
+    expect(f.surface.panel).toMatchObject({ input: 'run', selected: 0, items: ['run b'] });
+    expect(opened).toEqual(['run b']);
+    f.setup.mockInput.pressKey('\x1b[3~');
+    f.setup.mockInput.pressArrow('up');
+    f.setup.mockInput.pressEnter();
+    await until(() => f.surface.panel?.title === 'Records');
+    expect(f.surface.panel).toMatchObject({ input: 'run', items: [], activeItem: -1 });
+    expect(active).toBeUndefined();
+    expect(opened).toEqual(['run b']);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('Canvas keeps the nearest row after archiving and removing an item', async () => {
+  const f = await fixture();
+  try {
+    for (const name of ['First', 'Second', 'Third', 'Fourth']) await f.sessions.create(name);
+    f.surface.activateDock('documents');
+    const panel = f.surface.panel!;
+    const order = [...panel.items];
+    panel.selected = 1;
+    f.setup.mockInput.pressKey('a');
+    await until(() => f.surface.panel?.items.length === 3);
+    expect(f.surface.panel).toMatchObject({ selected: 1, items: [order[0], order[2], order[3]] });
+    f.surface.panel!.selected = 2;
+    f.setup.mockInput.pressKey('\x7f');
+    await until(() => f.surface.panel?.items.includes('Yes') === true);
+    f.setup.mockInput.pressArrow('up');
+    f.setup.mockInput.pressEnter();
+    await until(() => f.surface.panel?.title === 'Canvas');
+    expect(f.surface.panel).toMatchObject({ selected: 1, items: [order[0], order[2]] });
+  } finally {
+    await f.dispose();
+  }
+});
 
 for (const [name, sequence, platform] of [
   ['Mac Delete', '\x7f', 'darwin'],
@@ -111,7 +315,7 @@ test('Backspace edits session names and modified deletion keys cannot remove a s
     const file = await f.sessions.create('Working');
     f.surface.activateDock('documents');
     f.setup.mockInput.pressKey('\x1b[127;5u');
-    expect(f.surface.panel?.title).toBe('Sessions');
+    expect(f.surface.panel?.title).toBe('Canvas');
     expect(f.workspace.files).toEqual([file]);
     f.setup.mockInput.pressKey('r');
     f.setup.mockInput.pressKey('\x7f');
@@ -125,7 +329,7 @@ test('Backspace edits session names and modified deletion keys cannot remove a s
     expect(f.surface.panel?.input).toBe('New');
     expect(f.workspace.files).toEqual([file]);
     f.setup.mockInput.pressEnter();
-    await until(() => f.surface.panel?.title === 'Sessions');
+    await until(() => f.surface.panel?.title === 'Canvas');
     expect(f.surface.panel?.items[0]).toContain('New');
   } finally {
     await f.dispose();
@@ -149,7 +353,7 @@ test('empty workspace blocks canvas edits but exposes sessions and creates a dur
     f.setup.mockInput.pressEnter();
     expect(f.workspace.files).toHaveLength(0);
     await f.setup.renderOnce();
-    expect(f.setup.captureCharFrame()).toContain('Sessions');
+    expect(f.setup.captureCharFrame()).toContain('Canvas');
     f.escape();
     f.primary('n');
     expect(f.surface.panel?.title).toBe('New canvas');
@@ -159,7 +363,7 @@ test('empty workspace blocks canvas edits but exposes sessions and creates a dur
     expect(f.surface.hasDocument).toBe(true);
     expect(f.sessions.list()[0]?.status).toBe('ready');
     f.primary('w');
-    await until(() => f.workspace.files.length === 0 && f.surface.panel?.title === 'Sessions');
+    await until(() => f.workspace.files.length === 0 && f.surface.panel?.title === 'Canvas');
     expect(f.quits).toBe(0);
     expect(f.surface.hasDocument).toBe(false);
     expect(f.sessions.list()).toHaveLength(1);
@@ -182,7 +386,7 @@ test('session panel renames, duplicates unsaved content, archives and restores t
     expect(f.surface.panel?.dialog).toBe(true);
     await f.setup.mockInput.typeText('Project', 0);
     f.setup.mockInput.pressEnter();
-    await until(() => f.surface.panel?.title === 'Sessions');
+    await until(() => f.surface.panel?.title === 'Canvas');
     expect(f.surface.panel?.items[0]).toContain('Project');
     f.setup.mockInput.pressKey('d');
     await until(() => f.workspace.files.length === 2 && !f.surface.panel);
@@ -194,12 +398,12 @@ test('session panel renames, duplicates unsaved content, archives and restores t
     await until(
       () =>
         f.sessions.list(true).length === 1 &&
-        f.surface.panel?.title === 'Sessions' &&
+        f.surface.panel?.title === 'Canvas' &&
         !f.surface.panel.busy
     );
     expect(f.workspace.files).toHaveLength(1);
     f.setup.mockInput.pressKey('F10');
-    expect(f.surface.panel?.title).toBe('Sessions');
+    expect(f.surface.panel?.title).toBe('Canvas');
     expect(f.surface.panel?.selectedTab).toBe(1);
     expect(f.surface.panel?.items[0]).toContain('Project copy');
     f.setup.mockInput.pressEnter();
@@ -274,7 +478,7 @@ test('Chinese session commands fit one footer row while errors stay inside the d
     await f.sessions.create('当前画布');
     f.surface.activateDock('documents');
     await f.setup.renderOnce();
-    const footer = '会话 · N 新建 · O 打开 · R 重命名 · D 复制 · A 归档 · ⌫ 移除 · F5 刷新';
+    const footer = '画布 · N 新建 · O 打开 · R 重命名 · D 复制 · A 归档 · ⌫ 移除 · F5 刷新';
     let frame = f.setup.captureCharFrame().split('\n');
     expect(frame[f.surface.footerBounds.y]?.trim().replace(/\s+Agents$/, '')).toBe(footer);
     expect(f.surface.panel?.tabs).toEqual(['画布', '已归档']);
@@ -290,7 +494,7 @@ test('Chinese session commands fit one footer row while errors stay inside the d
   }
 });
 
-test('Sessions reuse the Settings dialog geometry, tabs, footer and outside dismissal without editing the canvas', async () => {
+test('Canvas reuse the Settings dialog geometry, tabs, footer and outside dismissal without editing the canvas', async () => {
   const f = await fixture();
   try {
     const file = await f.sessions.create('Working');
@@ -318,11 +522,11 @@ test('Sessions reuse the Settings dialog geometry, tabs, footer and outside dism
     await f.setup.renderOnce();
     const frame = f.setup.captureCharFrame().split('\n');
     const l = f.surface.panelLayout;
-    expect(frame[l.y]?.indexOf('Sessions')).toBe(l.bodyX);
+    expect(frame[l.y]?.indexOf('Canvas')).toBe(l.bodyX);
     expect(frame[l.y]).not.toContain('×');
     expect(frame.slice(l.y, l.y + l.height).join('\n')).not.toContain('Tab list');
-    expect(frame[f.surface.footerBounds.y]?.trim().replace(/\s+Agents$/, '')).toBe(
-      'Sessions · N new · O open · R rename · D copy · A archive · ⌫ remove · F5 refresh'
+    expect(frame[f.surface.footerBounds.y]?.trim()).toStartWith(
+      'Canvas · N new · O open · R rename · D copy · A archive · ⌫ remove · F5 refresh'
     );
     const archivedTab = f.surface.panelTabControls[1]!;
     await f.setup.mockMouse.click(archivedTab.x + 1, archivedTab.y);
@@ -353,7 +557,7 @@ test('Sessions reuse the Settings dialog geometry, tabs, footer and outside dism
   }
 });
 
-test('Sessions suppress actions when the shared dialog cannot fit and recover on resize', async () => {
+test('Canvas suppress actions when the shared dialog cannot fit and recover on resize', async () => {
   const f = await fixture();
   try {
     f.surface.activateDock('documents');
@@ -403,7 +607,7 @@ test('scrolling and pointer picking share dialog row geometry for long session l
   }
 });
 
-test('an empty workspace leaves Tab unfocused while New and Sessions remain clickable and the session dialog owns its tabs', async () => {
+test('an empty workspace leaves Tab unfocused while New and Canvas remain clickable and the session dialog owns its tabs', async () => {
   const f = await fixture();
   try {
     f.setup.mockInput.pressTab();
@@ -413,14 +617,14 @@ test('an empty workspace leaves Tab unfocused while New and Sessions remain clic
     await f.setup.mockMouse.click(create.x + 1, create.y);
     await until(() => f.workspace.files.length === 1 && !f.surface.panel);
     f.primary('w');
-    await until(() => !f.workspace.files.length && f.surface.panel?.title === 'Sessions');
+    await until(() => !f.workspace.files.length && f.surface.panel?.title === 'Canvas');
     f.escape();
     f.setup.mockInput.pressTab();
     f.setup.mockInput.pressTab({ shift: true });
     expect(f.surface.focusedDockControl).toBeNull();
     const sessions = f.surface.headerControls.find((control) => control.id === 'documents')!;
     await f.setup.mockMouse.click(sessions.x + 1, sessions.y);
-    expect(f.surface.panel?.title).toBe('Sessions');
+    expect(f.surface.panel?.title).toBe('Canvas');
     f.setup.mockInput.pressTab();
     expect(f.surface.panel?.selectedTab).toBe(1);
     expect(f.surface.focusedDockControl).toBeNull();
@@ -456,7 +660,7 @@ test('Session removal is a compact modal over the unchanged session list', async
     expect(modal.height).toBeLessThan(parentLayout.height);
     await f.setup.renderOnce();
     const frame = f.setup.captureCharFrame();
-    expect(frame.split('\n')[parentLayout.y]?.indexOf('Sessions')).toBe(parentLayout.bodyX);
+    expect(frame.split('\n')[parentLayout.y]?.indexOf('Canvas')).toBe(parentLayout.bodyX);
     expect(frame).toContain('Delete Working?');
     expect(frame).not.toContain('Cannot be undone.');
     await f.setup.mockInput.typeText('ignored', 0);
@@ -477,7 +681,7 @@ test('Session removal is a compact modal over the unchanged session list', async
     f.setup.mockInput.pressArrow('up');
     f.setup.mockInput.pressEnter();
     await until(
-      () => f.sessions.catalog.get(record.id) === null && f.surface.panel?.title === 'Sessions'
+      () => f.sessions.catalog.get(record.id) === null && f.surface.panel?.title === 'Canvas'
     );
     expect(await readOptional(file.path)).toBeNull();
     f.escape();
@@ -492,7 +696,7 @@ test('Session removal is a compact modal over the unchanged session list', async
     f.setup.mockInput.pressEnter();
     await until(
       () =>
-        f.sessions.catalog.get(externalRecord.id) === null && f.surface.panel?.title === 'Sessions'
+        f.sessions.catalog.get(externalRecord.id) === null && f.surface.panel?.title === 'Canvas'
     );
     expect(await readOptional(external)).toBe(source);
     f.escape();
@@ -505,7 +709,7 @@ test('Session removal is a compact modal over the unchanged session list', async
     const layout = f.surface.panelLayout;
     await f.setup.mockMouse.click(layout.x + 3, layout.itemsY);
     await until(
-      () => f.sessions.catalog.get(owned.id) === null && f.surface.panel?.title === 'Sessions'
+      () => f.sessions.catalog.get(owned.id) === null && f.surface.panel?.title === 'Canvas'
     );
     expect(await readOptional(managed.path)).toBeNull();
     expect(f.quits).toBe(0);
@@ -515,7 +719,7 @@ test('Session removal is a compact modal over the unchanged session list', async
   }
 });
 
-test('Tab cycles only footer tools while header actions remain clickable and configurable', async () => {
+test('Tab cycles header tools while other header actions remain clickable and configurable', async () => {
   const f = await fixture();
   try {
     f.primary('n');
@@ -526,9 +730,8 @@ test('Tab cycles only footer tools while header actions remain clickable and con
     expect(f.surface.headerControls.map((control) => control.label)).toEqual([
       '[Settings]',
       '[Minimap]',
-      '[Sessions]',
-    ]);
-    expect(f.surface.dockControls.map((control) => control.label)).toEqual([
+      '[Canvas]',
+      '[History]',
       '[Edit]',
       '[Hand]',
       '[Style]',
@@ -540,7 +743,7 @@ test('Tab cycles only footer tools while header actions remain clickable and con
     for (let i = 0; i < 9; i++) {
       f.setup.mockInput.pressTab();
       expect(['edit', 'hand', 'inspector', 'shape']).toContain(f.surface.focusedDockControl!.id);
-      expect(f.surface.focusedDockControl?.y).toBe(f.surface.footerBounds.y);
+      expect(f.surface.focusedDockControl?.y).toBe(0);
     }
     const settings = f.surface.headerControls.find((control) => control.id === 'settings')!;
     await f.setup.mockMouse.click(settings.x + 1, settings.y);
@@ -551,12 +754,12 @@ test('Tab cycles only footer tools while header actions remain clickable and con
       const control = f.surface.headerControls.find((control) => control.id === id)!;
       await f.setup.mockMouse.click(control.x + 1, control.y);
       if (id === 'minimap') expect(f.surface.minimapOpen).toBe(true);
-      else expect(f.surface.panel?.title).toBe('Sessions');
+      else expect(f.surface.panel?.title).toBe('Canvas');
     }
     f.escape();
     model.editor.keymap.setUserBindings('terminal.documents', [['F7']]);
     f.setup.mockInput.pressKey('F7');
-    expect(f.surface.panel?.title).toBe('Sessions');
+    expect(f.surface.panel?.title).toBe('Canvas');
     f.escape();
     model.editor.keymap.setUserBindings('terminal.documents', null);
     f.setup.mockInput.pressKey('F7');

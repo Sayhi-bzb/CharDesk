@@ -31,6 +31,9 @@ Canvas 输入、Semantic DOM 和 TestPilot 以真实宿主的输入事实进入�
 
 [命令与焦点](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/interaction.ts) · [输入控制器](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/interaction-controller.ts) · [帧提交](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/runtime.ts) · [TestPilot](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cell-ui/src/testing.ts)
 
+提交新帧时，共享输入控制器失效化旧手势，并取消对应的按压、滑块事务和拖动。浏览器提供失效的原生捕获并负责释放它。
+范围滑块按轨道坐标选择滑块端点，hover、焦点与手势捕获共用同一规则。
+
 统一外观覆盖 Button、Checkbox、Select、Toggle、RadioGroup/RadioItem、Slider 单值与双端模式、Tabs、Grid、TextInput/TextArea；List、Menu、Tree 保留为内部 fixture 机制。能力表区分整控件反色、thumb 字符强调与编辑区域；编辑器在同一外观出口消费实际焦点，规则由 [Widget 规范](/development/cell-ui/widgets)拥有，painter 不再覆盖边框颜色。`collection-chrome.ts` 统一选择标记、树展开列和内容缩进。`grid-navigation.ts` 拥有坐标导航与入口选择，FocusManager 保存 Grid 入口 ID。TestPilot 代表活跃宿主，Browser adapter 提供真实宿主焦点，两者独立投影输入来源。底座仍属于同一个包，内部控制器不是新的公开插件 API。
 
 ## 生命周期

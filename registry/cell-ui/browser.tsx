@@ -21,7 +21,6 @@ export type { CellOverlayDismissReason, CellOverlayPlacement } from "./browser-o
 export { CellToastViewport, useCellToastState } from "./browser-toast.js";
 export type { CellToastEntry, CellToastState } from "./browser-toast.js";
 import { resolveCellFeedback, type CellFeedbackConfig } from "./feedback.js";
-/* eslint-disable react-refresh/only-export-components */
 import {
   CELL_GRAPHICS_VERSION,
   drawCharDeskCanvasRange,
@@ -124,7 +123,6 @@ import { useCellTooltipTarget } from "./browser-tooltip.js";
 import {
   commandForGestureSignal,
   gestureCandidatesForFrame,
-  validGestureCandidate,
 } from "./pointer.js";
 import { resolveCellUiTheme, type CellUiTheme, type CellUiThemeInput } from "./theme.js";
 import type { CellUiRecipe } from "./recipe.js";
@@ -1042,12 +1040,12 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   }, [canvasRef, guardCells, metrics, resolvedOverlayViewport, viewport]);
   const hostedSurface = () => !!surfaceRef.current?.closest("[data-cell-overlay-portal],[data-cell-toast]");
   const presentationMetricsRef = useRef(metrics);
+  const [interactionRevision, setInteractionRevision] = useState(0);
+  const invalidateInteraction = useCallback(() => setInteractionRevision((value) => value + 1), []);
   const [controller] = useState(() => new CellInteractionController(
     () => {
-      setActivationFlashId(controller.feedback.activeId);
-      setPressActiveId(controller.press.activeId);
       setManipulatingIds((current) => sameWidgetIdSet(current, controller.gestures.manipulatingIds) ? current : controller.gestures.manipulatingIds);
-      setInteractionRevision((value) => value + 1);
+      invalidateInteraction();
     },
     (command) => {
       emitDebugTrace({
@@ -1061,7 +1059,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           x: command.scrollX,
           y: command.scrollY,
         });
-        setInteractionRevision((value) => value + 1);
+        invalidateInteraction();
         return;
       }
       onCommandRef.current(command);
@@ -1169,7 +1167,6 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   const [reorderDrag, setReorderDrag] = useState<ReorderDrag | null>(null);
   const reorderDragRef = useRef(reorderDrag);
   useLayoutEffect(() => { reorderDragRef.current = reorderDrag; }, [reorderDrag]);
-  const [interactionRevision, setInteractionRevision] = useState(0);
   const [recentScrollId, setRecentScrollId] = useState<WidgetId | null>(null);
   const scrollHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearRecentScroll = useCallback(() => {
@@ -1193,8 +1190,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     };
   }, [clearRecentScroll]);
   const [manipulatingIds, setManipulatingIds] = useState<ReadonlySet<WidgetId>>(() => new Set());
-  const [pressActiveId, setPressActiveId] = useState<WidgetId | null>(null);
-  const [activationFlashId, setActivationFlashId] = useState<WidgetId | null>(null);
+  const pressActiveId = controller.press.activeId;
+  const activationFlashId = controller.feedback.activeId;
   const [fontPresentationRevision, setFontPresentationRevision] = useState(0);
   const [frame, setFrame] = useState<FrameSnapshot | null>(null);
   const hasAnimatedWidget = frame
@@ -1245,13 +1242,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   }, []);
 
   const cancelActivationFeedback = useCallback(() => {
-    if (controller.cancel()) {
-      setActivationFlashId(null);
-      setInteractionRevision((value) => value + 1);
-    }
-  }, [controller]);
-
-  const flushActivationFeedbackCompletion = useCallback(() => controller.flush(), [controller]);
+    if (controller.cancel()) invalidateInteraction();
+  }, [controller, invalidateInteraction]);
 
   useEffect(() => {
     if (activationBlinkCountRef.current === resolvedFeedback.activationBlinkCount) return;
@@ -1356,22 +1348,16 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       },
     });
     const invalidCaptures = eventsRef.current.sync(next);
-    for (const pointerId of invalidCaptures) gesturesRef.current.cancel(pointerId);
-    const invalidGestures = gesturesRef.current.sync((candidate, active) => validGestureCandidate(next, candidate, active));
-    const cancelledPointers = invalidCaptures.length ? [...invalidCaptures, ...invalidGestures] : invalidGestures;
-    if (controller.syncPress(next, cancelledPointers)) setPressActiveId(pressRef.current.activeId);
-    for (const pointerId of cancelledPointers) {
-      controller.cancelSliderPointer(pointerId);
+    const pressChanged = controller.reconcilePointerTargets(next, invalidCaptures, (pointerId, drag) => {
       eventsRef.current.cancel(pointerId);
-      emitSceneDrag(controller.cancelSceneDrag(pointerId));
+      emitSceneDrag(drag);
       const surface = surfaceRef.current;
       if (surface?.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
-    }
+    });
     syncManipulatingIds();
-    if (controller.sync(next)) {
-      setActivationFlashId(null);
-      flushActivationFeedbackCompletion();
-    }
+    const feedbackChanged = controller.sync(next);
+    if (feedbackChanged) controller.flush();
+    if (pressChanged || feedbackChanged || controller.press.activeId !== pressActiveId) invalidateInteraction();
     focusedIdRef.current = focusedId;
     for (const command of [...textViewportCommands(next), ...scrollViewportCommands(next)]) onCommand(command);
     if (focusedChanged && focusedId) {
@@ -1404,7 +1390,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       overlayHeight: overlayViewport.height,
     };
     setFrame(next);
-  }, [controller, palette.color, palette.background, activationFlashId, animationTimeMs, children, flushActivationFeedbackCompletion, focusedId, focusVisible, hoveredId, pointerAppearance.scrollbarHoverId, recentScrollId, tooltipTargetId, interactionRevision, manipulatingIds, onCommand, overlayViewport, pressActiveId, recipe, presentation, runtimeActiveFocusId, syncManipulatingIds, theme, feedback, viewport]);
+  }, [controller, palette.color, palette.background, activationFlashId, animationTimeMs, children, focusedId, focusVisible, hoveredId, pointerAppearance.scrollbarHoverId, recentScrollId, tooltipTargetId, interactionRevision, invalidateInteraction, manipulatingIds, onCommand, overlayViewport, pressActiveId, recipe, presentation, runtimeActiveFocusId, syncManipulatingIds, theme, feedback, viewport]);
 
   const presentationWindowRef = useRef<CellRect | null>(null);
   const presentCurrentFrame = (current: FrameSnapshot, force = true): void => {
@@ -1426,13 +1412,14 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       linearDragRef.current = null;
       stopLinearScroll();
       textDragRef.current = null;
+      const previousPress = pressRef.current.activeId;
       for (const id of pointerIds) {
         controller.cancelSliderPointer(id);
         eventsRef.current.cancel(id);
         pressRef.current.cancelPointer(id);
         if (surfaceRef.current?.hasPointerCapture(id)) surfaceRef.current.releasePointerCapture(id);
       }
-      setPressActiveId(pressRef.current.activeId);
+      if (pressRef.current.activeId !== previousPress) invalidateInteraction();
       syncManipulatingIds();
     }
     const cursor = cursorPresenterRef.current ??= new CellCursorPresenter(canvas);
@@ -1805,13 +1792,6 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     return () => surface.removeEventListener("wheel", wheel);
   }, [canvasRef, dispatch, frame, metrics]);
 
-  const textDragPointFor = (event: PointerEvent<HTMLDivElement>) => {
-    return scenePointForClient(event);
-  };
-
-  const isSurfaceCanvas = (target: EventTarget | null) =>
-    canvasRef.owns(target);
-
   const setCellRange = (anchor: CellPoint, head: CellPoint, shape: "rectangle" | "linear" = "rectangle") => {
     if (!frame || !rangeEditable) return;
     const snapshot = shape === "linear"
@@ -1909,7 +1889,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     if (reorderCandidateRef.current?.pointerId === pointerId) reorderCandidateRef.current = null;
     setReorderDrag((current) => current?.pointerId === pointerId ? null : current);
     syncManipulatingIds();
-    if (pressRef.current.cancelPointer(pointerId)) setPressActiveId(pressRef.current.activeId);
+    if (pressRef.current.cancelPointer(pointerId)) invalidateInteraction();
     if (rangeDragRef.current?.pointerId === pointerId) rangeDragRef.current = null;
     if (linearDragRef.current?.pointerId === pointerId) linearDragRef.current = null;
     stopLinearScroll();
@@ -1999,7 +1979,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       reorderCandidateRef.current = null;
       setReorderDrag(null);
       syncManipulatingIds();
-      if (pressRef.current.cancel()) setPressActiveId(null);
+      if (pressRef.current.cancel()) invalidateInteraction();
       cancelActivationFeedback();
     };
     const confirmExit = (outsideComboboxContentId?: WidgetId) => {
@@ -2081,7 +2061,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         if (event.button !== 0) return;
         setInputModality("pointer");
         if (!frame) return;
-        const point = textDragPointFor(event);
+        const point = scenePointForClient(event);
         if (!point) return;
         emitDebugTrace({
           type: "pointer",
@@ -2090,7 +2070,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           point: { ...point },
           frameRevision: frame.revision,
         });
-        if (!isSurfaceCanvas(event.target)) {
+        if (!canvasRef.owns(event.target)) {
           const textarea = event.target instanceof HTMLTextAreaElement ? event.target : null;
           const editorId = textarea?.dataset.cellTextEditor;
           if (!editorId || editorId !== hitTest(frame.scene, point)[0]) return;
@@ -2199,7 +2179,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         if (event.pointerType === "mouse" && event.buttons === 0) setInputModality("pointer");
         pointerAppearance.move(event);
         const rangeDrag = rangeDragRef.current;
-        const point = textDragPointFor(event);
+        const point = scenePointForClient(event);
         if (rangeDrag && rangeDrag.pointerId === event.pointerId && point) {
           setCellRange(rangeDrag.anchor, point);
           return;
@@ -2210,7 +2190,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
           if (!linearDrag.active) {
             eventsRef.current.cancel(event.pointerId);
             gesturesRef.current.cancel(event.pointerId);
-            if (pressRef.current.cancelPointer(event.pointerId)) setPressActiveId(pressRef.current.activeId);
+            if (pressRef.current.cancelPointer(event.pointerId)) invalidateInteraction();
             syncManipulatingIds();
           }
           linearDragRef.current = { ...linearDrag, head: point, active: true,
@@ -2249,7 +2229,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       }}
       onPointerUp={(event: PointerEvent<HTMLDivElement>) => {
         const gesture = gesturesRef.current.has(event.pointerId);
-        const point = textDragPointFor(event);
+        const point = scenePointForClient(event);
         try {
         if (gesture && frame && point) {
             emitDebugTrace({
@@ -2277,16 +2257,16 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse" && event.buttons === 0) setInputModality("pointer");
         pointerAppearance.move(event);
-        const point = textDragPointFor(event);
+        const point = scenePointForClient(event);
         if (frame && point && pressRef.current.movePointer(frame, event.pointerId, point)) {
-          setPressActiveId(pressRef.current.activeId);
+          invalidateInteraction();
         }
       }}
       onPointerLeave={(event) => {
         pointerAppearance.clear();
-        const point = textDragPointFor(event);
+        const point = scenePointForClient(event);
         if (frame && point && pressRef.current.movePointer(frame, event.pointerId, point)) {
-          setPressActiveId(pressRef.current.activeId);
+          invalidateInteraction();
         }
       }}
       onPointerCancel={(event) => { finishPointer(event); pointerAppearance.clear(); }}

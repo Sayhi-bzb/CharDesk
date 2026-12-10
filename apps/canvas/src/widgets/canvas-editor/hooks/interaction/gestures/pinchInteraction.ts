@@ -58,39 +58,6 @@ export const resolveCanvasPinchDecision = ({
     : { type: "viewport", viewport: nextViewport };
 };
 
-type CanvasPinchExecutor = {
-  setViewport: (
-    updater: (currentViewport: CanvasViewportState) => CanvasViewportState
-  ) => void;
-};
-
-export const createCanvasPinchExecutor = ({
-  setViewport,
-}: CanvasPinchExecutor): CanvasPinchExecutor => ({ setViewport });
-
-export const executeCanvasPinchDecision = (
-  decision: CanvasPinchDecision,
-  executor: CanvasPinchExecutor
-): void => {
-  if (decision.type === "none") return;
-  executor.setViewport(() => decision.viewport);
-};
-
-type CanvasPinchHandler = (input: {
-  pinchStart: CanvasPinchStart;
-  scale: number;
-  currentViewport: CanvasViewportState;
-  currentAnchor: Point;
-  zoomBounds: { min: number; max: number };
-}) => void;
-
-export const createCanvasPinchHandler = ({
-  executor,
-}: {
-  executor: CanvasPinchExecutor;
-}): CanvasPinchHandler => (input) =>
-  executeCanvasPinchDecision(resolveCanvasPinchDecision(input), executor);
-
 export type CanvasPinchRouteHandler = (input: {
   pinchStart: CanvasPinchStart;
   scale: number;
@@ -101,11 +68,9 @@ export type CanvasPinchRouteHandler = (input: {
   resolveAnchor: (origin: Point) => Point | null;
 }) => void;
 
-export const createCanvasPinchRouteHandler = ({
-  handler,
-}: {
-  handler: CanvasPinchHandler;
-}): CanvasPinchRouteHandler =>
+export const createCanvasPinchRouteHandler = (
+  queueViewport: (viewport: CanvasViewportState) => void
+): CanvasPinchRouteHandler =>
   ({
     pinchStart,
     scale,
@@ -119,11 +84,12 @@ export const createCanvasPinchRouteHandler = ({
     const currentAnchor = resolveAnchor(origin);
     if (!currentAnchor) return;
 
-    handler({
+    const decision = resolveCanvasPinchDecision({
       pinchStart,
       scale,
       currentViewport,
       currentAnchor,
       zoomBounds,
     });
+    if (decision.type === "viewport") queueViewport(decision.viewport);
   };

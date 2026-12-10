@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { createCanvasInteractionPort, InteractionStateCapture } from '../canvasInteractionPort';
+import { createCanvasInteractionPort, InteractionStateCapture } from '@chardesk/editor-core/interaction/controller';
 import { createSelectionPreviewController } from '../preview/selectionPreviewController';
 import { createPrimaryDragEndExecutor, createPrimaryDragEndHandler } from './dragEndExecution';
 
@@ -28,7 +28,7 @@ const fixture = () => {
     pointerContext: { hasCanvasRect: () => true },
     dragStart: vi.fn(() => false),
     dragUpdate: vi.fn(),
-    dragEnd: createPrimaryDragEndHandler({ executor }),
+    dragEnd: createPrimaryDragEndHandler(executor),
     commitSelection: executor.commitSelection,
     getSelectionAnchor: () => ({ x: 0, y: 0 }),
     beginInteraction: vi.fn(),

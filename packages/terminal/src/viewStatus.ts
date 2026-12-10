@@ -4,7 +4,7 @@ export type TerminalViewStatusItem = {
   compactText?: string | (() => string);
   badge?: string | (() => string);
   align?: 'left' | 'right';
-  row?: 1 | 2;
+  pinned?: boolean;
   tone?: 'normal' | 'muted';
   onPick?: () => void;
 };
@@ -40,11 +40,9 @@ export class TerminalViewStatus {
     y: number,
     measure: (text: string) => number,
     fit: (text: string, width: number) => string,
-    row: 1 | 2 = 2
+    { pinned = false, left = 1, right = width - 1 } = {}
   ) {
-    let left = 1,
-      right = width - 1;
-    const items = [...this.#items.values()].filter((item) => (item.row ?? 2) === row);
+    const items = [...this.#items.values()].filter((item) => Boolean(item.pinned) === pinned);
     const resolveText = (value: string | (() => string)) =>
       typeof value === 'function' ? value() : value;
     const value = (item: TerminalViewStatusItem, compact = false) => {
@@ -52,12 +50,18 @@ export class TerminalViewStatus {
       const badge = item.badge ? resolveText(item.badge) : '';
       return { label, badge, text: badge ? `${label} ${badge}` : label };
     };
-    const fullWidth = items.reduce((size, item) => size + measure(value(item).text) + 3, -3);
-    const compact = fullWidth > width - 2;
+    const labels = items.map((item) => ({ item, full: value(item), compact: value(item, true) }))
+      .filter(({ full }) => full.text);
+    let spare = right - left - labels.reduce((size, label) => size + measure(label.compact.text) + 3, -3);
+    const displayed = labels.map(({ item, full, compact }) => {
+      const cost = measure(full.text) - measure(compact.text);
+      if (cost > spare) return { item, content: compact };
+      spare -= cost;
+      return { item, content: full };
+    });
     const controls: TerminalViewStatusControl[] = [];
-    const append = (item: TerminalViewStatusItem, align: 'left' | 'right') => {
+    const append = ({ item, content }: (typeof displayed)[number], align: 'left' | 'right') => {
       if (right <= left) return;
-      const content = value(item, compact);
       const text = fit(content.text, right - left);
       if (!text) return;
       const size = measure(text);
@@ -77,9 +81,9 @@ export class TerminalViewStatus {
       if (align === 'left') left += size + 3;
       else right -= size + 3;
     };
-    for (const item of items.filter((item) => item.align === 'right').reverse())
-      append(item, 'right');
-    for (const item of items.filter((item) => item.align !== 'right')) append(item, 'left');
+    for (const label of displayed.filter(({ item }) => item.align === 'right').reverse())
+      append(label, 'right');
+    for (const label of displayed.filter(({ item }) => item.align !== 'right')) append(label, 'left');
     return controls;
   }
 }

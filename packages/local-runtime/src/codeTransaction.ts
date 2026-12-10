@@ -1,4 +1,5 @@
 import { openCanvasCodeDraft } from '../../canvas-capabilities/src/codeDraft.ts';
+import { canvasFailure, canvasRequestIdentity } from '../../canvas-capabilities/src/contracts.mjs';
 import { TerminalCanvas } from './model.ts';
 import type { LocalCanvasHost, LocalCodeDraft } from './host.ts';
 import type { LocalRequestContext } from './request.ts';
@@ -19,7 +20,9 @@ export async function runCodeTransaction(
     input.canvasId === undefined
       ? host.active
       : host.files.find((file) => sessions.forFile(file)?.id === input.canvasId);
-  if (!file?.address) return { ok: false, code: 'canvas_not_found', message: 'Canvas not found.' };
+  const canvasId = file && sessions.forFile(file)?.id;
+  const target = canvasRequestIdentity({ ...input, canvasId: canvasId ?? input.canvasId });
+  if (!file?.address) return canvasFailure('canvas_not_found', 'Canvas not found.', target);
   const live = host.model.documents;
   let fork: ReturnType<typeof openCanvasCodeDraft> | undefined;
   let model: TerminalCanvas | undefined;
@@ -35,7 +38,8 @@ export async function runCodeTransaction(
         message: 'Local Slide operations are unavailable.',
       };
     const baseVersion = context?.baseVersion ?? live.getContentVersion(address.documentId);
-    context?.signal?.throwIfAborted();
+    if (context?.signal?.aborted)
+      return canvasFailure('request_cancelled', 'Canvas Code cancelled before execution.', target);
     fork = openCanvasCodeDraft(live, address, baseVersion);
     model = new TerminalCanvas('', { documents: fork.documents, address });
     const draft = { undo: [] as string[] };
@@ -48,20 +52,20 @@ export async function runCodeTransaction(
       },
       draft
     );
-    if (!result || typeof result !== 'object' || ('ok' in result && result.ok === false))
-      return result;
+    if (!result || typeof result !== 'object') return result;
+    if ('ok' in result && result.ok === false) return { ...target, ...result };
     const { patch, bounds, changed } = fork.summarize();
-    if (input.mode !== 'apply') return { ...result, version: baseVersion, bounds, changed };
-    context?.signal?.throwIfAborted();
+    if (input.mode !== 'apply') return { ...result, canvasId, version: baseVersion, bounds, changed };
+    if (context?.signal?.aborted)
+      return canvasFailure('request_cancelled', 'Canvas Code cancelled before committing the draft.', target);
     if (
       !host.files.includes(file) ||
       file.address?.documentId !== address.documentId ||
       file.address.pageId !== address.pageId
     )
-      throw new Error('Canvas is no longer open at the original address.');
+      return canvasFailure('target_changed', 'Canvas is no longer open at the original address. Read the target again.', target);
     file.writeGuard?.();
     live.assertContentVersion(address.documentId, baseVersion);
-    const canvasId = sessions.forFile(file)?.id;
     const { receipt, transition } = observeCanvasMutation(
       live,
       address,
@@ -87,7 +91,7 @@ export async function runCodeTransaction(
         bounds: transition.before.bounds,
         ...transition,
       });
-    const mutation = { ...result, bounds, operationId: undefined, ...receipt };
+    const mutation = { ...result, canvasId, bounds, operationId: undefined, ...receipt };
     try {
       await host.saveFile(file);
       return { ...mutation, persistence: 'saved', persistedVersion: file.persistedVersion };
@@ -95,7 +99,7 @@ export async function runCodeTransaction(
       return { ...mutation, persistence: 'failed', persistenceError: String(error) };
     }
   } catch (error) {
-    return contentFailure(error);
+    return { ...target, ...contentFailure(error) };
   } finally {
     model?.dispose();
     fork?.dispose();

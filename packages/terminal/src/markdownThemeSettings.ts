@@ -1,3 +1,4 @@
+import { isTerminalTextKey, toSingleLineTerminalText } from '@chardesk/editor-input/terminal';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -225,7 +226,7 @@ export class TerminalMarkdownThemeSettings {
     const panel = this.#panel;
     if (!panel || panel.input === undefined) return;
     ++this.#request;
-    panel.input = (panel.input + text.replace(/[\p{Cc}\u2028\u2029]/gu, '')).slice(0, 4096);
+    panel.input = (panel.input + toSingleLineTerminalText(text, '')).slice(0, 4096);
     panel.error = undefined;
     this.surface.requestRender();
   }
@@ -250,13 +251,7 @@ export class TerminalMarkdownThemeSettings {
         panel.input = splitGraphemes(panel.input).slice(0, -1).join('');
         panel.error = undefined;
         this.surface.requestRender();
-      } else if (
-        !key.ctrl &&
-        !key.meta &&
-        !key.super &&
-        key.sequence &&
-        !/\p{Cc}/u.test(key.sequence)
-      ) {
+      } else if (isTerminalTextKey(key)) {
         this.paste(key.sequence);
       }
     } else if (enter) {

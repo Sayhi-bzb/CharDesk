@@ -15,9 +15,11 @@ The application module and Canvas restore load independently. App chrome mounts 
 soon as the module is available, while `CanvasPersistenceStatus.restore` gates the
 workspace, onboarding, collaboration, and editor surfaces. Restore failure opens an
 editable in-memory workspace instead of an empty editor. Retry prepares persisted
-documents off-screen, then atomically activates them; temporary edits are retained in
-a distinct recovered session. The mounted workspace becomes inert during that commit
-and is never replaced by a second loading screen.
+documents off-screen. The Canvas session layer activates the restored document and
+publishes its editor projection through the synchronous command boundary.
+Temporary edits are retained in a distinct recovered session. The mounted workspace
+becomes inert during retry and is never replaced by a second loading screen.
+[Session activation](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/domains/canvas/state/canvasSessionCommands.ts)
 
 ## Session and collaboration lifecycle
 
@@ -94,3 +96,5 @@ and `.chardesk` inputs are decoded only at migration boundaries and flattened in
 old Structured collaboration links are rejected as retired.
 Slide runtime state uses `SlideDeckDescriptor`; preview, playback, resize, duplicate, persistence,
 and export materialize page content only at their explicit boundary.
+Canvas search queries only the addressed page Reader. A full document snapshot
+remains available to export and backup.

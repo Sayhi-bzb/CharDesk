@@ -20,7 +20,6 @@ describe("hover interaction controller", () => {
     });
 
     controller.updateLinkHover(linkHit);
-    expect(controller.getLinkCandidate()).toBe(linkHit);
     expect(setHoveredLink).toHaveBeenCalledWith(linkHit);
     expect(setCursor).toHaveBeenCalledWith("pointer");
   });
@@ -37,7 +36,6 @@ describe("hover interaction controller", () => {
     controller.updateLinkHover(linkHit);
     controller.clearLinkHover();
 
-    expect(controller.getLinkCandidate()).toBeNull();
     expect(setHoveredLink).toHaveBeenLastCalledWith(null);
     expect(setCursor).toHaveBeenLastCalledWith("");
   });

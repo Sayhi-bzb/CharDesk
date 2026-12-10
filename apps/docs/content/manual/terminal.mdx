@@ -11,7 +11,7 @@ Follow [CLI installation](/cli/#install-the-command), then start the terminal ca
 chardesk
 ```
 
-The canvas starts in Hand mode. Switch to Edit to type or select content. Tab cycles through Edit, Hand, and Style in the footer. Settings, sessions, and the minimap are in the header.
+The canvas starts in Hand mode. Switch to Edit to type or select content. Tab moves through the tools in the header, starting at the current mode. Press Enter or Space to activate the focused tool. In a narrow window, use **More** to reach controls that do not fit in the header.
 
 To edit a specific file:
 
@@ -50,7 +50,19 @@ switch groups, arrows or the mouse wheel to browse, and Esc to return to the can
 - `q`: quit from Hand when the canvas has keyboard focus. Ctrl+Q also works
   while editing or while a panel is open.
 
-Sessions save automatically. See [Sessions](/files/sessions/) for storage locations.
+Open **Canvas** in the header to switch sessions. Sessions save automatically. See [Sessions](/files/sessions/) for storage locations.
+
+## View a past version
+
+Open **History** in the header of a local Canvas. Select a change to inspect its
+details, or choose **Open version** to move around the historical Canvas with the
+arrow keys. Press Esc to return to the history panel. In **Agents**, a recorded
+call that changed the Canvas can open its associated history entry.
+
+To undo one change while keeping later edits elsewhere, select **Preview revert**
+and review the result before choosing **Apply revert**. If later edits overlap
+the change, the preview lists the conflicts. [CLI history](/cli/#inspect-canvas-history)
+provides the same operations for agents.
 
 ## Theme
 
@@ -93,7 +105,7 @@ Recent reads and writes outside the view show a colored direction badge at the c
 Click it to move to that area. Badges indicate recent locations, not online status
 or historical content; they disappear when the content changes or the hint expires.
 
-The right side of the first footer row shows **Agents**, adding a number when the active canvas has unread
+The right side of the status bar shows **Agents**, adding a number when the active canvas has unread
 activity. The number counts calls, including multiple calls by the same agent.
 The unread number uses the terminal's red palette color. Rows show only the agent
 name, action and relative time; failures and ongoing work are part of the action.

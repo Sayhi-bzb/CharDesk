@@ -10,7 +10,7 @@ description: Semantic, spatial, and visual reads from the Canvas Cell plane.
 | Follow-up | Use the [Canvas search contract](/development/architecture/canvas-searching) to locate text before reading its surroundings. |
 
 `canvas_read` reads one Canvas page without changing editor state. Pass a
-`viewport` of `[x, y, width, height]` in Cells to read that rectangle. Omit it for
+`bounds` of `[x, y, width, height]` in Cells to read that rectangle. Omit it for
 a 100×40 exact window starting at the active view or, without a view, the
 first content coordinates. On the initial window, the read can widen once to
 fit one intersecting verified Markdown block, up to 300 columns. Height stays
@@ -19,7 +19,7 @@ at 40 rows. Empty pages return a null viewport when no rectangle was requested.
 The response carries the actual `viewport`, document `version` when available,
 and `level`. `markdownBlock` gives the selected block's bounds and clipped edges.
 `nextViewport` continues downward at the same width or suggests the first region
-in an overview. Pass it as the next request's viewport.
+in an overview. Pass it as the next request's `bounds`.
 
 When adjacent visible Cells or a wide glyph cross the right edge of an exact
 read, `clipped.right` is true. Pass `rightViewport` to reread that edge with
@@ -31,7 +31,8 @@ message is a response note. Cell text, whitespace and coordinates stay intact.
 | `exact` | Precise Cells, up to 300×40. Oversized explicit exact requests return `read_limit` and a suggested viewport. |
 | `overview` | Sample the specified viewport or the whole page's occupied bounds. Rendering switches from quadrant outlines to density glyphs as tiles grow. |
 
-Use `scope: "canvas"` for a whole-page overview, or `viewport` for a region.
+Use `scope: "canvas"` for a whole-page overview, or `bounds` for a region.
+`viewport` is a legacy input alias. Pass only one of `scope`, `bounds`, and `viewport`.
 An explicit `overview` requires one of those inputs. With `level` omitted, the
 tool chooses `overview` for canvas scope or rectangles above the exact limit.
 
@@ -99,7 +100,14 @@ return { markdown: view.content, rows: view.rows(), firstColumn: view.columns()[
 For a plain-text copy, join `rows()` with a newline and write with
 `format: "raw"` and `writeMode: "replace"`.
 
-The [shared tool contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/contracts.mjs)
-owns tool schemas. The [read pipeline](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/read.ts)
-projects Cells for Web and local hosts. The [projection tests](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/app/site-tools/canvasRead.test.ts)
-verify width, theme resolution, and PNG capture.
+## Implementation ownership
+
+| Rule | Owner |
+| --- | --- |
+| Fields, enums, defaults and valid combinations | [Tool contract](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/contracts.mjs). The dispatcher, Canvas Code and the host reader use its [compiled validator](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/validation.ts). |
+| Region aliases and safe coordinate edges | [Region normalizer](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/regionInput.ts) maps `bounds` to the internal `viewport` at entry and uses the [shared geometry predicate](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/editor-core/src/viewport.ts). |
+| Typed read request, viewport selection and response budgets | [Read pipeline](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/canvas-capabilities/src/read.ts) consumes the canonical region, applies the contract defaults and projects the selected Cells. |
+| Target availability and saved versions | The [Web host](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/app/site-tools/canvasTools.ts) resolves the Canvas and page. The [local host](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/local-runtime/src/capabilities.ts) also consumes `version` and opens the requested snapshot. |
+
+The [projection tests](https://github.com/Sayhi-bzb/CharDesk/blob/main/apps/canvas/src/app/site-tools/canvasRead.test.ts)
+verify request parsing, viewport selection, theme resolution and PNG capture.

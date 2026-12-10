@@ -1,0 +1,59 @@
+{
+  "model": "deepseek/deepseek-v4-pro",
+  "barriers": 0,
+  "agentRunTimeLimit": null,
+  "agentTurnLimit": null,
+  "agents": {
+    "painter-b": {
+      "anchor": [
+        58,
+        2
+      ],
+      "startedAt": 1796609540170,
+      "finishedAt": 1796609563346,
+      "exitCode": 0,
+      "activeTools": [
+        "canvas_code",
+        "canvas_read",
+        "canvas_search",
+        "canvas_write"
+      ]
+    },
+    "painter-c": {
+      "anchor": [
+        28,
+        23
+      ],
+      "startedAt": 1796609540175,
+      "finishedAt": 1796609565582,
+      "exitCode": 0,
+      "activeTools": [
+        "canvas_code",
+        "canvas_read",
+        "canvas_search",
+        "canvas_write"
+      ]
+    },
+    "painter-a": {
+      "anchor": [
+        2,
+        2
+      ],
+      "startedAt": 1796609540166,
+      "finishedAt": 1796609571669,
+      "exitCode": 0,
+      "activeTools": [
+        "canvas_code",
+        "canvas_read",
+        "canvas_search",
+        "canvas_write"
+      ]
+    }
+  },
+  "status": "completed",
+  "captureStartedAt": 1796609538800,
+  "runtimeStopped": true,
+  "toolCalls": 34,
+  "reopenedTextMatches": true,
+  "runtimeRemoved": true
+}

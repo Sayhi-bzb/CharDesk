@@ -20,11 +20,7 @@ import { getStaticGridSelection, hasGridRangeSelection } from '@/domains/selecti
 import { useEditor, type CanvasInteractionState } from '@/domains/editor/public';
 import { type CanvasLinkHit } from './interaction/core/linkHitTesting';
 
-import {
-  createCanvasClickExecutor,
-  createCanvasClickHandler,
-  createCanvasClickRouteHandler,
-} from './interaction/gestures/clickExecution';
+import { createCanvasClickRouteHandler } from './interaction/gestures/clickExecution';
 import {
   createColorPickerDragStartExecutor,
   createColorPickerDragStartHandler,
@@ -32,29 +28,14 @@ import {
   executeCanvasColorPickDecision,
   type CanvasColorSourceChoice,
 } from './interaction/gestures/colorPickerInteraction';
-import {
-  createCanvasMoveExecutor,
-  createCanvasMoveHandler,
-  createCanvasMoveRouteHandler,
-} from './interaction/gestures/moveExecution';
-import {
-  createCanvasPinchExecutor,
-  createCanvasPinchHandler,
-  createCanvasPinchRouteHandler,
-} from './interaction/gestures/pinchInteraction';
-import {
-  createCanvasWheelExecutor,
-  createCanvasWheelHandler,
-  createCanvasWheelRouteHandler,
-} from './interaction/gestures/wheelInteraction';
+import { createCanvasMoveRouteHandler } from './interaction/gestures/moveExecution';
+import { createCanvasPinchRouteHandler } from './interaction/gestures/pinchInteraction';
+import { createCanvasWheelRouteHandler } from './interaction/gestures/wheelInteraction';
 import {
   createPrimaryDragEndExecutor,
   createPrimaryDragEndHandler,
 } from './interaction/gestures/dragEndExecution';
-import {
-  createDragUpdateExecutor,
-  createDragUpdateHandler,
-} from './interaction/gestures/dragUpdateExecution';
+import { createDragUpdateHandler } from './interaction/gestures/dragUpdateExecution';
 import {
   createPanningDragStartExecutor,
   createDragStartRouteHandler,
@@ -80,7 +61,7 @@ import {
 import {
   createCanvasInteractionPort,
   InteractionStateCapture,
-} from './interaction/canvasInteractionPort';
+} from '@chardesk/editor-core/interaction/controller';
 
 export const useCanvasInteraction = (
   store: ReturnType<typeof useCanvasEditorModels>['interaction'],
@@ -162,7 +143,6 @@ export const useCanvasInteraction = (
     pointerContext,
     resetDragState,
     selectionPreview,
-    viewportInteraction,
   } = useInteractionControllers({
     store,
     containerRef,
@@ -207,15 +187,12 @@ export const useCanvasInteraction = (
     selection: selectionDragStartExecutor,
     drawingShape: drawingShapeDragStartExecutor,
   });
-  const dragUpdateExecutor = createDragUpdateExecutor({
+  const dragUpdateHandler = createDragUpdateHandler({
     setInteractionState,
     setSelectionPreview: (selection) => selectionPreview.set(selection),
     draw: () => undefined,
     updateScratchForShape,
     setHoveredGrid,
-  });
-  const dragUpdateHandler = createDragUpdateHandler({
-    executor: dragUpdateExecutor,
   });
   const primaryDragEndExecutor = createPrimaryDragEndExecutor({
     selectionPreview,
@@ -228,19 +205,10 @@ export const useCanvasInteraction = (
     forceHistorySave: canvas.commands.history.finishCapture,
     resetDragState,
   });
-  const primaryDragEndHandler = createPrimaryDragEndHandler({
-    executor: primaryDragEndExecutor,
-  });
-  const canvasPinchExecutor = createCanvasPinchExecutor({
-    setViewport: (updater) =>
-      runtime.camera.queueTransientViewport(updater(runtime.camera.getViewport())),
-  });
-  const canvasPinchHandler = createCanvasPinchHandler({
-    executor: canvasPinchExecutor,
-  });
-  const canvasPinchRouteHandler = createCanvasPinchRouteHandler({
-    handler: canvasPinchHandler,
-  });
+  const primaryDragEndHandler = createPrimaryDragEndHandler(primaryDragEndExecutor);
+  const canvasPinchRouteHandler = createCanvasPinchRouteHandler(
+    (viewport) => runtime.camera.queueTransientViewport(viewport)
+  );
   const colorPickerDragStartExecutor = useCreation(
     () =>
       createColorPickerDragStartExecutor({
@@ -291,53 +259,19 @@ export const useCanvasInteraction = (
     colorPicker: colorPickerDragStartHandler,
     primaryCanvas: primaryCanvasDragStartHandler,
   });
-  const canvasClickExecutor = useCreation(
-    () =>
-      createCanvasClickExecutor({
-        colorPickerClick: colorPickerClickRef,
-        preventDefault: () => undefined,
-        openLink: (href) => window.open(href, '_blank', 'noopener,noreferrer'),
-        setHoveredLink,
-      }),
-    [hoverInteraction, setHoveredLink]
-  );
-  const canvasClickHandler = useCreation(
-    () =>
-      createCanvasClickHandler({
-        getColorPickerClickPending: () => colorPickerClickRef.current,
-        getInteractionMode: () => editorRuntime.getInteractionState().type,
-        executor: canvasClickExecutor,
-      }),
-    [canvasClickExecutor]
-  );
   const canvasClickRouteHandler = createCanvasClickRouteHandler({
-    handler: canvasClickHandler,
-  });
-  const canvasMoveExecutor = createCanvasMoveExecutor({
-    updateColorPickerHover: (hoverPoint) => hoverInteraction.updateColorPickerHover(hoverPoint),
-    updateLinkHover: (hit) => hoverInteraction.updateLinkHover(hit),
-    setHoveredGrid,
-    setCursor: (cursor) => hoverInteraction.setCursor(cursor),
-  });
-  const canvasMoveHandler = createCanvasMoveHandler({
-    executor: canvasMoveExecutor,
+    colorPickerClick: colorPickerClickRef,
+    getInteractionMode: () => editorRuntime.getInteractionState().type,
+    openLink: (href) => window.open(href, '_blank', 'noopener,noreferrer'),
+    setHoveredLink,
   });
   const canvasMoveRouteHandler = createCanvasMoveRouteHandler({
-    handler: canvasMoveHandler,
+    updateColorPickerHover: hoverInteraction.updateColorPickerHover,
+    updateLinkHover: hoverInteraction.updateLinkHover,
+    setHoveredGrid,
+    setCursor: hoverInteraction.setCursor,
   });
-  const canvasWheelExecutor = createCanvasWheelExecutor({
-    preventDefault: () => undefined,
-    flushOffset: () => viewportInteraction.flushOffset(),
-    queueZoomDelta: (deltaZoom, mouseX, mouseY) =>
-      viewportInteraction.queueZoomDelta(deltaZoom, mouseX, mouseY),
-    queueOffsetDelta: (dx, dy) => viewportInteraction.queueOffsetDelta(dx, dy),
-  });
-  const canvasWheelHandler = createCanvasWheelHandler({
-    executor: canvasWheelExecutor,
-  });
-  const canvasWheelRouteHandler = createCanvasWheelRouteHandler({
-    handler: canvasWheelHandler,
-  });
+  const canvasWheelRouteHandler = createCanvasWheelRouteHandler(runtime.camera);
   const canStartStaticRangeMove = (point: { x: number; y: number }) =>
     capabilities.mutateContent &&
     isStaticGridMode(canvasMode) &&
@@ -361,8 +295,8 @@ export const useCanvasInteraction = (
         beginInteraction,
         completeInteraction,
         cancelInteraction: cancelInteractionEffects,
-        queuePan: ({ x, y }) => viewportInteraction.queueOffsetDelta(x, y),
-        flushPan: () => viewportInteraction.flushOffset(),
+        queuePan: ({ x, y }) => runtime.camera.queuePan(x, y),
+        flushPan: () => runtime.camera.flushPan(),
         clearLinkHover: () => hoverInteraction.clearLinkHover(),
         setCursor: (cursor) => hoverInteraction.setCursor(cursor),
         addScratchPoints,
@@ -420,7 +354,7 @@ export const useCanvasInteraction = (
       setHoveredGrid,
       staticGridSelection,
       tool,
-      viewportInteraction,
+      runtime.camera,
       beginInteraction,
       cancelInteractionEffects,
       canvasDragStartRouteAdapter,

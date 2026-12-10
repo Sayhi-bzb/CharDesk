@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { randomUUID } from 'node:crypto';
+import { LocalCanvasHistory } from './canvasHistory.ts';
 
 type VersionRow = {
   digest: string | null;
@@ -15,11 +16,13 @@ export type ContentRecovery = {
 };
 
 export class LocalCanvasStore {
+  readonly history: LocalCanvasHistory;
   readonly #db: Database;
   #closed = false;
   readonly #requests = new Map<string, Promise<unknown>>();
   constructor(readonly path: string) {
     this.#db = new Database(path, { create: true, strict: true });
+    this.history = new LocalCanvasHistory(this.#db);
     try {
       this.#db.exec('PRAGMA busy_timeout = 100; PRAGMA synchronous = FULL;');
       this.#db
@@ -27,7 +30,7 @@ export class LocalCanvasStore {
           const { user_version: version } = this.#db.query('PRAGMA user_version').get() as {
             user_version: number;
           };
-          if (version > 3)
+          if (version > 4)
             throw new Error('Canvas runtime storage needs a newer CharDesk version.');
           if (version === 0) {
             const tables = this.#db
@@ -74,6 +77,18 @@ export class LocalCanvasStore {
               'SELECT canvasId, baselineDigest, source, version, copyId FROM content_recovery LIMIT 0'
             )
             .all();
+          if (version < 4)
+            this.#db.exec(`
+              CREATE TABLE canvas_history (
+                seq INTEGER PRIMARY KEY, canvasId TEXT NOT NULL, version TEXT NOT NULL,
+                parent TEXT, at INTEGER NOT NULL, actor TEXT NOT NULL, agentId TEXT, activityId INTEGER,
+                depth INTEGER NOT NULL, changes TEXT NOT NULL, checkpoint TEXT,
+                saved INTEGER NOT NULL DEFAULT 0, UNIQUE(canvasId, version)
+              );
+              CREATE INDEX canvas_history_timeline ON canvas_history(canvasId, saved, seq);
+              CREATE INDEX canvas_history_activity ON canvas_history(canvasId, activityId);
+              PRAGMA user_version = 4;
+            `);
         })
         .immediate();
     } catch (error) {
@@ -102,6 +117,7 @@ export class LocalCanvasStore {
         else version = randomUUID();
         if (row?.pendingDigest === digest && row.pendingVersion)
           this.#settleRecovery(canvasId, row.digest, digest, version);
+        this.history.confirm(canvasId, version);
         this.#db
           .query(
             `INSERT INTO content_versions (canvasId, digest, version) VALUES (?, ?, ?)
@@ -138,6 +154,7 @@ export class LocalCanvasStore {
           )
           .run(digest, version, canvasId, digest, version);
         this.#settleRecovery(canvasId, row.digest, digest, version);
+        this.history.confirm(canvasId, version);
       })
       .immediate();
   }
@@ -216,6 +233,8 @@ export class LocalCanvasStore {
         return Promise.resolve({
           ok: false,
           code: 'request_id_conflict',
+          canvasId,
+          requestId,
           message: 'This requestId was already used with different parameters.',
         });
       if (row.result !== null) return Promise.resolve(JSON.parse(row.result));
@@ -224,6 +243,8 @@ export class LocalCanvasStore {
         Promise.resolve({
           ok: false,
           code: 'execution_unknown',
+          canvasId,
+          requestId,
           message:
             'The previous owner stopped before recording this request result. Inspect the Canvas before issuing a new requestId; this request was not replayed.',
         })
@@ -248,6 +269,8 @@ export class LocalCanvasStore {
           return {
             ok: false,
             code: 'execution_unknown',
+            canvasId,
+            requestId,
             message: `The operation result could not be recorded. Inspect before retrying: ${String(error)}`,
           };
         }

@@ -78,3 +78,26 @@ test('activity titles attach to the range edge and prefer another adjacent row w
   const deeper = [{ ...locations[0]!, bounds: { ...bounds, y: bounds.y + 4 } }];
   expect(activityTitles(deeper, viewport, () => false)[0]).toMatchObject({ x: 3, y: 4 });
 });
+
+test('activity titles use each actor’s first placeable location and keep distinct actors with the same name', () => {
+  const viewport = { x: 0, y: 0, width: 56, height: 16 };
+  const latest = { id: 'a', name: 'Agent', bounds: { x: 4, y: 5, width: 8, height: 2 } };
+  const earlier = { ...latest, bounds: { ...latest.bounds, x: 29, y: 10 } };
+  const peer = { ...latest, id: 'b', bounds: { ...latest.bounds, x: 42, y: 6 } };
+  const locations = [latest, earlier, peer];
+  const anchors = (titles: ReturnType<typeof activityTitles>) =>
+    titles.map(({ id, x, y }) => [id, x, y]);
+
+  expect(anchors(activityTitles(locations, viewport, () => false))).toEqual([
+    ['a', 4, 4],
+    ['b', 42, 5],
+  ]);
+  expect(anchors(activityTitles(locations, viewport, (rect) => rect.x < 15))).toEqual([
+    ['a', 29, 9],
+    ['b', 42, 5],
+  ]);
+  const offscreen = { ...latest, bounds: { ...latest.bounds, x: 80 } };
+  expect(anchors(activityTitles([offscreen, earlier], viewport, () => false))).toEqual([
+    ['a', 29, 9],
+  ]);
+});

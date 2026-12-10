@@ -92,6 +92,22 @@ agent calls: stale writes, concurrent agents, edits during preparation, batch
 failure, repeated requests, save failures and reopening. Existing serial request
 routing alone does not prove these properties.
 
+## Saved history
+
+[Local history](src/canvasHistory.ts) captures a Freeform baseline and subsequent
+content versions at the Registry's synchronous change boundary. The
+[runtime store](src/canvasStore.ts) persists bidirectional Cell deltas and a
+checkpoint every 32 revisions. File publication and recovery confirm the
+reachable history lineage. Agent inbox entries link to confirmed revisions by
+activity ID.
+
+The [local tool contract](../canvas-capabilities/src/contracts.mjs) exposes
+historical reads and selective revert. Revert checks later logical Cell
+footprints and Markdown block changes, including wide followers, and commits
+through the same version precondition as a normal write. Anchor changes can be
+inspected in history and block selective revert when the selected change alters
+anchors. A newly opened external file version starts a new lineage.
+
 ## Boundary verification
 
 | Boundary | Evidence |

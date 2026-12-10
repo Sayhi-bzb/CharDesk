@@ -62,6 +62,7 @@ export type CanvasToolInputEvent =
       button: number;
       isCtrlOrMetaPressed: boolean;
       shiftKey: boolean;
+      allowRangeMove?: boolean;
       detail: number;
       screenPoint: Point;
       gridPoint: Point | null;

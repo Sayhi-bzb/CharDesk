@@ -20,11 +20,25 @@ export class MutationPresentation {
   readonly units: number;
   readonly duration: number;
   readonly #rows = new Map<number, Group[]>();
+  readonly #resolved = new Map<number, CellRect[]>();
   visible = 0;
-  constructor(event: CanvasMutationActivityEvent, viewport: CellRect) {
+  constructor(template: MutationPresentation);
+  constructor(event: Pick<CanvasMutationActivityEvent, 'kind' | 'before' | 'after'> & { writtenCells?: number }, viewport: CellRect);
+  constructor(
+    event: MutationPresentation | (Pick<CanvasMutationActivityEvent, 'kind' | 'before' | 'after'> & { writtenCells?: number }),
+    viewport?: CellRect
+  ) {
+    if (event instanceof MutationPresentation) {
+      this.mode = event.mode;
+      this.units = event.units;
+      this.duration = event.duration;
+      this.#rows = new Map(event.#rows);
+      return;
+    }
+    if (!viewport) throw new Error('Mutation presentation requires a viewport.');
     this.mode =
       event.kind === 'write' &&
-      event.writtenCells <= CANVAS_READ_CAMERA.width * CANVAS_READ_CAMERA.height
+      (event.writtenCells ?? Infinity) <= CANVAS_READ_CAMERA.width * CANVAS_READ_CAMERA.height
         ? 'character'
         : 'line';
     let groups: Group[] = [];
@@ -97,6 +111,74 @@ export class MutationPresentation {
   }
   group(x: number, y: number, width: number) {
     return this.#rows.get(y)?.find((group) => group.x < x + width && x < group.x + group.width);
+  }
+  rowNumbers() {
+    return this.#rows.keys();
+  }
+  get active() {
+    return this.#rows.size > 0;
+  }
+  #resolve(matches: (group: Group) => boolean) {
+    const resolved: CellRect[] = [];
+    for (const [y, groups] of this.#rows) {
+      const remaining = groups.filter((group) => {
+        if (!matches(group)) return true;
+        resolved.push({ x: group.x, y, width: group.width, height: 1 });
+        return false;
+      });
+      if (remaining.length) this.#rows.set(y, remaining);
+      else this.#rows.delete(y);
+    }
+    for (const bounds of resolved) {
+      const row = this.#resolved.get(bounds.y) ?? [];
+      row.push(bounds);
+      this.#resolved.set(bounds.y, row);
+    }
+    return resolved;
+  }
+  reconcile(source: Pick<CellPlaneIndex, 'get'>) {
+    return this.#resolve((group) => {
+      const current: PlacedCell[] = [];
+      const { x, y, width } = group;
+      for (let column = x - 1; column < x + width; column += 1) {
+        const cell = source.get({ x: column, y });
+        if (cell && (column >= x || column + getGraphemeCellWidth(cell.char) > x))
+          current.push({ x: column, y, cell });
+      }
+      return !areJsonValuesEqual(current, group.after);
+    });
+  }
+  resolveOverlaps(bounds: readonly CellRect[]) {
+    const rows = new Map<number, CellRect[]>();
+    for (const rect of bounds) {
+      const row = rows.get(rect.y) ?? [];
+      row.push(rect);
+      rows.set(rect.y, row);
+    }
+    return this.resolveOverlapsByRow(rows);
+  }
+  resolveOverlapsByRow(rows: ReadonlyMap<number, readonly CellRect[]>) {
+    return this.#resolve((group) =>
+      rows.get(group.y)?.some((rect) =>
+        rect.x < group.x + group.width && group.x < rect.x + rect.width
+      ) ?? false
+    );
+  }
+  get feedbackRegions(): CellRect[] {
+    const feedback = this.feedback;
+    if (!feedback) return [];
+    const cuts = this.#resolved.get(feedback.y);
+    if (!cuts) return [feedback];
+    const regions: CellRect[] = [];
+    const end = feedback.x + feedback.width;
+    let start = feedback.x;
+    for (const cut of [...cuts].sort((left, right) => left.x - right.x)) {
+      if (cut.x >= end) break;
+      if (cut.x > start) regions.push({ ...feedback, x: start, width: cut.x - start });
+      start = Math.max(start, cut.x + cut.width);
+    }
+    if (start < end) regions.push({ ...feedback, x: start, width: end - start });
+    return regions;
   }
   visit(visitor: (x: number, y: number, cell: GridCell) => void) {
     for (const groups of this.#rows.values())

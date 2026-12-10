@@ -22,7 +22,7 @@ export {
   parseSlideMarkdown,
   parseSlideMarkdownBody,
 } from "./markdown";
-export { isValidSlideDimension, isValidSlideSize } from "./grid";
+export { clampSlidePoint, isSlidePointInBounds, isValidSlideDimension, isValidSlideSize } from "./grid";
 export type {
   SlideDeckDescriptor,
   SlideDeckSnapshot,

@@ -42,7 +42,8 @@ export class TerminalShortcutsDialog {
       s.inputPolicy,
       s.renderer.capabilities?.hyperlinks,
       s.settings.values.panStep,
-      s.t
+      s.t,
+      s.canvasEditable
     );
     const panel = this.#panel!,
       rows = sections[this.#section]!.rows;

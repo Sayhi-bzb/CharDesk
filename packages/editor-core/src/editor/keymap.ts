@@ -42,14 +42,13 @@ export type KeymapEntry<Context = unknown> = {
   scope?: ShortcutScope;
   configurable?: boolean;
   weight?: number;
-  /** @deprecated Use weight. */
-  priority?: number;
   repeat?: 'allow' | 'ignore';
   when?: ContextExpression | ((context: Context) => boolean);
 };
 
-export type RegisteredKeymapEntry<Context = unknown> = Omit<KeymapEntry<Context>, 'shortcuts'> & {
+export type RegisteredKeymapEntry<Context = unknown> = Omit<KeymapEntry<Context>, 'shortcuts' | 'weight'> & {
   shortcuts: readonly ShortcutSequence[];
+  weight: number;
   owner: string;
   registrationOrder: number;
 };
@@ -157,6 +156,7 @@ export class EditorKeymap<Context = unknown> {
     this.#entries.set(entry.id, {
       ...entry,
       shortcuts,
+      weight: entry.weight ?? 0,
       owner,
       registrationOrder: this.#registrationOrder++,
     });
@@ -277,7 +277,7 @@ export class EditorKeymap<Context = unknown> {
         defaultShortcuts: entry.shortcuts,
         shortcuts: this.#overrides.get(entry.id) ?? entry.shortcuts,
         userDefined: this.#overrides.has(entry.id),
-        weight: entry.weight ?? entry.priority ?? 0,
+        weight: entry.weight,
         repeat: entry.repeat ?? 'ignore',
       })),
     };

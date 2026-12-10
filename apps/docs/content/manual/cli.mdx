@@ -37,9 +37,9 @@ Pass a file with `--file` or a local session ID with `--session`. Canvas operati
 take JSON from standard input and return JSON with `--json`:
 
 ```sh
-echo '{"viewport":[0,0,40,8]}' | chardesk canvas read --file diagram.chardesk --json
+echo '{"bounds":[0,0,40,8]}' | chardesk canvas read --file diagram.chardesk --json
 echo '{"at":[0,0],"content":"Hello, Canvas"}' | chardesk canvas write --file diagram.chardesk --json
-echo '{"viewport":[0,0,40,8]}' | chardesk canvas read --file diagram.chardesk --json
+echo '{"bounds":[0,0,40,8]}' | chardesk canvas read --file diagram.chardesk --json
 ```
 
 The final read should include `Hello, Canvas`. A running TUI that owns the target
@@ -50,6 +50,22 @@ For scripts that edit content they just read, send the read's `version` back as
 `baseVersion`. Add a stable `requestId` when retrying the same mutation. After a
 conflict, read again before changing the content. For a failed or uncertain save,
 check the returned persistence or recovery result before retrying.
+
+## Inspect Canvas history
+
+Send `{"action":"list"}` to `chardesk canvas history` for a local Freeform
+Canvas. You can filter by `agentId` or page through older entries using `before`.
+Use `{"action":"show","version":"…"}` to inspect one change, and add `bounds`
+to inspect cells inside a specific region. If `cellsStatus` is `requires_bounds`,
+repeat with `bounds`. For available cells, pass `next` as `offset` to continue
+within the same bounds. `next: null` marks the last page. Pass the selected `version` to
+`chardesk canvas read` to read any part of that historical Canvas.
+
+To undo one recorded change, use `{"action":"revert","version":"…"}` to preview
+it. When `canRevert` is true, repeat the request with `"mode":"apply"` and the
+preview's `baseVersion`. Use the same `requestId` when retrying an apply after
+an interrupted connection. The [Terminal History panel](/terminal/#view-a-past-version)
+offers the same workflow.
 
 ## Inspect and export
 

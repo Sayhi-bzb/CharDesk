@@ -15,7 +15,9 @@ export function activityTitles(
   blocked: (rect: CellRect) => boolean
 ) {
   const titles: (CellRect & { id: string; label: string })[] = [];
+  const placed = new Set<string>();
   for (const { id, name, bounds } of locations) {
+    if (placed.has(id)) continue;
     const visible = intersectCellRects(bounds, viewport);
     if (!visible) continue;
     let label = '';
@@ -48,7 +50,9 @@ export function activityTitles(
           !blocked(rect) &&
           !titles.some((title) => intersectCellRects(title, rect))
       );
-    if (position) titles.push({ ...position, id, label: ` ${label} ` });
+    if (!position) continue;
+    titles.push({ ...position, id, label: ` ${label} ` });
+    placed.add(id);
   }
   return titles;
 }

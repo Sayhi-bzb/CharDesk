@@ -28,7 +28,8 @@ import {
   createCanvasCapabilities,
   type AgentToolDefinition,
 } from '../../canvas-capabilities/src/index.ts';
-import { tools as contracts } from '../../canvas-capabilities/src/contracts.mjs';
+import { canvasFailure, canvasRequestIdentity, tools as contracts } from '../../canvas-capabilities/src/contracts.mjs';
+import { invalidCanvasBounds, normalizeCanvasRegionInput } from '../../canvas-capabilities/src/regionInput.ts';
 import { isCanvasSearchContext, searchCanvasWithContext } from '../../canvas-capabilities/src/search.ts';
 import {
   prepareCanvasRowsWrite,
@@ -39,6 +40,7 @@ import type { LocalCanvasHost, LocalCodeDraft } from './host.ts';
 import type { LocalSessions } from './sessions.ts';
 import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
 import { observeCanvasMutation } from './agents.ts';
+import { historyActor, historySurface, withHistoryActor } from './canvasHistory.ts';
 import { WelcomeAppearance } from '@chardesk/canvas-templates/welcome-appearance';
 import { normalizeContentRgb } from '@chardesk/rendering/theme';
 import { contentFailure, requestFingerprint, type LocalRequestContext } from './request.ts';
@@ -132,11 +134,16 @@ function buildLocalCapabilities(
   };
   const model = workspace.model;
   const retainedReceipt = (result: unknown, file?: LocalCanvasHost['active']) => {
+    if (result && typeof result === 'object' && 'code' in result && result.code === 'version_conflict' && file) {
+      const canvasId = sessions.forFile(file)?.id;
+      if (canvasId) return { ...result, canvasId };
+    }
     if (
       result &&
       typeof result === 'object' &&
       'operationId' in result &&
       typeof result.operationId === 'string' &&
+      !('undone' in result && result.undone === true) &&
       (!file?.address || !model.documents.canUndoOperationAt(file.address, result.operationId))
     )
       return Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'operationId'));
@@ -161,17 +168,19 @@ function buildLocalCapabilities(
               };
               if (draft && input.action !== 'list')
                 throw new Error('Canvas lifecycle changes must run outside a Code transaction.');
-              if (input.action === 'list')
-                return {
-                  canvases: sessions.list(input.includeArchived === true).map((record) => ({
-                    canvasId: record.id,
-                    name: record.name,
-                    mode: 'freeform',
-                    archived: record.archived,
-                    editable: true,
-                  })),
-                  currentCanvasId: workspace.active ? sessions.forFile(workspace.active)?.id : null,
-                };
+              if (input.action === 'list') {
+                const activeId = workspace.active ? sessions.forFile(workspace.active)?.id : undefined;
+                const canvases = sessions.list(input.includeArchived === true).map((record) => ({
+                  canvasId: record.id,
+                  name: record.name,
+                  mode: 'freeform',
+                  active: record.id === activeId,
+                  archived: record.archived,
+                  editable: !record.archived,
+                }));
+                const currentCanvas = canvases.find((canvas) => canvas.active && !canvas.archived) ?? null;
+                return { canvases, currentCanvas, currentCanvasId: currentCanvas?.canvasId ?? null };
+              }
               if (input.action === 'create') {
                 if (input.mode === 'slide')
                   return {
@@ -234,6 +243,52 @@ function buildLocalCapabilities(
                 message: 'Local Slide operations are unavailable.',
               };
             const plane = model.documents.getContentReader(address.documentId, address.pageId)!;
+            if (contract.name === 'canvas_history') {
+              const canvasId = sessions.forFile(file)?.id;
+              if (draft || !canvasId)
+                return { ok: false, code: 'unsupported_capability', message: 'History requires a local Canvas.' };
+              const history = sessions.content.history;
+              if (input.action === 'list') return history.list(canvasId, {
+                limit: (input.limit as number | undefined) ?? 20,
+                before: input.before as number | undefined,
+                agentId: input.agentId as string | undefined,
+              });
+              if (typeof input.version !== 'string')
+                return { ok: false, code: 'invalid_input', message: 'Pass a version from history list.' };
+              if (input.action === 'show') {
+                const viewport = input.viewport as number[] | undefined;
+                return history.show(canvasId, input.version, (input.offset as number | undefined) ?? 0,
+                  (input.limit as number | undefined) ?? 20, viewport) ??
+                  { ok: false, code: 'history_version_not_found', message: 'Saved history version not found.' };
+              }
+              const currentVersion = model.documents.getContentVersion(address.documentId);
+              const current = model.documents.getDocumentDraft(address.documentId)!;
+              if (input.mode === 'apply') {
+                if (!context?.baseVersion)
+                  return { ok: false, code: 'invalid_input', message: 'Preview the revert and pass its baseVersion.' };
+                model.documents.assertContentVersion(address.documentId, context.baseVersion);
+              }
+              const prepared = history.prepareRevert(canvasId, input.version, currentVersion, current);
+              if (!prepared)
+                return { ok: false, code: 'history_version_not_found', message: 'This saved version has no recorded change to revert.' };
+              if (input.mode !== 'apply') return prepared.report;
+              if (!prepared.patch)
+                return { ...prepared.report, ok: false, code: 'history_conflict', message: 'Later edits prevent reverting this change.' };
+              if (context?.signal?.aborted)
+                return canvasFailure('request_cancelled', 'Canvas revert cancelled before execution.', { canvasId });
+              file.writeGuard?.();
+              const receipt = withHistoryActor({ ...historyActor(), action: 'canvas_history.revert', agent: context?.agent, reverts: input.version }, () =>
+                model.documents.commitContentPatchAt(address, prepared.patch!, {
+                  baseVersion: currentVersion, operationId: persistentHistory ? `op-${randomUUID()}` : undefined,
+                })
+              );
+              try {
+                await workspace.saveFile(file);
+                return { ...receipt, persistence: 'saved', persistedVersion: file.persistedVersion };
+              } catch (error) {
+                return { ...receipt, persistence: 'failed', persistenceError: String(error) };
+              }
+            }
             if (contract.name === 'canvas_search') {
               const searchContext = isCanvasSearchContext(input.context) ? input.context : undefined;
               const snapshot = model.documents.captureContentAt(address);
@@ -252,13 +307,14 @@ function buildLocalCapabilities(
                     bounds: { x, y, width, height },
                   });
                 }
-                return { ...result, version: snapshot.version };
+                return { ...result, canvasId, version: snapshot.version };
               } finally {
                 snapshot.dispose();
               }
             }
             if (contract.name === 'canvas_read') {
-              const request = parseCanvasReadRequest(input);
+              const { version: historicalVersion, ...readInput } = input;
+              const request = parseCanvasReadRequest(readInput);
               if (!request) return INVALID_CANVAS_READ;
               const appearance = readAppearance() ?? defaultAppearance;
               const foreground = normalizeContentRgb(appearance.palette.color),
@@ -267,7 +323,15 @@ function buildLocalCapabilities(
                 revision: 0,
                 palette: foreground && background ? { foreground, background } : null,
               }));
-              const snapshot = model.documents.captureContentAt(address);
+              const canvasId = sessions.forFile(file)?.id;
+              const historical = typeof historicalVersion === 'string' && canvasId && !draft
+                ? sessions.content.history.snapshot(canvasId, historicalVersion)
+                : null;
+              if (historicalVersion !== undefined && !historical)
+                return { ok: false, code: 'history_version_not_found', message: 'Saved history version not found.' };
+              const snapshot = historical
+                ? { ...historySurface(historical), version: historicalVersion as string }
+                : model.documents.captureContentAt(address);
               try {
                 const surface = presentSurface
                   ? presentSurface(snapshot.reader)
@@ -285,9 +349,9 @@ function buildLocalCapabilities(
                   },
                 }, context?.readSnapshot);
                 if ('ok' in result) return result;
-                const canvasId = sessions.forFile(file)?.id;
                 if (
                   !draft &&
+                  !historical &&
                   context?.agent &&
                   canvasId &&
                   result.viewport &&
@@ -321,7 +385,9 @@ function buildLocalCapabilities(
               const baseVersion =
                 context?.baseVersion ?? model.documents.getContentVersion(address.documentId);
               model.documents.assertContentVersion(address.documentId, baseVersion);
-              context?.signal?.throwIfAborted();
+              if (context?.signal?.aborted)
+                return canvasFailure('request_cancelled', 'Canvas undo cancelled before execution.',
+                  canvasRequestIdentity({ canvasId: sessions.forFile(file)?.id }));
               file.writeGuard?.();
               const ok = model.documents.undoOperation(
                 String(input.operationId),
@@ -329,11 +395,17 @@ function buildLocalCapabilities(
                 address.pageId
               );
               const version = model.documents.getContentVersion(address.documentId);
-              if (!ok) return { ok: false, code: 'operation_not_undoable', version };
+              if (!ok) return {
+                ...canvasFailure('operation_not_undoable', 'The operation is no longer undoable on this Canvas.',
+                  { canvasId: sessions.forFile(file)?.id }),
+                version,
+              };
+              const canvasId = sessions.forFile(file)?.id;
               try {
                 await workspace.saveFile(file);
                 return {
                   ok: true,
+                  canvasId, operationId: input.operationId, undone: true,
                   version,
                   persistence: 'saved',
                   persistedVersion: file.persistedVersion,
@@ -341,6 +413,7 @@ function buildLocalCapabilities(
               } catch (error) {
                 return {
                   ok: true,
+                  canvasId, operationId: input.operationId, undone: true,
                   version,
                   persistence: 'failed',
                   persistenceError: String(error),
@@ -406,7 +479,9 @@ function buildLocalCapabilities(
                     styledBounds: prepared.bounds,
                   }
                 : measureCanvasMutationImpact(plane, prepared.patch);
-            context?.signal?.throwIfAborted();
+            if (context?.signal?.aborted)
+              return canvasFailure('request_cancelled', 'Canvas request cancelled before execution.',
+                canvasRequestIdentity({ canvasId: sessions.forFile(file)?.id }));
             if (!workspace.files.includes(file))
               return {
                 ok: false,
@@ -449,8 +524,10 @@ function buildLocalCapabilities(
               });
             const mutation = {
               ...prepared,
+              canvasId,
               patch: undefined,
               impact,
+              ...(contract.name === 'canvas_fill' ? { styledCells: impact.styledCells } : {}),
               ...(contract.name === 'canvas_erase'
                 ? {
                     erasedCells: impact.clearedCells,
@@ -570,17 +647,23 @@ function buildLocalCapabilities(
   ) => {
     if (!input || typeof input !== 'object' || Array.isArray(input))
       return dispatch.execute(name, input, context);
-    const { baseVersion, requestId, ...parameters } = input;
+    const { baseVersion, requestId, ...rawParameters } = input;
+    const parameters = normalizeCanvasRegionInput(name, rawParameters);
+    if (!parameters) return invalidCanvasBounds(name, rawParameters);
     if (baseVersion !== undefined && (typeof baseVersion !== 'string' || !baseVersion))
       return Promise.resolve({
         ok: false,
         code: 'invalid_input',
         message: 'Expected a nonempty baseVersion.',
+        fields: ['/baseVersion'],
       });
     const requestContext: LocalRequestContext = {
       ...context,
       ...(baseVersion !== undefined ? { baseVersion: baseVersion as string } : {}),
     };
+    if (name === 'canvas_history' && parameters.action === 'revert' && parameters.mode === 'apply' &&
+        !requestContext.baseVersion)
+      return { ok: false, code: 'invalid_input', message: 'Preview the revert and pass its baseVersion.' };
     const file =
       parameters.canvasId === undefined
         ? workspace.active
@@ -592,6 +675,7 @@ function buildLocalCapabilities(
           code: 'invalid_input',
           message:
             'Use a requestId of 1–128 ASCII letters, digits, dots, underscores, colons or hyphens.',
+          fields: ['/requestId'],
         };
       if (
         ![
@@ -600,13 +684,16 @@ function buildLocalCapabilities(
           'canvas_fill',
           'canvas_undo',
           'canvas_code',
+          'canvas_history',
         ].includes(name) ||
-        (name === 'canvas_code' && parameters.mode !== 'apply')
+        (name === 'canvas_code' && parameters.mode !== 'apply') ||
+        (name === 'canvas_history' && (parameters.action !== 'revert' || parameters.mode !== 'apply'))
       )
         return {
           ok: false,
           code: 'invalid_input',
           message: 'requestId applies to content mutations only.',
+          fields: ['/requestId'],
         };
       const record = file && sessions.forFile(file);
       if (!record || !file?.address)
@@ -665,7 +752,9 @@ function buildLocalCapabilities(
             })
           : undefined;
       try {
-        const result = await execute(name, input, context);
+        const result = await withHistoryActor({ action: name, agent: context?.agent, activityId: finish?.activityId }, () =>
+          execute(name, input, context)
+        );
         finish?.(
           result && typeof result === 'object' && 'ok' in result && result.ok === false
             ? 'failed'

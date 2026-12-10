@@ -28,9 +28,15 @@ const readSuccessful = async (...args: Parameters<typeof readCanvasSurface>) => 
 describe('shared Canvas read pipeline', () => {
   it('validates the new inputs without coercion', () => {
     expect(parseCanvasReadRequest({})).toMatchObject({ format: 'markdown', include: [], detail: 'auto' });
+    expect(parseCanvasReadRequest({
+      viewport: [-2, 1, 4, 3], include: ['storedStyle', 'semantics', 'storedStyle'], detail: 'original',
+    })).toMatchObject({
+      viewport: [-2, 1, 4, 3], include: ['storedStyle', 'semantics'], detail: 'original',
+    });
     for (const input of [
       { format: ['text'] }, { level: 'overview' }, { detail: ['low'] }, { include: [null] }, { include: 'appearance' },
       { viewport: [Number.MAX_SAFE_INTEGER, 0, 1, 1] }, { representation: 'rows' }, { unknown: true },
+      { bounds: [-2, 1, 4, 3] }, { version: 'local-only' }, { canvasId: '' }, { pageId: '' },
       { scope: 'viewport' }, { scope: 'canvas', level: 'exact' }, { scope: 'canvas', viewport: [0, 0, 2, 2] },
     ]) expect(parseCanvasReadRequest(input)).toBeNull();
   });

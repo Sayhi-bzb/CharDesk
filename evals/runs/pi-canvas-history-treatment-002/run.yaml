@@ -1,0 +1,26 @@
+id: pi-canvas-history-treatment-002
+case: ../../cases/canvas-history-revert.yaml
+case_sha256: 26a9c878388e32531d5b89b78d16b50b5d84a392b5cf12ed8bb39503b1a80499
+variant: historical-note
+build:
+  checkout_commit: 16d68a917cb9e8b60ff95306d98070395a6ede6e
+  distribution: development-worktree
+agent:
+  harness: Pi
+  harness_version: "1.6.0"
+  model: deepseek/deepseek-v4-pro
+  thinking: off
+  access: [canvas_read, canvas_search, canvas_undo, canvas_history]
+mode: headless
+metrics:
+  tool_calls: 11
+  cli_errors: 1
+results:
+  historical_canvas: pass
+  selective_revert: pass
+  verifies_result: pass
+evidence:
+  before: evidence/before.json
+  after: evidence/after.json
+  tool_calls: evidence/tool-calls.jsonl
+  model_reply: evidence/model-reply.txt

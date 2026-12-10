@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCreation } from 'ahooks';
-import { useCanvasRuntime } from '@/domains/canvas/public';
+import { getActiveCanvasSlide, useCanvasRuntime } from '@/domains/canvas/public';
 import type { StaticGridRangeMovePlan } from '@/domains/canvas/public';
 import type { CanvasEditorRuntime } from '@/domains/editor/public';
 import type { GridSelectionDragPreview } from '@/domains/selection/public';
 import type { CanvasLinkHit } from './core/linkHitTesting';
 import { createCanvasInteractionTransactionController } from './core/interactionTransaction';
 import { createCanvasPointerContextResolver } from './core/pointerContext';
-import { createDragResetController } from './gestures/dragResetExecution';
 import { createHoverInteractionController } from './preview/hoverInteractionController';
 import { createSelectionPreviewController } from './preview/selectionPreviewController';
 import { SHORTCUT_PRIORITY, useShortcutLayer } from '@/shared/shortcuts/dispatcher';
@@ -55,14 +54,7 @@ export const useInteractionControllers = ({
         getRect: () => containerRef.current?.getBoundingClientRect(),
         getViewport: () => runtime.camera.getViewport(),
         getContentSource: () => pointerInputsRef.current.contentReader,
-        getGridBounds: () => {
-          const current = pointerInputsRef.current;
-          return current.canvasMode === 'slide' && current.slideDeck
-            ? (current.slideDeck.slides.find(
-                (slide) => slide.id === current.slideDeck?.activeSlideId
-              )?.size ?? null)
-            : null;
-        },
+        getSlideSize: () => getActiveCanvasSlide(pointerInputsRef.current)?.size ?? null,
       }),
     [containerRef]
   );
@@ -79,26 +71,12 @@ export const useInteractionControllers = ({
     () => createSelectionPreviewController({ setPreview: setDraggingSelection }),
     []
   );
-  const viewportInteraction = useCreation(
-    () => ({
-      queueOffsetDelta: (dx: number, dy: number) => runtime.camera.queuePan(dx, dy),
-      flushOffset: () => runtime.camera.flushPan(),
-      queueZoomDelta: (delta: number, x: number, y: number) =>
-        runtime.camera.queueZoomAt(delta, { x, y }),
-      flushZoom: () => runtime.camera.flushZoom(),
-      cancel: () => runtime.camera.cancelPending(),
-    }),
-    [runtime]
-  );
-  const resetDragState = useCreation(
-    () =>
-      createDragResetController({
-        clearScratch: canvas.commands.grid.clearScratch,
-        selectionPreview,
-        clearStaticRangeMovePreview: () => setStaticRangeMovePreview(null),
-      }).reset,
-    [canvas, selectionPreview]
-  );
+  const camera = runtime.camera;
+  const resetDragState = useCallback(() => {
+    canvas.commands.grid.clearScratch();
+    selectionPreview.set(null, { immediate: true });
+    setStaticRangeMovePreview(null);
+  }, [canvas, selectionPreview]);
   const interactionTransaction = useCreation(
     () =>
       createCanvasInteractionTransactionController({
@@ -114,23 +92,23 @@ export const useInteractionControllers = ({
     edgeScroll,
     interactionTransaction,
     selectionPreview,
-    viewportInteraction,
+    camera,
   });
   useLayoutEffect(() => {
     managerTargetsRef.current = {
       edgeScroll,
       interactionTransaction,
       selectionPreview,
-      viewportInteraction,
+      camera,
     };
-  }, [edgeScroll, interactionTransaction, selectionPreview, viewportInteraction]);
+  }, [edgeScroll, interactionTransaction, selectionPreview, camera]);
   const interactionManager = useCreation(
     () => ({
       dispose: () => {
         const targets = managerTargetsRef.current;
         targets.interactionTransaction.cancel();
         targets.edgeScroll?.stop();
-        targets.viewportInteraction.cancel();
+        targets.camera.cancelPending();
         targets.selectionPreview.cancel();
       },
     }),
@@ -138,7 +116,7 @@ export const useInteractionControllers = ({
   );
   const cancelInteractionEffects = useCallback(() => {
     edgeScroll?.stop();
-    viewportInteraction.cancel();
+    camera.cancelPending();
     interactionTransaction.cancel();
     resetDragState();
     hoverInteraction.clearLinkHover();
@@ -149,7 +127,7 @@ export const useInteractionControllers = ({
     interactionTransaction,
     resetDragState,
     tool,
-    viewportInteraction,
+    camera,
   ]);
   const cancelInteraction = useCallback(
     (reason: 'escape' | 'blur' | 'hidden' | 'pointer' | 'identity' = 'identity') => {
@@ -269,6 +247,5 @@ export const useInteractionControllers = ({
     pointerContext,
     resetDragState,
     selectionPreview,
-    viewportInteraction,
   };
 };

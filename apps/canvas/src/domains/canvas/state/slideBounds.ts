@@ -1,20 +1,22 @@
 import type { EditorState } from "./interfaces";
 import type { Point } from "@/shared/types";
 import type { GridBounds } from "@/domains/selection/public";
+import { clampSlidePoint } from "@/domains/slides/public";
 
-type SlideBoundState = Pick<EditorState, "canvasMode" | "slideDeck">;
+type SlideBoundState = {
+  canvasMode: EditorState["canvasMode"];
+  slideDeck?: EditorState["slideDeck"];
+};
 
-const getActiveSlideSize = (state: SlideBoundState) =>
-  state.canvasMode === "slide"
-    ? state.slideDeck?.slides.find(
-        (slide) => slide.id === state.slideDeck?.activeSlideId
-      )?.size ?? null
+export const getActiveCanvasSlide = ({ canvasMode, slideDeck }: SlideBoundState) =>
+  canvasMode === "slide" && slideDeck
+    ? slideDeck.slides.find((slide) => slide.id === slideDeck.activeSlideId) ?? null
     : null;
 
 export const getActiveSlideGridBounds = (
   state: SlideBoundState
 ): GridBounds | null => {
-  const size = getActiveSlideSize(state);
+  const size = getActiveCanvasSlide(state)?.size;
   if (!size) return null;
   return {
     start: { x: 0, y: 0 },
@@ -23,10 +25,6 @@ export const getActiveSlideGridBounds = (
 };
 
 export const clampPointToActiveSlide = (state: SlideBoundState, point: Point): Point => {
-  const size = getActiveSlideSize(state);
-  if (!size) return point;
-  return {
-    x: Math.min(size.columns - 1, Math.max(0, point.x)),
-    y: Math.min(size.rows - 1, Math.max(0, point.y)),
-  };
+  const size = getActiveCanvasSlide(state)?.size;
+  return size ? clampSlidePoint(point, size) : point;
 };

@@ -1,7 +1,7 @@
 import { captureSelectionSnapshot, renderSelectionSnapshot } from './snapshot.ts';
 import { KeyEvent, type PasteEvent } from '@opentui/core';
 import { connectBindings } from '@chardesk/editor-input';
-import { createTerminalInput } from '@chardesk/editor-input/terminal';
+import { createTerminalInput, hasTerminalKeyName, isTerminalTextKey } from '@chardesk/editor-input/terminal';
 import type { TerminalClipboardAccess } from './clipboard.ts';
 import type {
   EditorCommandResult,
@@ -19,7 +19,9 @@ import { navigationActions } from './navigation.ts';
 import { TerminalInspector } from './inspector.ts';
 import type { TerminalUpdates } from './updates.ts';
 import { TerminalAgentsPanel } from './agentsPanel.ts';
+import { withHistoryActor } from '@chardesk/local-runtime/canvasHistory';
 import { TerminalActivityEffects } from './activityEffects.ts';
+import { isApplicationCommand } from './inputContext.ts';
 
 const unavailableClipboard: TerminalClipboardAccess = {
   canRead: () => false,
@@ -138,8 +140,16 @@ export function attachControls(
     clipboardRequest = 0;
   let dockClosingKey: string | null = null;
   const dockActions = new Set(['dock-next', 'dock-previous', 'dock-activate']);
-  const dockKeys = new Set([...dockActions, 'escape', 'help', 'quit']);
+  const replayWorkspaceActions = new Set(['documents', 'timeline']);
+  const dockKeys = new Set([...dockActions, 'escape', 'help', 'quit',
+    ...(surface.replay ? replayWorkspaceActions : [])]);
+  const timelineCommand = (id: string) =>
+    surface.replay?.ownsInput() ? surface.replay.commands?.[id as TerminalAction] : undefined;
+  const focusedCommand = (id: string) =>
+    workspaceControls?.recordCommand(id) ?? timelineCommand(id);
   const editOnly = () => surface.tool === 'edit';
+  const canEdit = () => surface.canvasEditable;
+  const canEditInPlace = () => canEdit() && editOnly();
   const panelActions = new Set(['copy', 'cut', 'paste', 'select-all']);
   const runInput = (run: () => void | EditorCommandResult) => {
     surface.activityEffects?.finishMutations();
@@ -156,44 +166,50 @@ export function attachControls(
     ...dockActions,
     'help',
     'settings',
+    'more',
     'quit',
     'open',
     'new',
     'documents',
+    'timeline',
     'escape',
   ]);
   const bind = (
     id: string,
     keys: readonly string[],
-    run: () => void | EditorCommandResult,
+    run: (() => void | EditorCommandResult) | undefined,
     enabled = () => true,
     repeatable = true
   ) => {
     const commandId = `terminal.${id}`;
-    const application = id === 'quit' || id === 'feedback-details' || id === 'view-shortcuts';
-    const available = () =>
-      surface.input.admit('command', id) &&
-      (application ||
-        surface.hasDocument ||
-        emptyActions.has(id) ||
-        Boolean(surface.panel && panelActions.has(id))) &&
-      enabled();
+    const application = isApplicationCommand(id);
+    const available = () => {
+      if (!surface.input.admit('command', id)) return false;
+      if (focusedCommand(id)) return true;
+      return run !== undefined && enabled() &&
+        (application || surface.hasDocument || emptyActions.has(id) ||
+          Boolean(surface.panel && panelActions.has(id)));
+    };
     disposers.push(
       editor.commands.register('terminal', {
         id: commandId,
         canExecute: available,
         execute: () => {
-          menu.close();
           keymap.clearPendingSequence();
-          if (!dockActions.has(id) && id !== 'escape') surface.clearDockFocus();
-          return runInput(run) ?? { handled: true, status: 'succeeded' };
+          const command = focusedCommand(id) ?? run;
+          if (id !== 'playback') {
+            menu.close();
+            if (!dockActions.has(id) && id !== 'escape') surface.clearDockFocus();
+          }
+          return (command && runInput(command)) ?? { handled: true, status: 'succeeded' };
         },
       })
     );
     disposers.push(
       editor.keymap.register('terminal', {
         id: commandId,
-        label: id === 'inspector' ? 'Style' : undefined,
+        label: id === 'edit' && !canEdit() ? 'Select' : id === 'inspector' ? 'Style' :
+          id === 'documents' && surface.replay ? 'Records' : undefined,
         shortcuts: keys,
         target: { type: 'command', id: commandId },
         scope: application ? 'application' : 'canvas',
@@ -204,7 +220,7 @@ export function attachControls(
   };
   const action = (
     id: TerminalAction,
-    run: () => void | EditorCommandResult,
+    run?: () => void | EditorCommandResult,
     enabled = () => true
   ) => bind(id, shortcuts[id].keys, run, enabled, shortcuts[id].repeatable);
   action(
@@ -235,6 +251,7 @@ export function attachControls(
       workspaceControls?.clipboardAction(kind);
       return;
     }
+    if (kind !== 'copy' && !canEdit()) return;
     surface.settleGesture();
     const request = ++clipboardRequest;
     let result: ReturnType<typeof model.commands.copy>;
@@ -289,14 +306,19 @@ export function attachControls(
     workspaceControls?.dismiss();
     settingsDialog.open();
   });
+  action('more', () => menu.openMore(), () => surface.headerOverflow.length > 0);
   action('edit', () => surface.setTool('edit'));
   action('hand', () => surface.setTool('hand'));
-  action('shape', () => surface.shape.toggle(), () => !surface.placement);
-  action(
-    'inspector',
-    () => inspector.toggle(),
-    () => !surface.placement
-  );
+  if (surface.replay) {
+    action('timeline', () => surface.replay?.toggleTimeline(), () => !surface.placement);
+    if (surface.replay.togglePlayback) action('playback', () => surface.replay?.togglePlayback?.());
+    for (const id of ['replay-speed', 'replay-calls', 'replay-previous-action',
+      'replay-next-action', 'replay-timeline-help'] as const)
+      action(id);
+  } else {
+    action('shape', () => surface.shape.toggle(), () => !surface.placement);
+    action('inspector', () => inspector.toggle(), () => !surface.placement);
+  }
   action(
     'context-menu',
     () => menu.open(),
@@ -329,6 +351,8 @@ export function attachControls(
       surface.help = false;
       return;
     }
+    const openTimelineHelp = timelineCommand('replay-timeline-help');
+    if (openTimelineHelp) return openTimelineHelp();
     settingsDialog.close();
     workspaceControls?.dismiss();
     inspector.blur();
@@ -343,6 +367,7 @@ export function attachControls(
           ? surface.t`${shortcut.label} for shortcuts`
           : surface.t('Shortcuts');
       },
+      compactText: () => surface.shortcuts['view-shortcuts'].label || surface.t('Shortcuts'),
       onPick: () =>
         editor.commands.execute('terminal.view-shortcuts', undefined, 'terminal-view-status'),
     })
@@ -360,14 +385,27 @@ export function attachControls(
             inspector.blur();
             workspaceControls?.dismiss();
           },
-          clipboardPort
+          clipboardPort,
+          (canvasId, activityId) => {
+            const version = sessions.content.history.versionForActivity(canvasId, activityId);
+            return version && workspaceControls ? () => workspaceControls.history(version) : undefined;
+          }
         )
       : undefined;
   if (agentsPanel) {
     disposers.push(() => agentsPanel.dispose());
     action('agents', () => agentsPanel.open());
   }
-  if (workspace && workspaceControls) {
+  if (surface.replay?.sessions && workspaceControls) {
+    action('documents', () => {
+      inspector.blur();
+      settingsDialog.close();
+      workspaceControls.documents();
+    });
+    action('record-archive');
+  } else if (workspace && workspaceControls && !surface.replay) {
+    surface.historyAvailable = !!sessions;
+    action('history', () => workspaceControls.history(), () => !!workspace.active && !!sessions);
     for (const id of [
       'tools',
       'export',
@@ -403,7 +441,7 @@ export function attachControls(
             attributes: { [attribute]: style.attributes[attribute] !== 'on' },
           });
       },
-      () => Boolean(!surface.placement && model.selectionStyle.attributes)
+      () => canEdit() && Boolean(!surface.placement && model.selectionStyle.attributes)
     );
   const cancelCanvas = () => {
     if (surface.clearDockFocus()) return true;
@@ -417,31 +455,28 @@ export function attachControls(
     }
     return false;
   };
-  bind(
+  action(
     'escape',
-    ['Escape'],
     () => {
       if (!cancelCanvas() && editOnly()) surface.setTool('hand');
-    },
-    undefined,
-    false
+    }
   );
   for (const kind of ['copy', 'cut'] as const)
     action(
       kind,
       () => clipboardAction(kind),
-      () => Boolean(inspector.colorInput || surface.panel || model.selection)
+      () => Boolean(inspector.colorInput || surface.panel || ((kind === 'copy' || canEdit()) && model.selection))
     );
   action(
     'paste',
     () => clipboardAction('paste'),
-    () => clipboardPort.canRead?.() !== false
+    () => Boolean(canEdit() || surface.panel) && clipboardPort.canRead?.() !== false
   );
   bind(
     'delete-selection',
     [],
     () => model.commands.erase(),
-    () => Boolean(model.selection)
+    () => canEdit() && Boolean(model.selection)
   );
   bind('copy-markdown', [], () => clipboardAction('copy', undefined, 'markdown'), () => Boolean(model.selection));
   bind(
@@ -457,16 +492,14 @@ export function attachControls(
       surface.settleGesture();
       model.cancelPendingPaste();
       const request = ++clipboardRequest;
-      const address = JSON.stringify(model.documents.getActiveAddress());
-      const revision = model.plane.getRevision();
+      const source = model.contentReadIdentity;
       const selection = JSON.stringify(model.getSnapshot().interaction);
       let appearanceRevision: number | null = null;
       const current = () =>
         active &&
         surface.input.admit('command', 'snapshot-png') &&
         request === clipboardRequest &&
-        address === JSON.stringify(model.documents.getActiveAddress()) &&
-        revision === model.plane.getRevision() &&
+        source === model.contentReadIdentity &&
         selection === JSON.stringify(model.getSnapshot().interaction) &&
         (appearanceRevision === null ||
           appearanceRevision === surface.appearance.getSnapshot().revision);
@@ -519,17 +552,17 @@ export function attachControls(
     'undo',
     () => {
       surface.cancelGesture();
-      return model.commands.undo();
+      return withHistoryActor({ action: 'undo' }, () => model.commands.undo());
     },
-    () => model.canUndo
+    () => canEdit() && model.canUndo
   );
   action(
     'redo',
     () => {
       surface.cancelGesture();
-      return model.commands.redo();
+      return withHistoryActor({ action: 'redo' }, () => model.commands.redo());
     },
-    () => model.canRedo
+    () => canEdit() && model.canRedo
   );
   action(
     'select-all',
@@ -546,13 +579,13 @@ export function attachControls(
   );
   for (const entry of navigationActions(model))
     action(entry.id, entry.run, () => !surface.placement);
-  bind('delete', ['Delete'], () => model.commands.erase(), editOnly);
-  bind('backspace', ['Backspace'], () => model.commands.deleteBackward(), editOnly);
+  action('delete', () => model.commands.erase(), canEditInPlace);
+  action('backspace', () => model.commands.deleteBackward(), canEditInPlace);
   bind(
     'newline',
     ['Enter'],
     () => model.commands.insert('\n'),
-    () => editOnly() && !surface.focusedDockControl
+    () => canEditInPlace() && !surface.focusedDockControl
   );
   for (const [name, x, y] of [
     ['Left', -1, 0],
@@ -560,18 +593,16 @@ export function attachControls(
     ['Up', 0, -1],
     ['Down', 0, 1],
   ] as const) {
-    bind(
+    action(
       name,
-      [name],
       () => {
         surface.settleGesture();
         return model.commands.navigate(x, y);
       },
       editOnly
     );
-    bind(
+    action(
       `extend-${name}`,
-      [`Shift+${name}`],
       () => {
         surface.settleGesture();
         return model.commands.navigate(x, y, true);
@@ -585,7 +616,7 @@ export function attachControls(
         surface.settleGesture();
         return model.commands.moveSelection(x, y);
       },
-      editOnly
+      canEditInPlace
     );
   }
   editor.keymap.hydrateUserBindings(surface.settings.keybindings);
@@ -620,7 +651,7 @@ export function attachControls(
       (binding.id === 'terminal.edit' && isUnmodifiedKey(key, 'i')) ||
       (binding.id === 'terminal.quit' && isUnmodifiedKey(key, 'q'))
     ) ||
-    handCanvasHasFocus();
+    (handCanvasHasFocus() && !surface.replay?.ownsInput());
   const showQuitShortcut = () => {
     const shortcut = surface.shortcuts.quit;
     if (shortcut.keys.length) {
@@ -628,13 +659,14 @@ export function attachControls(
       surface.feedback.show(() => surface.t`${label} to quit`);
     }
   };
-  const detachIntercept = keymap.intercept('key', ({ event, consume }) => {
+  const routeKey = (event: KeyEvent, consume: () => void, named: boolean) => {
+    if (surface.replay && (event.defaultPrevented || surface.replay.ownsInput())) return;
     surface.activityEffects?.finishMutations();
     if (surface.inputModifiers.observeKey(event, surface.inputPolicy)) {
       consume();
       return;
     }
-    const binding = bindings.resolveEvent(event);
+    const binding = named ? bindings.resolveEvent(event) : undefined;
     const unboundCtrlC =
       !binding &&
       event.ctrl &&
@@ -652,6 +684,10 @@ export function attachControls(
       return;
     }
     const key = interrupt ? new KeyEvent({ ...event, name: 'escape', ctrl: false }) : event;
+    if (binding?.id !== 'terminal.quit' && surface.historyKey(key.name)) {
+      consume();
+      return;
+    }
     if (key.eventType === 'repeat' && key.name === dockClosingKey) {
       consume();
       return;
@@ -672,6 +708,7 @@ export function attachControls(
       consume();
       return;
     }
+    if (binding && workspaceControls?.recordCommand(binding.id.slice('terminal.'.length))) return;
     if (agentsPanel?.key(key) || settingsDialog.key(key)) {
       consume();
       return;
@@ -710,6 +747,9 @@ export function attachControls(
       consume();
       return;
     }
+  };
+  const detachIntercept = keymap.intercept('key', ({ event, consume }) => {
+    routeKey(event, consume, true);
   });
   const bindings = connectBindings(keymap, editor.keymap, {
     context: () => ({
@@ -717,9 +757,21 @@ export function attachControls(
       targetKind: 'canvas-surface' as const,
       phase: 'keydown' as const,
     }),
-    acceptsEvent: acceptsDefaultKey,
+    acceptsEvent: (binding, key) => {
+      if (!acceptsDefaultKey(binding, key)) return false;
+      if (!surface.replay) return true;
+      if (key.defaultPrevented) return false;
+      const id = binding.id.slice('terminal.'.length);
+      if (id === 'dock-activate' && isUnmodifiedKey(key, 'space') &&
+          (surface.replay.ownsInput() || workspaceControls?.recordCommand(id))) return false;
+      return !surface.replay.ownsInput() || binding.scope === 'application' ||
+        replayWorkspaceActions.has(id) || Boolean(timelineCommand(id));
+    },
     repeat: (key) => key.eventType === 'repeat',
     execute: (binding, key) => {
+      if (key.eventType === 'repeat' &&
+          (binding.id === 'terminal.delete' || binding.id === 'terminal.backspace') &&
+          workspaceControls?.recordCommand(binding.id.slice('terminal.'.length))) return true;
       if (
         surface.focusedDockControl &&
         (binding.id === 'terminal.dock-activate' || binding.id === 'terminal.escape')
@@ -730,10 +782,18 @@ export function attachControls(
         surface.requestRender();
         return result.handled;
       }
-      return editor.setCurrentTool(binding.target.id);
+      return model.setTool(binding.target.id);
     },
   });
   const keypress = (key: KeyEvent) => {
+    if (surface.replay && (key.defaultPrevented || surface.replay.ownsInput())) return;
+    if (!hasTerminalKeyName(key)) {
+      routeKey(key, () => {
+        key.preventDefault();
+        key.stopPropagation();
+      }, false);
+      if (key.propagationStopped) return;
+    }
     if (!surface.input.admit('key', key.name)) return;
     if (key.eventType === 'release') return;
     key.preventDefault();
@@ -741,12 +801,8 @@ export function attachControls(
       surface.input.admit('command', 'type') &&
       !surface.focusedDockControl &&
       surface.hasDocument &&
-      surface.tool === 'edit' &&
-      !key.ctrl &&
-      !key.meta &&
-      !key.super &&
-      key.sequence &&
-      !/\p{Cc}/u.test(key.sequence)
+      canEditInPlace() &&
+      isTerminalTextKey(key)
     ) {
       surface.settleGesture();
       runInput(() => model.commands.insert(key.sequence));
@@ -754,25 +810,20 @@ export function attachControls(
     surface.requestRender();
   };
   const paste = (event: PasteEvent) => {
-    surface.activityEffects?.finishMutations();
-    if (!surface.input.admit('paste')) {
-      event.preventDefault();
-      return;
-    }
-    menu.validate();
-    if (settingsDialog.isOpen) {
-      event.preventDefault();
-      settingsDialog.paste(new TextDecoder().decode(event.bytes));
-      return;
-    }
-    if (inspector.paste(new TextDecoder().decode(event.bytes))) {
-      event.preventDefault();
-      return;
-    }
+    if (surface.replay?.ownsInput()) return;
     event.preventDefault();
-    if (workspaceControls?.paste(new TextDecoder().decode(event.bytes))) return;
+    if (surface.viewingHistory) return;
+    surface.activityEffects?.finishMutations();
+    if (!surface.input.admit('paste')) return;
+    menu.validate();
+    const text = new TextDecoder().decode(event.bytes);
+    if (settingsDialog.isOpen) {
+      settingsDialog.paste(text);
+      return;
+    }
+    if (inspector.paste(text) || workspaceControls?.paste(text)) return;
     if (!surface.hasDocument) return;
-    clipboardAction('paste', new TextDecoder().decode(event.bytes));
+    clipboardAction('paste', text);
     surface.requestRender();
   };
   const keyrelease = (key: KeyEvent) => {
@@ -793,6 +844,7 @@ export function attachControls(
   renderer.on('resize', cancelGesture);
   return () => {
     active = false;
+    surface.dismissHistory();
     detachIntercept();
     bindings.dispose();
     inputHost.dispose();

@@ -2,7 +2,7 @@ import type { EditorState } from '../interfaces';
 import type { CanvasSessionDescriptor } from '@/domains/sessions/public';
 import type { CanvasMode } from '@/domains/sessions/public';
 import { isToolAllowedForMode, type ToolType } from '../../model/tool';
-import { MIN_ZOOM, MAX_ZOOM } from '@/shared/lib/constants';
+import { normalizeCanvasViewport } from '../../viewportRuntime';
 import { normalizeSessionMode } from '@/domains/sessions/public';
 import type { CanvasDocumentRegistry } from '../CanvasDocumentRegistry';
 import {
@@ -13,22 +13,10 @@ import {
 export const DEFAULT_SESSION_ID = 'cv-main';
 export const DEFAULT_SESSION_NAME = 'Welcome';
 export const DEFAULT_MODE = 'freeform' as const satisfies CanvasMode;
-const DEFAULT_VIEWPORT = { offset: { x: 0, y: 0 }, zoom: 1 };
 export const getSessionCanvasDocumentId = (
   session: CanvasSessionDescriptor
 ) =>
   session.id;
-
-const normalizeSessionViewport = (
-  viewport: CanvasSessionDescriptor['viewport'] | undefined
-) => {
-  if (!viewport) return null;
-  const x = Number.isFinite(viewport.offset?.x) ? viewport.offset.x : DEFAULT_VIEWPORT.offset.x;
-  const y = Number.isFinite(viewport.offset?.y) ? viewport.offset.y : DEFAULT_VIEWPORT.offset.y;
-  const rawZoom = Number.isFinite(viewport.zoom) ? viewport.zoom : DEFAULT_VIEWPORT.zoom;
-  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, rawZoom));
-  return { offset: { x, y }, zoom };
-};
 
 const FALLBACK_TOOL: ToolType = 'brush';
 
@@ -36,9 +24,9 @@ export const buildSessionSnapshot = (
   state: EditorState,
   documents: CanvasDocumentRegistry
 ) => {
-  const viewport = normalizeSessionViewport(
+  const viewport = normalizeCanvasViewport(
     state.canvasSessions.find((session) => session.id === state.activeCanvasId)?.viewport
-  ) ?? DEFAULT_VIEWPORT;
+  );
   if (state.canvasMode === 'slide') {
     if (!state.slideDeck) {
       throw new Error('Active slide session has no deck projection');
@@ -65,9 +53,7 @@ export const resolveSessionDescriptorRuntime = (
   currentTool: ToolType
 ) => {
   const nextMode = normalizeSessionMode(session.mode);
-  const viewport = normalizeSessionViewport(session.viewport);
-  const nextOffset = viewport?.offset ?? DEFAULT_VIEWPORT.offset;
-  const nextZoom = viewport?.zoom ?? DEFAULT_VIEWPORT.zoom;
+  const { offset: nextOffset, zoom: nextZoom } = normalizeCanvasViewport(session.viewport);
 
   return {
     nextMode,

@@ -1,4 +1,4 @@
-import type { CanvasContentPatch } from "./markdownBlocks.js";
+import type { CanvasContentPatch, MarkdownBlock } from "./markdownBlocks.js";
 
 import { createShapePoints, planDrawingPatch, planForegroundFill } from './drawing/planner.js';
 import {
@@ -7,7 +7,11 @@ import {
   type DrawingSettings,
 } from './drawing/settings.js';
 import { validateDrawingWork } from './drawing/limits.js';
-import { resolveDrawingShapeDragStartDecision } from './interaction/dragStart.js';
+import {
+  isShapeTool,
+  resolveDrawingShapeDragStartDecision,
+  resolveSelectionDragStartDecision,
+} from './interaction/dragStart.js';
 import { resolveDragUpdateDecision } from './interaction/dragUpdate.js';
 import type { ToolType } from './interaction/tool.js';
 import { createGridMapSource } from '@chardesk/cell-plane/grid-source';
@@ -63,10 +67,9 @@ import {
   type CanvasInteractionState,
 } from './interaction/canvasToolRuntime.js';
 import { createCanvasInteractionPort, InteractionStateCapture } from './interaction/controller.js';
-import { resolveSelectionDragStartDecision } from './interaction/dragStart.js';
 import type { StaticGridRangeMovePlan } from './rangeMove.js';
 import { createStaticGridRangeMovePlan, planRangeMoveAnchors } from './rangeMove.js';
-import type { CanvasAnchorSeed } from './canvasAnchorModel.js';
+import type { CanvasAnchor, CanvasAnchorSeed } from './canvasAnchorModel.js';
 import { readEditorView, type EditorView } from './viewState.js';
 import {
   createStaticGridState,
@@ -101,6 +104,12 @@ import {
 } from '@chardesk/cell-plane';
 
 const FOREGROUND = '#000000';
+
+export type CanvasInspectionFrame = Readonly<{
+  reader: CellPlaneIndex;
+  markdownBlocks?: readonly MarkdownBlock[];
+  anchors?: readonly CanvasAnchor[];
+}>;
 
 export type FreeformEditorSessionOptions = {
   documents?: CanvasDocumentRegistry;
@@ -197,6 +206,8 @@ export class FreeformEditorSession {
   readonly #detachDocuments: Array<() => void> = [];
   #address = '';
   #reader!: CellPlaneIndex;
+  #inspectionFrame?: CanvasInspectionFrame;
+  #inspectionEpoch = 0;
   #targetGeneration = 0;
   readonly #localDocuments = new Map<string, LocalDocumentState>();
   #pasteDiagnostics: NonNullable<PreparedClipboardPaste['diagnostics']> = [];
@@ -213,6 +224,12 @@ export class FreeformEditorSession {
   setTool(tool: string) {
     return this.#run(() => {
       if (!this.editor.setCurrentTool(tool)) return false;
+      if (
+        this.selection &&
+        (tool === 'brush' || tool === 'eraser' || isShapeTool(tool as ToolType, 'freeform'))
+      ) {
+        this.selection = null;
+      }
       this.#drawingError = null;
       this.#bindInteraction();
       return true;
@@ -241,6 +258,7 @@ export class FreeformEditorSession {
     delta?: CellPoint;
     shift?: boolean;
     append?: boolean;
+    allowRangeMove?: boolean;
     button?: number;
   }) {
     if ((input.button ?? 0) !== 0) return false;
@@ -253,6 +271,7 @@ export class FreeformEditorSession {
           button: input.button ?? 0,
           isCtrlOrMetaPressed: input.append ?? false,
           shiftKey: input.shift ?? false,
+          allowRangeMove: input.allowRangeMove,
           detail: 1,
           gridPoint: input.cell,
           screenPoint: input.screen,
@@ -544,13 +563,14 @@ export class FreeformEditorSession {
       onPasteDiagnostics: (diagnostics) => {
         this.#pasteDiagnostics = diagnostics;
       },
-      getMarkdownBlocks: () => this.documents.getMarkdownBlocksAt(this.documents.getActiveAddress()),
+      getMarkdownBlocks: () => this.#inspectionFrame
+        ? this.#inspectionFrame.markdownBlocks ?? []
+        : this.documents.getMarkdownBlocksAt(this.documents.getActiveAddress()),
       getState: () => ({
         target: JSON.stringify({
-          address: this.documents.getActiveAddress(),
+          content: this.contentReadIdentity,
           staticGrid: this.#interaction,
           generation: this.#targetGeneration,
-          revision: this.plane.getRevision(),
         }),
         reader: this.plane,
         selections: getGridSelectionRanges(getStaticGridSelection(this.#interaction)),
@@ -836,8 +856,27 @@ export class FreeformEditorSession {
     });
   }
   readonly documents: CanvasDocumentRegistry;
+  get contentReadIdentity() {
+    return JSON.stringify([this.documents.getActiveAddress(), this.#inspectionEpoch, this.plane.getRevision()]);
+  }
+
+  setInspectionFrame(frame?: CanvasInspectionFrame) {
+    this.#run(() => {
+      const preservePan = frame && this.#inspectionFrame && this.gestureState.type === 'panning';
+      if (!preservePan) this.cancelInteraction();
+      this.cancelPendingPaste();
+      this.#inspectionFrame = frame;
+      this.#inspectionEpoch++;
+      this.#interaction = createStaticGridState();
+      if (preservePan) {
+        this.#savedInteraction = null;
+        this.#savedTyping = null;
+      }
+    });
+  }
+
   get plane() {
-    const reader = this.documents.getContentReader();
+    const reader = this.#inspectionFrame?.reader ?? this.documents.getContentReader();
     if (!(reader instanceof CellPlaneIndex)) throw new Error('Expected a CellPlane document');
     return reader;
   }
@@ -1222,8 +1261,7 @@ export class FreeformEditorSession {
   get selectionStyle() {
     const ranges = this.selectionRanges;
     const key = JSON.stringify([
-      this.documents.getActiveAddress(),
-      this.plane.getRevision(),
+      this.contentReadIdentity,
       ranges,
     ]);
     if (this.#styleCache?.key !== key)
@@ -1277,7 +1315,7 @@ export class FreeformEditorSession {
 
   frame(): CellFrame<GridCell> {
     return {
-      revision: this.plane.getRevision(),
+      revision: this.#inspectionFrame ? this.#inspectionEpoch : this.plane.getRevision(),
       viewport: this.viewport,
       source:
         this.#drawingProjection ??

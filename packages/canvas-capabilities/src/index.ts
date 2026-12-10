@@ -1,6 +1,7 @@
-import { localToolContracts } from './contracts.mjs';
+import { canvasFailure, localToolContracts } from './contracts.mjs';
 import type { AgentToolDefinition, AgentToolExecutionContext } from './types.ts';
-import { validateCanvasToolInput } from './validation.ts';
+import { inputContractFailure } from './inputContractFailure.ts';
+import { invalidCanvasBounds, normalizeCanvasRegionInput } from './regionInput.ts';
 export type { AgentToolDefinition } from './types.ts';
 export { validateCanvasToolInput } from './validation.ts';
 export type CapabilityHost = { tools: readonly AgentToolDefinition[] };
@@ -13,21 +14,19 @@ export function createCanvasCapabilities(host: CapabilityHost) {
       input: Record<string, unknown>,
       context?: AgentToolExecutionContext
     ) {
-      context?.signal?.throwIfAborted();
+      if (context?.signal?.aborted) return canvasFailure('request_cancelled', 'Canvas request cancelled before execution.');
       if (!input || typeof input !== 'object' || Array.isArray(input))
         return { ok: false, code: 'invalid_input', message: 'Expected an object.' };
       const contract = localToolContracts.find((tool) => tool.name === name);
       if (!contract)
         return { ok: false, code: 'invalid_input', message: 'Unknown Canvas operation.' };
-      if (!validateCanvasToolInput(name, input))
-        return {
-          ok: false,
-          code: 'invalid_input',
-          message: 'Parameters do not match the Canvas operation contract.',
-        };
+      const normalized = normalizeCanvasRegionInput(name, input);
+      if (!normalized) return invalidCanvasBounds(name, input);
+      const invalid = inputContractFailure(name, normalized);
+      if (invalid) return invalid;
       if (!tools.has(name))
         return { ok: false, code: 'unsupported_capability', message: `Unavailable: ${name}` };
-      return tools.get(name)!.execute(input, context);
+      return tools.get(name)!.execute(normalized, context);
     },
   };
 }

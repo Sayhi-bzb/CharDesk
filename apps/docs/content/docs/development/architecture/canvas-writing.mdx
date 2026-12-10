@@ -19,7 +19,7 @@ Its format selection follows the [text rendering pipeline](/development/architec
 ```
 
 `at` is the required starting `[x,y]` in original Cell coordinates. For a Slide
-Scene, pass `pageId` to target a specific named page; otherwise the active page
+Canvas, pass `pageId` to target a specific named page; otherwise the active page
 is used. Both coordinates and the resulting endpoints must be safe integers.
 Content determines the footprint;
 there is no input width, height, or scale.
@@ -39,8 +39,9 @@ output into a second tool call. Browser-only WebMCP calls must provide `content`
 `writeMode` defaults to `patch`. Whitespace is transparent in this mode when it
 has no visible style. `replace` writes whitespace in the input footprint. `style` supplies defaults for new
 Cells. Styles from the material take precedence for the fields they set.
-Use `canvas_erase` to clear a rectangle and `canvas_fill` to style existing
-characters. Slide overflow rejects the complete write before mutation.
+Pass `bounds: [x,y,width,height]` to `canvas_erase` to clear Cells or to
+`canvas_fill` to style existing Cells. Both accept legacy `at` plus `size` in
+place of `bounds`. Slide overflow rejects the complete write before mutation.
 
 Writes persist Projection Cells. A Markdown write can also retain a verified
 block for [Markdown export](/development/architecture/canvas-reading#selection-export).

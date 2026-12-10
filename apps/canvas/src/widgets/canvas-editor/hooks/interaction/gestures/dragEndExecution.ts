@@ -1,7 +1,4 @@
-import type { ToolType } from '@/domains/canvas/public';
 import type { CanvasInteractionState } from '@/domains/editor/public';
-import type { CanvasMode } from '@/domains/sessions/public';
-import type { Point } from '@/shared/types';
 import { isPrimaryDragState } from '@/domains/editor/public';
 import {
   executeDragEndCommitDecision,
@@ -10,27 +7,12 @@ import {
   type SelectionCommitExecutor,
 } from '../commit/commitExecution';
 import { resolveDragEndCommitDecision } from '../commit/commitInteraction';
-import type { SelectionCommitDecision } from '../preview/selectionInteraction';
+import type { SelectionCommitDecision } from '@chardesk/editor-core/interaction/selectionCommit';
 import type { SelectionPreviewController } from '../preview/selectionPreviewController';
 
 type PrimaryDragEndExecutor = DragEndCommitExecutor & {
   commitSelection: (decision: SelectionCommitDecision) => void;
   resetDragState: () => void;
-};
-
-type PrimaryDragEndContext = {
-  state: CanvasInteractionState;
-  tool: ToolType;
-};
-
-const executePrimaryDragEnd = (
-  context: PrimaryDragEndContext,
-  executor: PrimaryDragEndExecutor
-): boolean => {
-  if (!isPrimaryDragState(context.state)) return false;
-  executeDragEndCommitDecision(resolveDragEndCommitDecision({ state: context.state }), executor);
-  executor.resetDragState();
-  return true;
 };
 
 export const createPrimaryDragEndExecutor = ({
@@ -71,14 +53,10 @@ export const createPrimaryDragEndExecutor = ({
 });
 
 export const createPrimaryDragEndHandler =
-  ({ executor }: { executor: PrimaryDragEndExecutor }) =>
-  ({
-    state,
-    tool,
-  }: {
-    state: CanvasInteractionState;
-    tool: ToolType;
-    canvasMode: CanvasMode;
-    resolvedEndGrid: Point | null;
-  }) =>
-    executePrimaryDragEnd({ state, tool }, executor);
+  (executor: PrimaryDragEndExecutor) =>
+  ({ state }: { state: CanvasInteractionState }) => {
+    if (!isPrimaryDragState(state)) return false;
+    executeDragEndCommitDecision(resolveDragEndCommitDecision({ state }), executor);
+    executor.resetDragState();
+    return true;
+  };

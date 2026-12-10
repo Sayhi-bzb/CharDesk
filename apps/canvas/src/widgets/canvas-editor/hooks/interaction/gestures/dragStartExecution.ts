@@ -7,7 +7,7 @@ import {
   resolveSelectionDragStartDecision,
   type DrawingShapeDragStartDecision,
   type SelectionDragStartDecision,
-} from './dragStartInteraction';
+} from '@chardesk/editor-core/interaction/dragStart';
 import type { CanvasInteractionState } from '@/domains/editor/public';
 
 type PanningDragStartExecutor = {

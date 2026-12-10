@@ -48,12 +48,10 @@ const LEGACY_SESSION_CONTENT_HELPERS = new Set([
   "stripSlideDeckContent",
 ]);
 const CONTENT_STATE_WRITE_OWNERS = new Set([
-  "domains/canvas/state/browserPersistence.ts",
   "domains/canvas/state/canvasDocumentProjection.ts",
   "domains/canvas/state/editorStore.ts",
 ]);
 const EDITOR_STORE_IMPORT_OWNERS = new Set([
-  "domains/canvas/state/browserPersistence.ts",
   "domains/canvas/state/canvasCommands.ts",
   "domains/canvas/state/canvasState.ts",
   "domains/canvas/testing.ts",

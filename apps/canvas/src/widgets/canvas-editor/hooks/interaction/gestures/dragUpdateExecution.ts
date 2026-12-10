@@ -3,7 +3,7 @@ import type { CanvasInteractionState } from '@/domains/editor/public';
 import type { CanvasMode } from '@/domains/sessions/public';
 import type { Point } from '@/shared/types';
 import type { GridSelectionDragPreview } from '@/domains/selection/public';
-import { resolveDragUpdateDecision, type DragUpdateDecision } from './dragUpdateInteraction';
+import { resolveDragUpdateDecision, type DragUpdateDecision } from '@chardesk/editor-core/interaction/dragUpdate';
 
 type DragUpdateExecutor = {
   setInteractionState: (state: CanvasInteractionState) => void;
@@ -59,22 +59,8 @@ const executeDragUpdateDecision = (
   if (context.updateEraserHover) executor.setHoveredGrid(context.currentGrid);
 };
 
-export const createDragUpdateExecutor = ({
-  setInteractionState,
-  setSelectionPreview,
-  draw,
-  updateScratchForShape,
-  setHoveredGrid,
-}: DragUpdateExecutor): DragUpdateExecutor => ({
-  setInteractionState,
-  setSelectionPreview,
-  draw,
-  updateScratchForShape,
-  setHoveredGrid,
-});
-
 export const createDragUpdateHandler =
-  ({ executor }: { executor: DragUpdateExecutor }) =>
+  (executor: DragUpdateExecutor) =>
   ({
     state,
     tool,

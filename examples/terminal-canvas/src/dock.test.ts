@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { createTextAttributes, RGBA, type TerminalColors } from '@opentui/core';
 import { createTestRenderer, ManualClock } from '@opentui/core/testing';
 import { TerminalCanvas } from './model.ts';
@@ -131,6 +131,21 @@ for (const kitty of [false, true]) {
   }
 }
 
+test('dock activation checks availability once with the dock command source', async () => {
+  const f = await fixture();
+  try {
+    const command = f.model.editor.commands.list().find(({ id }) => id === 'terminal.hand')!;
+    const available = spyOn(command, 'canExecute').mockImplementation((_input, { source }) => source === 'terminal-dock');
+    f.surface.setTool('edit');
+    f.surface.activateDock('hand');
+    expect(f.surface.tool).toBe('hand');
+    expect(available.mock.calls.map(([, context]) => context.source)).toEqual(['terminal-dock']);
+    available.mockRestore();
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('Enter and Space activate the same dock commands without leaking repeat keys into the canvas or dialog', async () => {
   const f = await fixture();
   try {
@@ -198,10 +213,42 @@ test('dock Escape preserves a range even when held; canvas clicks restore immedi
     await f.setup.mockInput.typeText('X', 0);
     expect(f.model.plane.get(cursor)?.char).toBe('X');
     f.setup.mockInput.pressTab();
-    const hand = f.surface.dockControls.find((control) => control.id === 'hand')!;
+    const hand = f.surface.headerControls.find((control) => control.id === 'hand')!;
     await f.setup.mockMouse.click(hand.x + 1, hand.y);
     expect(f.surface.focusedDockControl).toBeNull();
     expect(f.surface.tool).toBe('hand');
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('compact header opens hidden tools through More without moving the canvas selection', async () => {
+  const f = await fixture();
+  try {
+    f.model.commands.selectAll();
+    const selection = structuredClone(f.model.selection);
+    f.surface.settings.set('language', 'zh-CN');
+    await f.setup.resize(24, 26);
+    await f.setup.renderOnce();
+    const more = f.surface.headerControls.find(({ id }) => id === 'more')!;
+    expect(more.label).toBe('[更多]');
+    expect(f.surface.headerControls.some(({ id }) => id === 'shape')).toBe(false);
+    f.setup.mockInput.pressTab();
+    const controls = f.surface.focusableDockControls.map(({ id }) => id);
+    const steps = (controls.indexOf('more') - controls.indexOf('hand') + controls.length) % controls.length;
+    for (let step = 0; step < steps; step++) f.setup.mockInput.pressTab();
+    expect(f.surface.focusedDockControl?.id).toBe('more');
+    f.setup.mockInput.pressEnter();
+    await f.setup.renderOnce();
+    const menu = f.surface.contextMenu!;
+    expect(menu.isOpen).toBe(true);
+    const shape = menu.items.findIndex(({ id }) => id === 'shape');
+    expect(menu.items[shape]?.enabled).toBe(true);
+    const { x, y, scroll } = menu.layout;
+    await f.setup.mockMouse.click(x + 2, y + 1 + shape - scroll);
+    expect(menu.isOpen).toBe(false);
+    expect(f.surface.toolPanels.has('shape')).toBe(true);
+    expect(f.model.selection).toEqual(selection);
   } finally {
     await f.dispose();
   }
@@ -301,8 +348,8 @@ for (const kitty of [false, true]) {
     try {
       const content = f.model.plane.materialize();
       expect(f.surface.tool).toBe('hand');
-      expect(f.surface.dockControls.map((control) => control.label)).toContain('[Edit]');
-      expect(f.surface.dockControls.map((control) => control.label)).toContain('[Hand]');
+      expect(f.surface.headerControls.map((control) => control.label)).toContain('[Edit]');
+      expect(f.surface.headerControls.map((control) => control.label)).toContain('[Hand]');
       for (const key of ['F2', 'F3']) f.setup.mockInput.pressKey(key);
       expect(f.surface.tool).toBe('hand');
       f.setup.mockInput.pressTab({ shift: true });
@@ -402,7 +449,7 @@ for (const mode of ['unknown', 'light', 'dark'] as const) {
           const focused = f.surface.focusedDockControl!;
           expect(f.setup.captureCharFrame()).toContain('[Edit] [Hand] [Style]');
           f.setup.renderer.currentRenderBuffer.withBuffers((cells) => {
-            for (const control of f.surface.dockControls) {
+            for (const control of f.surface.focusableDockControls) {
               const active = control.id === tool || control.id === 'inspector';
               const hasFocus = control.id === focused.id;
               const at = control.y * cells.width + control.x;
@@ -454,7 +501,7 @@ test('Shape joins the Dock and stacks with Style in opening order', async () => 
     await setup.mockMouse.drag(20, 6, 29, 13);
     expect(model.canUndo).toBe(true);
 
-    const styleButton = surface.dockControls.find(({ id }) => id === 'inspector')!;
+    const styleButton = surface.headerControls.find(({ id }) => id === 'inspector')!;
     await setup.mockMouse.click(styleButton.x + 1, styleButton.y);
     expect(surface.shape.layout.y).toBe(style.y);
     await setup.mockMouse.click(styleButton.x + 1, styleButton.y);
@@ -473,6 +520,81 @@ test('Shape joins the Dock and stacks with Style in opening order', async () => 
     await setup.renderOnce();
     expect(surface.shape.layout.compact).toBe(true);
     expect(surface.inspector!.layout.y).toBe(surface.shape.layout.y + 1);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('activating a shape ends the selection before drawing and returning to Edit', async () => {
+  const f = await fixture();
+  try {
+    const { surface, model, setup } = f;
+    surface.setTool('edit');
+    await setup.mockMouse.drag(5, 6, 12, 9);
+    const range = model.selection;
+    const version = model.documents.getContentVersion();
+    expect(range).not.toBeNull();
+
+    const shape = surface.headerControls.find(({ id }) => id === 'shape')!;
+    await setup.mockMouse.click(shape.x + 1, shape.y);
+    expect(model.selection).toEqual(range);
+    const box = surface.shape.controls.find(({ id }) => id === 'box')!;
+    await setup.mockMouse.click(box.x + 1, box.y);
+    expect(model.currentTool).toBe('box');
+    expect(model.selection).toBeNull();
+    expect(model.selectionRanges).toEqual([]);
+    expect(model.documents.getContentVersion()).toBe(version);
+
+    await setup.mockMouse.drag(20, 6, 29, 13);
+    expect(model.documents.getContentVersion()).not.toBe(version);
+    expect(model.selection).toBeNull();
+    await setup.mockMouse.click(shape.x + 1, shape.y);
+    expect(model.currentTool).toBe('select');
+    expect(model.selection).toBeNull();
+
+    await setup.mockMouse.drag(5, 6, 12, 9);
+    expect(model.selection).toEqual(range);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('closing Shape from the Dock exits drawing and restores selection gestures', async () => {
+  const f = await fixture();
+  try {
+    const { surface, model, setup } = f;
+    const clickShape = async () => {
+      const button = surface.headerControls.find(({ id }) => id === 'shape')!;
+      await setup.mockMouse.click(button.x + 1, button.y);
+    };
+
+    for (const tool of ['box', 'circle', 'splitBox', 'line', 'stepline']) {
+      await clickShape();
+      const control = surface.shape.controls.find(({ id }) => id === tool)!;
+      await setup.mockMouse.click(control.x + 1, control.y);
+      expect(model.currentTool).toBe(tool);
+      if (tool === 'box') {
+        setup.mockInput.pressTab();
+        setup.mockInput.pressTab({ shift: true });
+        expect(surface.focusedDockControl?.id).toBe('shape');
+        setup.mockInput.pressEnter();
+      } else {
+        await clickShape();
+      }
+      expect(surface.shape.isOpen).toBe(false);
+      expect(model.currentTool).toBe('select');
+      expect(surface.input.focusOwner).toBeNull();
+    }
+
+    const version = model.documents.getContentVersion();
+    await setup.mockMouse.drag(20, 6, 29, 13);
+    expect(model.selection).not.toBeNull();
+    expect(model.documents.getContentVersion()).toBe(version);
+
+    surface.setTool('hand');
+    await clickShape();
+    await clickShape();
+    expect(model.currentTool).toBe('pan');
   } finally {
     await f.dispose();
   }

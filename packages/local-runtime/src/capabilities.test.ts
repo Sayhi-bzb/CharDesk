@@ -1,4 +1,5 @@
 import { buildClipboardPayload } from '@chardesk/editor-core/clipboard/payload';
+import { createRequire } from 'node:module';
 import { parseCanvasDocument, serializeCanvasDocument } from '@chardesk/editor-core/documentText';
 import { createTextProfileMarkdownOptions, DEFAULT_TEXT_RENDER_PROFILE } from '@chardesk/chargraph/profile';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ import * as compiler from '@chardesk/chargraph';
 import type { TerminalWorkspace } from './workspace';
 import type { LocalSessions } from './sessions';
 import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraftScript, canvasCodeOriginResult, canvasCodeOriginScript, canvasCodeRegionErrors, canvasCodeRegionErrorsScript, canvasCodeRows, canvasCodeRowsScript } from '../../../tests/fixtures/canvas-code-draft';
+import { localToolContracts } from '../../canvas-capabilities/src/contracts.mjs';
 
 const models: FreeformEditorSession[] = [];
 afterEach(() => {
@@ -46,6 +48,33 @@ it('previews and commits the same translated coordinates as the browser', async 
   expect(model.plane.materialize().size).toBe(0);
 });
 
+it.each([true, false])('validates Code and undo receipts for a live session=%s', async (live) => {
+  const require = createRequire(new URL('../../canvas-capabilities/package.json', import.meta.url));
+  const Ajv = require('ajv/dist/2020.js').default;
+  const ajv = new Ajv({ strict: false });
+  const validate = (name: string, result: unknown) => {
+    const check = ajv.compile(localToolContracts.find(tool => tool.name === name)!.outputSchema!);
+    expect(check(JSON.parse(JSON.stringify(result))), JSON.stringify(check.errors)).toBe(true);
+  };
+  const { execute, model } = host(live);
+  const script = 'await canvas.write({at:[0,0],content:"A"});';
+  validate('canvas_code', await execute('canvas_code', { script }));
+  const applied = await execute('canvas_code', { mode: 'apply', script }) as { operationId?: string };
+  validate('canvas_code', applied);
+  expect(applied).toMatchObject({ changed: true, bounds: [0, 0, 1, 1], persistence: 'saved' });
+  expect(model.plane.getCell({ x: 0, y: 0 })?.char).toBe('A');
+  const undone = await execute('canvas_undo', { operationId: applied.operationId ?? 'unavailable' });
+  validate('canvas_undo', undone);
+  if (live) {
+    expect(applied.operationId).toEqual(expect.any(String));
+    expect(undone).toMatchObject({ undone: true });
+    expect(model.plane.getCell({ x: 0, y: 0 })).toBeUndefined();
+  } else {
+    expect(applied.operationId).toBeUndefined();
+    expect(undone).toMatchObject({ ok: false, code: 'unsupported_capability' });
+  }
+});
+
 it('reads a sparse corner from a whole Canvas overview in local Code Mode', async () => {
   const { execute } = host();
   await execute('canvas_write', { at: [-20, -10], content: 'Main board' });
@@ -55,12 +84,24 @@ it('reads a sparse corner from a whole Canvas overview in local Code Mode', asyn
     regions: [[-20, -10, 100, 40], [586, 201, 100, 40]],
   };
   expect(await execute('canvas_read', { scope: 'canvas' })).toMatchObject(overview);
+  const bounds = [680, 240, 6, 1];
+  expect(await execute('canvas_search', { bounds: overview.regions[1], query: '角落🦀' }))
+    .toMatchObject({ canvasId: 'test', version: expect.any(String), matches: [{ bounds }] });
+  expect(await execute('canvas_read', { bounds, format: 'text' })).toMatchObject({ content: '角落🦀' });
+  expect(await execute('canvas_fill', { bounds, style: { color: '#ff0000' } }))
+    .toMatchObject({ canvasId: 'test', bounds, styledCells: bounds[2], impact: { styledCells: bounds[2] } });
+  expect(await execute('canvas_read', { bounds, viewport: bounds })).toMatchObject({ ok: false, code: 'invalid_input' });
+  expect(await execute('canvas_read', { bounds: [Number.MAX_SAFE_INTEGER, 0, 1, 1] }))
+    .toMatchObject({ ok: false, code: 'invalid_input' });
+  expect(await execute('canvas_erase', { at: [Number.MAX_SAFE_INTEGER, 0], size: [1, 1] }))
+    .toMatchObject({ ok: false, code: 'invalid_input' });
   expect(await execute('canvas_code', { script: `
     const local = canvas.withOrigin([25, -7]);
     const view = await local.read({ scope: 'canvas' });
     const corner = await canvas.read({ bounds: view.regions[1], level: 'exact', format: 'text' });
     return { view, corner: corner.content.trim() };
   ` })).toMatchObject({ result: { view: overview, corner: '角落🦀' } });
+  expect(await execute('canvas_erase', { bounds })).toMatchObject({ bounds, erasedCells: 3 });
 });
 
 it('searches, styles and reads back the same draft before committing once', async () => {
@@ -518,7 +559,7 @@ it('aborting render preparation cannot commit after its transport has gone away'
   );
   controller.abort();
   release();
-  expect(await pending).toMatchObject({ ok: false, code: 'operation_failed' });
+  expect(await pending).toMatchObject({ ok: false, code: 'request_cancelled', canvasId: 'test' });
   expect(model.documents.getContentVersion()).toBe(before);
   expect(model.plane.materialize().size).toBe(0);
   expect(workspace.saveFile).not.toHaveBeenCalled();

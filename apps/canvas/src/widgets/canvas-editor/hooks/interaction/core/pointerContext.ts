@@ -1,4 +1,5 @@
 import type { GridCellSource, Point } from "@/shared/types";
+import { clampSlidePoint, isSlidePointInBounds, type SlideSize } from "@/domains/slides/public";
 import { resolveCanvasLinkHit, type CanvasLinkHit } from "./linkHitTesting";
 import {
   getLocalCanvasPoint,
@@ -37,12 +38,12 @@ export const createCanvasPointerContextResolver = ({
   getRect,
   getViewport,
   getContentSource,
-  getGridBounds,
+  getSlideSize,
 }: {
   getRect: () => CanvasRect | null | undefined;
   getViewport: () => CanvasViewport;
   getContentSource: () => GridCellSource;
-  getGridBounds?: () => { columns: number; rows: number } | null;
+  getSlideSize?: () => SlideSize | null;
 }): CanvasPointerContextResolver => {
   const hasCanvasRect = () => !!getRect();
 
@@ -63,9 +64,9 @@ export const createCanvasPointerContextResolver = ({
     });
   };
 
-  const resolveGridPoint = (clientX: number, clientY: number) => {
+  const resolveSnappedGridPoint = (clientX: number, clientY: number) => {
     const rect = getRect();
-    const point = rect
+    return rect
       ? resolveSnappedGridPointFromScreen({
           clientX,
           clientY,
@@ -74,41 +75,24 @@ export const createCanvasPointerContextResolver = ({
           source: getContentSource(),
         })
       : null;
-    const bounds = getGridBounds?.();
-    if (!point || !bounds) return point;
-    return point.x >= 0 && point.x < bounds.columns && point.y >= 0 && point.y < bounds.rows
-      ? point
-      : null;
   };
 
-  const resolveClampedGridPoint = (clientX: number, clientY: number) => {
-    const rect = getRect();
-    const point = rect
-      ? resolveSnappedGridPointFromScreen({
-          clientX,
-          clientY,
-          rect,
-          viewport: getViewport(),
-          source: getContentSource(),
-        })
-      : null;
-    const bounds = getGridBounds?.();
-    if (!point || !bounds) return point;
-    return {
-      x: Math.min(bounds.columns - 1, Math.max(0, point.x)),
-      y: Math.min(bounds.rows - 1, Math.max(0, point.y)),
-    };
+  const restrictToSlide = (point: Point | null) => {
+    const size = getSlideSize?.();
+    return point && size && !isSlidePointInBounds(point, size) ? null : point;
   };
 
-  const resolveClampedRawGridPoint = (clientX: number, clientY: number) => {
-    const point = resolveRawGridPoint(clientX, clientY);
-    const bounds = getGridBounds?.();
-    if (!point || !bounds) return point;
-    return {
-      x: Math.min(bounds.columns - 1, Math.max(0, point.x)),
-      y: Math.min(bounds.rows - 1, Math.max(0, point.y)),
-    };
+  const clampToSlide = (point: Point | null) => {
+    const size = getSlideSize?.();
+    return point && size ? clampSlidePoint(point, size) : point;
   };
+
+  const resolveGridPoint = (clientX: number, clientY: number) =>
+    restrictToSlide(resolveSnappedGridPoint(clientX, clientY));
+  const resolveClampedGridPoint = (clientX: number, clientY: number) =>
+    clampToSlide(resolveSnappedGridPoint(clientX, clientY));
+  const resolveClampedRawGridPoint = (clientX: number, clientY: number) =>
+    clampToSlide(resolveRawGridPoint(clientX, clientY));
 
   const resolveLinkHit = (clientX: number, clientY: number) => {
     if (!resolveGridPoint(clientX, clientY)) return null;
@@ -131,18 +115,12 @@ export const createCanvasPointerContextResolver = ({
   ) => {
     const rect = getRect();
     if (!rect) return null;
-    const point = resolveHoverGridPoint({
+    return restrictToSlide(resolveHoverGridPoint({
       clientX,
       clientY,
       rect,
       viewport: getViewport(),
-    });
-    if (!point) return null;
-    const bounds = getGridBounds?.();
-    if (!bounds) return point;
-    return point.x >= 0 && point.x < bounds.columns && point.y >= 0 && point.y < bounds.rows
-      ? point
-      : null;
+    }));
   };
 
   const resolveMoveContext: CanvasPointerContextResolver["resolveMoveContext"] =

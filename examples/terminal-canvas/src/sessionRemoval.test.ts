@@ -87,8 +87,10 @@ test('managed deletion removes only the confirmed file and record, then clears i
     const file = await f.sessions.create(),
       record = f.sessions.forFile(file)!;
     const other = await f.sessions.createManaged('Keep');
+    expect(f.sessions.content.history.list(record.id, { limit: 1 }).entries).toHaveLength(1);
     const plan = await f.sessions.planRemoval(record.id, record.revision);
     await f.sessions.deleteManaged(plan);
+    expect(f.sessions.content.history.list(record.id, { limit: 1 }).entries).toEqual([]);
     expect(await readOptional(file.path)).toBeNull();
     expect(f.sessions.catalog.get(record.id)).toBeNull();
     expect(f.sessions.catalog.wasRemoved(record.id)).toBe(true);

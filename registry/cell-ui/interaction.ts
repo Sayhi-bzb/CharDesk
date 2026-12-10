@@ -30,8 +30,8 @@ import {
   isTextEditorKind,
 } from "./widget-capabilities.js";
 import {
-  cellRangeSliderThumbIndexAtCoordinate,
   constrainCellRangeSliderThumbValue,
+  resolveCellRangeSliderPointerThumb,
   resolveCellRangeSliderThumbContext,
   resolveCellSliderRange,
   stepCellSliderValue,
@@ -598,24 +598,10 @@ export const commandForInput = (
     }
     const rangeSlider = ancestorOfKind(frame.tree, hit, "range-slider");
     if (rangeSlider && !rangeSlider.disabled && input.phase === "down") {
-      const entry = frame.scene.entries.get(rangeSlider.id);
-      const thumbs = rangeSlider.children.map((id) => frame.tree.nodes.get(id)!);
-      if (entry && thumbs.length === 2) {
-        const focusedIndex = thumbs.findIndex((thumb) => thumb.focused);
-        const thumbIndex = cellRangeSliderThumbIndexAtCoordinate(
-          input.point.x + 0.5,
-          entry.decorationBounds.x,
-          entry.decorationBounds.width,
-          [thumbs[0]!.sliderValue, thumbs[1]!.sliderValue],
-          resolveCellSliderRange(
-            rangeSlider.sliderMin,
-            rangeSlider.sliderMax,
-            rangeSlider.sliderStep,
-          ),
-          focusedIndex === 0 || focusedIndex === 1 ? focusedIndex : null,
-        );
-        return focusCommand(frame, thumbs[thumbIndex]!.id);
-      }
+      const thumb = resolveCellRangeSliderPointerThumb(
+        frame.tree, rangeSlider, frame.scene.entries.get(rangeSlider.id)?.decorationBounds, input.point.x + 0.5,
+      );
+      if (thumb) return focusCommand(frame, thumb.id);
     }
     const item = interactiveItem(frame.tree, hit);
     if (!item || item.disabled) return null;

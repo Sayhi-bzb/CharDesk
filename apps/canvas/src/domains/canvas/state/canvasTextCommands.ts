@@ -14,6 +14,7 @@ import {
 import { placeCharInYMap, placeStyledCellInYMap } from "./utils";
 import type { Point } from "@/shared/types";
 import { isSourceBackedCanvasSession } from "@/domains/sessions/public";
+import { DEFAULT_SLIDE_SIZE } from "@/domains/slides/public";
 import {
   CanvasWriteError,
   prepareCanvasErase,
@@ -91,51 +92,14 @@ export const createCanvasTextCommands = (
     writtenCells,
     skippedWhitespaceCells,
   });
-  const writePrepared = (prepare: () => PreparedWrite): WriteResult | null => {
-    const state = get();
-    const session = state.canvasSessions.find(({ id }) => id === state.activeCanvasId);
-    if (!session) throw new CanvasWriteError("canvas_not_active", "Open a Canvas first.");
-    if (isSourceBackedCanvasSession(session) || session.migrationPending) {
-      throw new CanvasWriteError(
-        "source_backed_canvas",
-        session.migrationPending
-          ? "Wait for this Canvas migration to finish before writing."
-          : "Edit the source file of this Canvas instead of its projection."
-      );
-    }
-    const prepared = prepare();
-    const { patch, bounds } = prepared;
-    if (!bounds) return summarize(prepared);
-    const slideBounds = getActiveSlideGridBounds(state);
-    if (
-      slideBounds &&
-      (bounds[0] < slideBounds.start.x ||
-        bounds[1] < slideBounds.start.y ||
-        bounds[0] + bounds[2] - 1 > slideBounds.end.x ||
-        bounds[1] + bounds[3] - 1 > slideBounds.end.y)
-    ) {
-      throw new CanvasWriteError(
-        "out_of_bounds",
-        "Content does not fit the current Slide; nothing was written."
-      );
-    }
-    const address = resolveEditorDocumentAddress(documents, state);
-    documents.finishHistoryCapture();
-    try {
-      documents.applyCellPlanePatchAt(address, patch, commits.getDocumentHistoryMode());
-    } finally {
-      documents.finishHistoryCapture();
-    }
-    return summarize(prepared);
-  };
-  const writePreparedAt = (
-    sessionId: string,
-    pageId: string | undefined,
-    prepare: () => PreparedWrite
+  const writePrepared = (
+    prepare: () => PreparedWrite,
+    target?: { sessionId: string; pageId?: string }
   ): WriteResult | null => {
     const state = get();
+    const sessionId = target?.sessionId ?? state.activeCanvasId;
     const session = state.canvasSessions.find(({ id }) => id === sessionId);
-    if (!session) throw new CanvasWriteError("canvas_not_active", "Canvas not found.");
+    if (!session) throw new CanvasWriteError("canvas_not_active", target ? "Canvas not found." : "Open a Canvas first.");
     if (isSourceBackedCanvasSession(session) || session.migrationPending) {
       throw new CanvasWriteError(
         "source_backed_canvas",
@@ -144,16 +108,15 @@ export const createCanvasTextCommands = (
           : "Edit the source file of this Canvas instead of its projection."
       );
     }
-    const address = documents.getDocumentAddress(sessionId, pageId);
-    if (!address) throw new CanvasWriteError("canvas_not_active", "Canvas content is not ready.");
+    const address = target ? documents.getDocumentAddress(sessionId, target.pageId) : null;
+    if (target && !address) throw new CanvasWriteError("canvas_not_active", "Canvas content is not ready.");
     const prepared = prepare();
     const { patch, bounds } = prepared;
     if (!bounds) return summarize(prepared);
-    const page =
-      session.mode === "slide"
-        ? documents.getPageDescriptors(sessionId).find(({ id }) => id === address.pageId)
-        : undefined;
-    const size = page?.size;
+    const pageId = address?.pageId ?? state.slideDeck?.activeSlideId;
+    const size = session.mode === "slide" && pageId
+      ? documents.getPageDescriptor(sessionId, pageId)?.size ?? DEFAULT_SLIDE_SIZE
+      : null;
     if (
       size &&
       (bounds[0] < 0 ||
@@ -163,12 +126,15 @@ export const createCanvasTextCommands = (
     ) {
       throw new CanvasWriteError(
         "out_of_bounds",
-        "Content does not fit the target Slide; nothing was written."
+        target
+          ? "Content does not fit the target Slide; nothing was written."
+          : "Content does not fit the current Slide; nothing was written."
       );
     }
+    const destination = address ?? resolveEditorDocumentAddress(documents, state);
     documents.finishHistoryCapture();
     try {
-      documents.applyCellPlanePatchAt(address, patch, commits.getDocumentHistoryMode());
+      documents.applyCellPlanePatchAt(destination, patch, commits.getDocumentHistoryMode());
     } finally {
       documents.finishHistoryCapture();
     }
@@ -190,16 +156,14 @@ export const createCanvasTextCommands = (
       writeMode: CanvasWriteMode = "replace",
       pageId?: string
     ) =>
-      writePreparedAt(sessionId, pageId, () =>
-        prepareCanvasTextWrite(at, content, color, writeMode)
-      ),
+      writePrepared(() => prepareCanvasTextWrite(at, content, color, writeMode), { sessionId, pageId }),
     writeRowsAtSession: (
       sessionId: string,
       rows: readonly RichTextRow[],
       at: Point,
       writeMode: CanvasWriteMode = "replace",
       pageId?: string
-    ) => writePreparedAt(sessionId, pageId, () => prepareCanvasRowsWrite(at, rows, writeMode)),
+    ) => writePrepared(() => prepareCanvasRowsWrite(at, rows, writeMode), { sessionId, pageId }),
     eraseAt: (at: Point, size: readonly [number, number]) =>
       writePrepared(() => prepareCanvasErase(at, size)),
     eraseAtSession: (
@@ -207,7 +171,7 @@ export const createCanvasTextCommands = (
       at: Point,
       size: readonly [number, number],
       pageId?: string
-    ) => writePreparedAt(sessionId, pageId, () => prepareCanvasErase(at, size)),
+    ) => writePrepared(() => prepareCanvasErase(at, size), { sessionId, pageId }),
     write: (str: string, startPos?: Point, options?: TextWriteOptions) => {
       const current = get();
       const staticGrid = current.interaction.staticGrid;

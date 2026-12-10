@@ -1,0 +1,32 @@
+{
+  "id": "pi-agent-painting-empty-anchors-001",
+  "case": "../../cases/agent-painting-empty-anchors.yaml",
+  "case_sha256": "99a4fccdbcb76ad091a5df9fc49e6a8f7dca25cc7dfff3babd0cb06e58dac97d",
+  "status": "completed",
+  "agent": {
+    "harness": "Pi",
+    "model": "deepseek/deepseek-v4-pro"
+  },
+  "metrics": {
+    "tool_calls": 34
+  },
+  "evidence": {
+    "execution": "evidence/execution.json",
+    "tool_calls": "evidence/tool-calls.jsonl",
+    "before": "evidence/before.json",
+    "final_live": "evidence/final-live.json",
+    "final_reopened": "evidence/final-reopened.json",
+    "editable_canvas": "evidence/night-harbor.chardesk",
+    "review": "review.yaml",
+    "art_reopened": "evidence/art-reopened.json",
+    "painter_b_prompt": "evidence/painter-b-prompt.txt",
+    "painter_c_prompt": "evidence/painter-c-prompt.txt",
+    "painter_a_prompt": "evidence/painter-a-prompt.txt"
+  },
+  "results": {
+    "proposal_exchange": "not-observed",
+    "observed_discovery": "peer-art-observed",
+    "plan_adoption": "not-established",
+    "collective_completion": "three-contributors"
+  }
+}

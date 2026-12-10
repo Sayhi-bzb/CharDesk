@@ -11,6 +11,7 @@ import type { TerminalWorkspace } from './workspace.ts';
 import { atomicWrite } from './storage.ts';
 import { sourceDigest } from './storage.ts';
 import { LocalCanvasStore, type ContentRecovery } from './canvasStore.ts';
+import { historyActor } from './canvasHistory.ts';
 import { CanvasRecoveryRequired } from './recovery.ts';
 import { CanvasAgents } from './agents.ts';
 import { LocalAgentInboxStore } from './agentInboxStore.ts';
@@ -38,6 +39,7 @@ export class LocalSessions {
   #disposed = false;
   readonly #bound = new WeakSet<CanvasFile>();
   readonly #binding = new Map<CanvasFile, Promise<void>>();
+  readonly #historySubscriptions = new Map<string, () => void>();
   readonly recoveryMessages: string[] = [];
   private constructor(
     readonly paths: AppPaths,
@@ -76,6 +78,8 @@ export class LocalSessions {
     return owner;
   }
   #release(path: string) {
+    this.#historySubscriptions.get(path)?.();
+    this.#historySubscriptions.delete(path);
     this.#owned.get(path)?.release();
     this.#owned.delete(path);
   }
@@ -192,17 +196,55 @@ export class LocalSessions {
         file.recoveredCanvasId = copy.id;
       }
     }
+    const documents = this.workspace.model.documents;
+    const captureHistory = () => {
+      const documentId = file.address!.documentId;
+      const snapshot = documents.getDocumentDraft(documentId);
+      return snapshot?.mode === 'freeform'
+        ? { snapshot, version: documents.getContentVersion(documentId) }
+        : undefined;
+    };
+    let previous = captureHistory();
+    let historyError: unknown;
+    const trackBaseline = () => {
+      if (!previous) return;
+      if (!this.content.history.hasVersion(record.id, previous.version))
+        this.content.history.append(record.id, previous.version, undefined, previous.snapshot, { action: 'baseline' });
+      if (file.baselineDigest && !this.workspace.model.isDirtyAt(file.address!))
+        this.content.history.confirm(record.id, previous.version);
+    };
+    trackBaseline();
+    this.#historySubscriptions.set(file.path, documents.subscribeContent(({ documentId, version }) => {
+      if (documentId !== file.address?.documentId || version === previous?.version || historyError) return;
+      try {
+        const next = captureHistory();
+        if (!next) return;
+        if (next.version !== version) throw new Error('Canvas history capture was superseded.');
+        this.content.history.append(record.id, version, previous, next.snapshot,
+          historyActor() ?? { action: 'edit' });
+        previous = next;
+      } catch (error) {
+        historyError = error;
+      }
+    }));
     file.afterReload = () => {
       restore();
+      historyError = undefined;
+      previous = captureHistory();
+      trackBaseline();
       const recovery = this.content.recoveryFor(record.id);
       if (recovery) this.content.clearRecovery(record.id, recovery.version);
     };
-    file.beforeSave = (snapshot) =>
+    file.beforeSave = (snapshot) => {
+      if (historyError) throw historyError;
+      if (previous && !this.content.history.hasVersion(record.id, snapshot.contentVersion))
+        throw new Error('Canvas history is missing the saved version.');
       this.content.prepareVersion(
         record.id,
         sourceDigest(snapshot.source)!,
         snapshot.contentVersion
       );
+    };
     file.afterCapture = (snapshot) =>
       this.content.retainRecovery(
         record.id,
@@ -544,6 +586,7 @@ export class LocalSessions {
       owner.verify();
       entry = intent.commit(() => this.catalog.commitDeletion(record.id));
       await finishManagedDeletion(entry);
+      this.content.history.remove(record.id);
       this.catalog.clearDeletion(record.id, 'removed');
     } catch (error) {
       if (entry?.state === 'removed')
@@ -582,7 +625,10 @@ export class LocalSessions {
     if (entry.state === 'prepared') this.#claim(entry.path).verify();
     try {
       if (entry.state === 'prepared') await restoreManagedDeletion(entry);
-      else await finishManagedDeletion(entry);
+      else {
+        await finishManagedDeletion(entry);
+        this.content.history.remove(id);
+      }
       ticket?.effect(`removal-repaired:${id}`);
       this.catalog.clearDeletion(id, entry.state);
       ticket?.commit(() => {});

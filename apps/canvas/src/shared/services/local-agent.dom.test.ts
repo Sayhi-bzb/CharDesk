@@ -67,7 +67,9 @@ describe('local agent page connection', () => {
     socket.receive({ ...request, params: { ...request.params, input: { at: [0, 0], content: 'B' } } });
     await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(3));
     expect(execute).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(socket.send.mock.calls[2][0]).error).toContain('different input');
+    expect(JSON.parse(socket.send.mock.calls[2][0]).result).toMatchObject({
+      ok: false, code: 'invalid_request', message: 'Request ID reused with different input',
+    });
   });
 
   it('runs read requests concurrently while writes wait for the read barrier', async () => {
@@ -115,7 +117,9 @@ describe('local agent page connection', () => {
     await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     socket.receive({ id: 'write', method: 'call', params: { name: 'canvas_write', input: { at: [0, 0], content: 'A' } } });
     await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(2));
-    expect(JSON.parse(socket.send.mock.calls[1][0]).error).toContain('Permission denied: canvas.write');
+    expect(JSON.parse(socket.send.mock.calls[1][0]).result).toMatchObject({
+      ok: false, code: 'permission_denied', message: 'Permission denied: canvas.write',
+    });
     expect(socket.close).not.toHaveBeenCalled();
   });
 
@@ -137,7 +141,9 @@ describe('local agent page connection', () => {
     const input = { query: 'Hello', context: { paddingX: 1, paddingY: 0 } };
     socket.receive({ id: 'context', method: 'call', params: { name: 'canvas_search', input } });
     await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(socket.send.mock.calls[0][0]).error).toContain('Permission denied: canvas.read');
+    expect(JSON.parse(socket.send.mock.calls[0][0]).result).toMatchObject({
+      ok: false, code: 'permission_denied', message: 'Permission denied: canvas.read',
+    });
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -148,7 +154,9 @@ describe('local agent page connection', () => {
     execute.mockResolvedValueOnce({ content: 'x'.repeat(950_000) } as never);
     socket.receive({ id: 'large', method: 'call', params: { name: 'canvas_read', input: {} } });
     await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(socket.send.mock.calls[0][0]).error).toContain('response is too large');
+    expect(JSON.parse(socket.send.mock.calls[0][0]).result).toMatchObject({
+      ok: false, code: 'response_too_large',
+    });
     expect(socket.close).not.toHaveBeenCalled();
   });
 
@@ -159,7 +167,9 @@ describe('local agent page connection', () => {
     socket.receive({ id: 'other', method: 'call', params: { name: 'canvas_read', input: { canvasId: 'canvas-b' } } });
     await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(1));
     expect(execute).not.toHaveBeenCalled();
-    expect(JSON.parse(socket.send.mock.calls[0][0]).error).toContain('limited to the paired Canvas');
+    expect(JSON.parse(socket.send.mock.calls[0][0]).result).toMatchObject({
+      ok: false, code: 'permission_denied', message: 'Canvas authorization is limited to the paired Canvas.',
+    });
     socket.receive({ id: 'same', method: 'call', params: { name: 'canvas_read', input: { canvasId: 'canvas-a' } } });
     await vi.waitFor(() => expect(socket.send).toHaveBeenCalledTimes(2));
     expect(execute).toHaveBeenLastCalledWith('canvas_read', { canvasId: 'canvas-a' });

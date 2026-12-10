@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { GridSnapshotSource } from "@/shared/utils/grid-source";
 import {
   getLocalCanvasPoint,
-  resolveClampedZoom,
   resolveHoverGridPoint,
   resolveSnappedGridPointFromScreen,
   resolveZoomAnchoredOffset,
@@ -25,14 +24,12 @@ describe("canvas coordinate helpers", () => {
     expect(resolveHoverGridPoint({ clientX: 11, clientY: 21, rect, viewport })).toEqual({ x: 0, y: 0 });
   });
 
-  it("clamps zoom and resolves anchored offset", () => {
-    const nextZoom = resolveClampedZoom(1, 3, { min: 0.25, max: 2 });
-    expect(nextZoom).toBe(2);
+  it("maintains the anchor when zoom changes", () => {
     expect(resolveZoomAnchoredOffset({
       anchor: { x: 100, y: 50 },
       previousOffset: { x: 20, y: 10 },
       currentZoom: 1,
-      nextZoom,
+      nextZoom: 2,
     })).toEqual({ x: -60, y: -30 });
   });
 });

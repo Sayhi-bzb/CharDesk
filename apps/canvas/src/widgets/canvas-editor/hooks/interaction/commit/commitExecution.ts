@@ -1,6 +1,6 @@
 import type { Point, SelectionArea } from "@/shared/types";
 import type { DragEndCommitDecision } from "./commitInteraction";
-import type { SelectionCommitDecision } from "../preview/selectionInteraction";
+import type { SelectionCommitDecision } from "@chardesk/editor-core/interaction/selectionCommit";
 
 export type SelectionCommitExecutor = {
   fillArea: (selection: SelectionArea) => void;

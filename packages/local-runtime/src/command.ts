@@ -8,6 +8,7 @@ import { readTerminalSettingsFile } from './terminalSettingsFile.ts';
 import { createLocalMaterialCompiler, localCapabilities } from './capabilities.ts';
 import { callRunningSession } from './ipc.ts';
 import { CanvasRecoveryRequired } from './recovery.ts';
+import { canvasFailure } from '../../canvas-capabilities/src/contracts.mjs';
 import {
   parseAgentIdentity,
   parseAgentInvocation,
@@ -29,9 +30,9 @@ export async function executeLocal(
   } = {}
 ) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw new Error('Expected an object.');
+    return canvasFailure('invalid_input', 'Expected an object.');
   if (input.canvasId !== undefined && (target.file || target.session))
-    throw new Error('Conflicting targets.');
+    return canvasFailure('invalid_input', 'Choose canvasId or a command-line target.', { fields: ['/canvasId'] });
   const paths = resolveAppPaths();
   const agent = parseAgentIdentity(target.agent);
   const invocation = parseAgentInvocation(target.invocation),
@@ -40,22 +41,27 @@ export async function executeLocal(
   if (target.file) target = { file: await resolveCanvasFilePath(target.file) };
   const refKey = name === 'canvas_code' ? 'scriptRef' : 'sourceRef';
   if (input[refKey] !== undefined) {
+    const invalidReference = (message: string) => canvasFailure('invalid_input', message, { fields: [`/${refKey}`] });
     const reference = input[refKey];
     if (
       !['canvas_write', 'canvas_code'].includes(name) ||
       typeof reference !== 'string' ||
       !reference
     )
-      throw new Error(`${refKey} requires a local text file.`);
+      return invalidReference(`${refKey} requires a local text file.`);
     const key = name === 'canvas_code' ? 'script' : 'content';
-    if (input[key] !== undefined) throw new Error(`Provide ${refKey} or inline content, not both.`);
+    if (input[key] !== undefined)
+      return canvasFailure('invalid_input', `Provide ${refKey} or inline content, not both.`, { fields: [`/${key}`, `/${refKey}`] });
     const file = Bun.file(reference);
-    if (file.size > 1024 * 1024) throw new Error(`${refKey} exceeds 1 MiB.`);
-    const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      await file.arrayBuffer()
-    );
+    if (file.size > 1024 * 1024) return invalidReference(`${refKey} exceeds 1 MiB.`);
+    let content: string;
+    try {
+      content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+    } catch {
+      return invalidReference(`Unable to read ${refKey} as a UTF-8 text file.`);
+    }
     if (name === 'canvas_code' && content.length > 32768)
-      throw new Error('scriptRef exceeds the script limit.');
+      return invalidReference('scriptRef exceeds the script limit.');
     const rest = { ...input };
     delete rest[refKey];
     input = { ...rest, [key]: content };
@@ -72,7 +78,8 @@ export async function executeLocal(
     if (target.file || target.session) {
       const path = target.file ?? sessions.catalog.get(target.session!)?.path;
       const deadline = performance.now() + LOCAL_OPEN_WAIT_MS;
-      const readsSnapshot = name === 'canvas_read' || name === 'canvas_search';
+      const readsSnapshot = name === 'canvas_read' || name === 'canvas_search' ||
+        (name === 'canvas_history' && !(input.action === 'revert' && input.mode === 'apply'));
       for (;;) {
         if (readsSnapshot && (await sessions.openSavedSnapshot(target))) break;
         try {

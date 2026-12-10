@@ -195,19 +195,18 @@ export function SidebarRight({
   const { phase: onboardingPhase } = useOnboardingTour();
   const activeCanvasId = useCanvasState((canvas) => canvas.activeCanvasId);
   const anchors = useCanvasAnchors();
-  const [selectionCanvasId, setSelectionCanvasId] = useState(activeCanvasId);
-  const [selectedFreeformView, setSelectedFreeformView] =
-    useState<{ canvasId: string; view: FreeformSidebarView } | null>(null);
-  if (selectionCanvasId !== activeCanvasId) {
-    setSelectionCanvasId(activeCanvasId);
-    setSelectedFreeformView(null);
+  const [freeformSelection, setFreeformSelection] =
+    useState<{ canvasId: string; view: FreeformSidebarView | null }>({ canvasId: activeCanvasId, view: null });
+  if (freeformSelection.canvasId !== activeCanvasId) {
+    setFreeformSelection({ canvasId: activeCanvasId, view: null });
   }
   const defaultFreeformView: FreeformSidebarView = anchors.length > 0
     ? "anchors"
     : "components";
-  const activeFreeformView = selectedFreeformView?.canvasId === activeCanvasId &&
-    (policy.advancedCharacters || !['nerd', 'unicode'].includes(selectedFreeformView.view))
-    ? selectedFreeformView.view
+  const selectedFreeformView = freeformSelection.canvasId === activeCanvasId ? freeformSelection.view : null;
+  const activeFreeformView = selectedFreeformView &&
+    (policy.advancedCharacters || !['nerd', 'unicode'].includes(selectedFreeformView))
+    ? selectedFreeformView
     : defaultFreeformView;
   const [templateQuery, setTemplateQuery] = useState("");
   const [selectedSlideView, setActiveSlideView] =
@@ -265,7 +264,7 @@ export function SidebarRight({
   useEffect(() => {
     if (onboardingPhase !== "preparing-template") return;
     const timeoutId = window.setTimeout(() => {
-      setSelectedFreeformView({ canvasId: activeCanvasId, view: "components" });
+      setFreeformSelection({ canvasId: activeCanvasId, view: "components" });
       setTemplateQuery("");
       setOpen(true);
     }, 0);
@@ -273,7 +272,7 @@ export function SidebarRight({
   }, [activeCanvasId, onboardingPhase, setOpen]);
 
   const selectFreeformView = (view: FreeformSidebarView) => {
-    setSelectedFreeformView({ canvasId: activeCanvasId, view });
+    setFreeformSelection({ canvasId: activeCanvasId, view });
     if (isCollapsed) setOpen(true);
   };
 

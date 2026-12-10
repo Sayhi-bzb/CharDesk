@@ -62,14 +62,11 @@ if (args[0] === '--version') {
     if (result && typeof result === 'object' && 'ok' in result && result.ok === false)
       process.exitCode = 1;
   } catch (error) {
-    if (args.includes('--json'))
-      console.log(
-        JSON.stringify({
-          ok: false,
-          code: usage ? 'invalid_input' : 'local_operation_failed',
-          message: String(error),
-        })
-      );
+    if (args.includes('--json')) {
+      const { canvasFailure } = await import('../../canvas-capabilities/src/contracts.mjs');
+      console.log(JSON.stringify(canvasFailure(usage ? 'invalid_input' : 'local_operation_failed',
+        error instanceof Error ? error.message : String(error))));
+    }
     else console.error(String(error));
     process.exitCode = usage ? 2 : 1;
   }

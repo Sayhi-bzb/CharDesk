@@ -12,6 +12,7 @@
 - `packages/protocol/README.md` owns protocol installation and API usage.
 - `packages/fonts/README.md` owns font installation and consumption.
 - `package.json` owns scripts, dependencies, and local commands.
+- [`evals/README.md`](evals/README.md#tui-replay) owns the Agent evaluation recording and Replay DevTool workflow. Follow it when asked to record, render, or review an evaluation run.
 - `apps/docs/content/manual` owns the public product manual at `docs.chardesk.com`; Cell UI consumer documentation belongs to `ui.chardesk.com`.
 - `apps/docs/content/docs/development` owns engineering contracts and Agent resources; it is excluded from product navigation and search.
 
@@ -38,6 +39,16 @@
 - [Core host icon controls](apps/docs/content/docs/development/host-ui/icon-controls.mdx)
 - [Dialog surfaces](apps/docs/content/docs/development/host-ui/dialogs.mdx)
 - [Interface content](apps/docs/content/docs/development/host-ui/interface-content.mdx)
+
+# Code Comments
+
+- Add code comments only for legal or tooling requirements, or evidence-backed external constraints that code cannot express.
+
+# Historical Cleanup
+
+- Trace a candidate to its callers, registered entry points, and data contracts. Use history to explain why it existed, and source and tests to verify that removal preserves behavior.
+- For compatibility code, check consumers and persisted data before removal. Record the evidence and regression checks in the change description.
+- Remove obsolete lint suppressions. The [ESLint configuration](eslint.config.js) enforces this.
 
 # Release Automation
 

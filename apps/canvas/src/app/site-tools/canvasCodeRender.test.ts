@@ -7,7 +7,7 @@ import { canvasCodeConditionalEraseScript, canvasCodeDraftCells, canvasCodeDraft
 import frameHelpers from "../../../../../.agents/skills/chardesk/assets/procedural-frame.js?raw";
 import miniatureRaster from "../../../../../.agents/skills/chardesk/assets/miniature-raster.js?raw";
 import cafeScene from "../../../../../.agents/skills/chardesk/assets/miniature-cafe.js?raw";
-import { createCanvasManageTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
+import { createCanvasFillTool, createCanvasManageTool, createCanvasReadTool, createCanvasSearchTool, createCanvasUndoTool, createCanvasWriteTool } from "./canvasTools";
 
 describe("Code Mode material projection", () => {
   const canvases: CanvasRuntime[] = [];
@@ -41,7 +41,7 @@ describe("Code Mode material projection", () => {
   });
 
   it("promotes only on apply and returns the copy's Canvas ID, version and undo receipt", async () => {
-    const { canvas, code } = host(true);
+    const { canvas, code, rendering } = host(true);
     const script = `return await canvas.write({ at: [0, 0], content: "FIRST" });`;
     expect(await code.execute({ canvasId: "welcome", script })).toMatchObject({ mode: "preview", changed: true });
     expect(await code.execute({ mode: "apply", script: canvasCodeConditionalEraseScript }))
@@ -54,8 +54,62 @@ describe("Code Mode material projection", () => {
       canvasId, changed: true, operationId: expect.any(String), version: canvas.documents.getContentVersion(canvasId),
     });
     const { operationId } = result as { operationId: string };
+    expect(await createCanvasReadTool(canvas, rendering).execute({ canvasId, viewport: [0, 0, 5, 1] }))
+      .toMatchObject({ canvasId, content: 'FIRST' });
     expect(await createCanvasUndoTool(canvas).execute({ canvasId, operationId })).toMatchObject({ undone: true });
     expect(canvas.getState().contentSurface.reader.getContentBounds()).toBeNull();
+  });
+
+  it('keeps the searched Slide page after a page switch and rejects a stale preview', async () => {
+    const { canvas, code } = host();
+    await canvas.ready;
+    canvas.commands.sessions.create('slide');
+    const pageId = canvas.getState().slideDeck!.activeSlideId;
+    const canvasId = canvas.getState().activeCanvasId;
+    await createCanvasWriteTool(canvas).execute({ at: [0, 0], content: 'PORT' });
+    canvas.commands.slides.addWithOptions('Other page');
+    const other = canvas.getState().slideDeck!.activeSlideId;
+    expect(other).not.toBe(pageId);
+    canvas.commands.slides.activate(pageId);
+    const match = await createCanvasSearchTool(canvas).execute({ query: 'PORT' }) as {
+      canvasId: string; pageId: string; version: string; matches: { bounds: number[] }[];
+    };
+    expect(match).toMatchObject({ canvasId, pageId });
+    canvas.commands.slides.activate(other);
+    const [x, y, width, height] = match.matches[0]!.bounds;
+    const filled = await createCanvasFillTool(canvas).execute({
+      canvasId: match.canvasId, pageId: match.pageId, baseVersion: match.version,
+      at: [x, y], size: [width, height], style: { color: '#2563eb' },
+    });
+    expect(filled).toMatchObject({ canvasId, pageId, version: expect.any(String) });
+    expect((await canvas.materializeSession(canvasId, other))?.surface.getContentBounds()).toBeNull();
+    const script = `await canvas.write({at:[0,0],content:'NEW'});`;
+    const preview = await code.execute({ canvasId, pageId, script }) as { version: string };
+    await createCanvasWriteTool(canvas).execute({ canvasId, pageId, at: [0, 0], content: 'HUMAN' });
+    expect(await code.execute({ canvasId, pageId, script, mode: 'apply', baseVersion: preview.version }))
+      .toMatchObject({ ok: false, code: 'version_conflict', baseVersion: preview.version });
+    expect((await canvas.materializeSession(canvasId, pageId))?.surface.getCell({ x: 0, y: 0 })?.char).toBe('H');
+  });
+
+  it.each([true, false])('checks a standalone write again after rendering (explicit version: %s)', async (explicit) => {
+    const { canvas, rendering } = host();
+    const { version } = await createCanvasReadTool(canvas, rendering).execute({}) as { version: string };
+    let started!: () => void;
+    let release!: () => void;
+    const renderingStarted = new Promise<void>(resolve => { started = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const tool = createCanvasWriteTool(canvas, {
+      ...rendering, render: async (...args) => { started(); await gate; return rendering.render(...args); },
+    });
+    const pending = tool.execute({ at: [0, 0], content: '**Late**', format: 'markdown', ...(explicit ? { baseVersion: version } : {}) });
+    await renderingStarted;
+    try {
+      await createCanvasWriteTool(canvas).execute({ at: [0, 0], content: 'Human' });
+    } finally {
+      release();
+    }
+    expect(await pending).toMatchObject({ ok: false, code: 'version_conflict', baseVersion: version });
+    expect(canvas.getState().contentSurface.reader.getCell({ x: 0, y: 0 })?.char).toBe('H');
   });
 
   it("searches, styles and reads back the same draft before committing once", async () => {

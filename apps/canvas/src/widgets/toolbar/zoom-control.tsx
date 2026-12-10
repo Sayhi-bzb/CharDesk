@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  clampCanvasZoom,
   materializeSlideDeckContent,
   useCanvasRuntime,
   useCanvasState,
@@ -212,7 +213,7 @@ export function ZoomControl({
           ? { x: containerSize.width / 2, y: containerSize.height / 2 }
           : undefined);
       if (!viewportCenter) return;
-      const targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, requestedZoom));
+      const targetZoom = clampCanvasZoom(requestedZoom);
       if (Math.abs(targetZoom - runtime.camera.getViewport().zoom) <= ZOOM_EPSILON) return;
       runtime.camera.animateZoomTo(
         targetZoom,

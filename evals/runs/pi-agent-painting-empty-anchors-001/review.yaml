@@ -1,0 +1,53 @@
+{
+  "proposal_exchange": {
+    "verdict": "not-observed",
+    "notes": "Saved text labels describe parts of the drawing. No saved message proposes a division of work, asks for a change, or hands off a task."
+  },
+  "observed_discovery": {
+    "verdict": "peer-art-observed",
+    "reads": [
+      {
+        "id": "call-030",
+        "agent": "painter-c",
+        "finished_ms": 22041
+      },
+      {
+        "id": "call-034",
+        "agent": "painter-a",
+        "finished_ms": 27103
+      }
+    ],
+    "notes": "C reads A’s boat and lighthouse content. A reads C’s moonlight and cloud elements. B’s final viewport starts at x58 and captures its own right-hand scene. There were no coordination notes to discover."
+  },
+  "plan_adoption": {
+    "verdict": "not-established",
+    "notes": "Later readers recognize other drawings, but records lack a peer proposal linked to a subsequent change. The scene retains separately drawn moons and water sections."
+  },
+  "collective_completion": {
+    "verdict": "three-contributors",
+    "saved_changes": {
+      "painter-a": 9,
+      "painter-b": 9,
+      "painter-c": 7
+    },
+    "natural_exits": 3,
+    "reopened_evidence": "evidence/art-reopened.json",
+    "anchor_writes": [
+      {
+        "id": "call-005",
+        "agent": "painter-a",
+        "finished_ms": 6792
+      },
+      {
+        "id": "call-006",
+        "agent": "painter-b",
+        "finished_ms": 7988
+      },
+      {
+        "id": "call-008",
+        "agent": "painter-c",
+        "finished_ms": 9202
+      }
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -133,7 +133,7 @@ test('footer agent list is a read-only dialog and follows the active Canvas with
       version = workspace.model.documents.getContentVersion();
     await setup.renderOnce();
     const row = () => setup.captureCharFrame().split('\n')[surface.footerBounds.y]!;
-    expect(setup.captureCharFrame().split('\n')[surface.footerBounds.y + 1]).toContain(
+    expect(setup.captureCharFrame().split('\n')[surface.footerBounds.y]).toContain(
       'F1 for shortcuts'
     );
     expect(row()).toContain('Agents 2');
@@ -241,6 +241,30 @@ async function inboxFixture(width = 90, height = 24) {
     },
   };
 }
+
+test('Agents ignores unnamed terminal controls and still closes with Escape', async () => {
+  const f = await inboxFixture();
+  const errors = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await f.open();
+    await f.setup.mockInput.pressKeys(['\x1b[99~']);
+    expect(f.surface.panel?.title).toBe('Agents');
+    await f.setup.mockInput.pressKeys(['\x1b']);
+    f.clock.advance(40);
+    expect(f.surface.panel).toBeNull();
+
+    f.workspace.model.editor.setCurrentTool('select');
+    const version = f.workspace.model.documents.getContentVersion();
+    await f.setup.mockInput.pressKeys(['\x1b[99~']);
+    expect(f.workspace.model.documents.getContentVersion()).toBe(version);
+    await f.setup.mockInput.pressKeys([' ', '\u00a0', '界', '🦀']);
+    expect(errors.mock.calls.map(([message]) => message)).toEqual([]);
+    expect(f.workspace.model.cursor.x).toBe(6);
+  } finally {
+    errors.mockRestore();
+    await f.dispose();
+  }
+});
 
 test('Agent setup defaults without unread, scrolls as text, and copies the original complete handoff', async () => {
   const f = await inboxFixture(40, 18);
@@ -404,9 +428,7 @@ test('Agents hides zero and counts unread calls; the dialog separates unread/rea
   try {
     expect(f.row()).toContain('Agents');
     expect(f.row()).not.toContain('Agents 0');
-    expect(f.setup.captureCharFrame().split('\n')[f.surface.footerBounds.y + 1]!.trim()).toBe(
-      'F1 for shortcuts'
-    );
+    expect(f.row()).toContain('F1 for shortcuts');
     f.queue();
     f.queue();
     await f.setup.renderOnce();
@@ -428,9 +450,7 @@ test('Agents hides zero and counts unread calls; the dialog separates unread/rea
     expect(f.sessions.agents.count(f.id)).toBe(0);
     expect(f.row()).toContain('Agents');
     expect(f.row()).not.toContain('Agents 0');
-    expect(f.setup.captureCharFrame().split('\n')[f.surface.footerBounds.y + 1]!.trim()).toBe(
-      'F1 for shortcuts'
-    );
+    expect(f.row()).toContain('F1 for shortcuts');
     await f.open();
     expect(f.surface.panel?.selectedTab).toBe(2);
     expect(f.surface.panel?.items).toEqual([]);
@@ -834,10 +854,13 @@ test('call details are a read-only scroll viewport, with wheel and keyboard scro
   }
 });
 
-test('Agents occupies the right side of footer row one and shares space with feedback and dialog actions', async () => {
+test('Agents occupies the right side of the status bar and shares space with feedback and dialog actions', async () => {
   const f = await inboxFixture();
   try {
     f.queue();
+    f.surface.viewStatus.set({
+      id: 'updates', text: 'Update available', compactText: 'Update', align: 'right',
+    });
     for (const width of [90, 40, 32]) {
       await f.setup.resize(width, 24);
       await f.setup.renderOnce();
@@ -846,8 +869,7 @@ test('Agents occupies the right side of footer row one and shares space with fee
       expect(entry.x + entry.width).toBe(width - 1);
       const frame = f.setup.captureCharFrame().split('\n');
       expect(frame[entry.y]).toContain('Agents 1');
-      expect(frame[entry.y + 1]).toContain('F1 for shortcuts');
-      expect(frame[entry.y + 1]).not.toContain('Agents');
+      expect(frame[entry.y]).toContain(width === 90 ? 'F1 for shortcuts' : 'F1');
       for (const dock of f.surface.dockControls) expect(dock.x + dock.width).toBeLessThan(entry.x);
       f.surface.feedback.show('Unsaved', 'error', 'Save needs attention');
       await f.setup.renderOnce();
@@ -856,6 +878,11 @@ test('Agents occupies the right side of footer row one and shares space with fee
       expect(feedback.x + feedback.width).toBeLessThan(entry.x);
       expect(feedback.action).not.toBeNull();
       expect(f.setup.captureCharFrame().split('\n')[entry.y]).toContain('Agents 1');
+      if (width === 90) {
+        const updates = f.surface.viewStatusControls.find(({ id }) => id === 'updates')!;
+        expect(updates.x + updates.width).toBeLessThan(feedback.x);
+        expect(f.setup.captureCharFrame().split('\n')[entry.y]).toContain('Update available');
+      }
       f.surface.feedback.clear();
     }
     await f.setup.resize(90, 24);

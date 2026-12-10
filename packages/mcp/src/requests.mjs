@@ -45,12 +45,16 @@ export class BridgeRequests {
       this.#callers.set(clientId, count + 1);
       signal.addEventListener('abort', abort, { once: true });
       this.onChange();
-      Promise.resolve().then(() => dispatch(entry)).catch((error) => entry.finish(error));
+      Promise.resolve().then(() => dispatch(entry)).catch((error) => entry.finish(error, undefined, entry.forwarded));
     });
   }
 
   reply(id, result, error) {
-    this.#pending.get(id)?.finish(error ? new BridgeError('request_failed', error, 502) : null, result);
+    const entry = this.#pending.get(id);
+    if (!entry) return;
+    if (error || !result || typeof result !== 'object' || Array.isArray(result))
+      entry.finish(new BridgeError('request_failed', error || 'Canvas page returned an invalid result.', 502), undefined, true);
+    else entry.finish(null, result);
   }
 
   failAll(error) {

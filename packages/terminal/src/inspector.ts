@@ -1,3 +1,4 @@
+import { isTerminalTextKey, toSingleLineTerminalText } from '@chardesk/editor-input/terminal';
 import { drawToolPanelBox, type ToolPanelLine } from './toolPanels.ts';
 import { getTextCellWidth } from '@chardesk/protocol';
 import { cellRectContainsPoint, type CellRect } from '@chardesk/cell-core';
@@ -27,8 +28,8 @@ const clipboardActions = new Set(['copy', 'cut', 'paste', 'select-all']);
 export class TerminalInspector {
   get #focused() { return this.surface.input.focusOwner === this; }
   set #focused(value: boolean) {
-    if (value) { this.surface.input.focusOwner = this; this.surface.input.dockFocus = null; }
-    else if (this.surface.input.focusOwner === this) this.surface.input.focusOwner = null;
+    if (value) this.surface.input.focusFloating(this);
+    else this.surface.input.blurFloating(this);
   }
   #selected = 0;
   #color: ColorInput | null = null;
@@ -326,7 +327,7 @@ export class TerminalInspector {
     }
     if (field.mode === 'palette') this.#customColor();
     field.input = (
-      (field.all ? '' : field.input) + text.replace(/[\p{Cc}\u2028\u2029]/gu, ' ')
+      (field.all ? '' : field.input) + toSingleLineTerminalText(text)
     ).slice(0, 64);
     field.all = false;
     field.error = undefined;
@@ -440,13 +441,7 @@ export class TerminalInspector {
         field.all = false;
         field.error = undefined;
         this.#inputVersion++;
-      } else if (
-        !key.ctrl &&
-        !key.meta &&
-        !key.super &&
-        key.sequence &&
-        !/\p{Cc}/u.test(key.sequence)
-      )
+      } else if (isTerminalTextKey(key))
         this.paste(key.sequence);
       this.surface.requestRender();
       return true;

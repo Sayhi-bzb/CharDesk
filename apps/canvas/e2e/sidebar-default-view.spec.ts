@@ -23,9 +23,12 @@ test('defaults to Contents only for a Canvas with anchors without overriding man
   await expect(contents).toHaveAttribute('aria-selected', 'true');
 
   await components.click();
-  await page.evaluate(async () => {
+  const anchoredCanvasName = await page.evaluate(async () => {
     const { getApplicationEditorHost } = await import('../src/app/compositionRoot.ts');
-    getApplicationEditorHost().canvas.commands.anchors.add({ x: 0, y: 1 }, 'Second');
+    const canvas = getApplicationEditorHost().canvas;
+    canvas.commands.anchors.add({ x: 0, y: 1 }, 'Second');
+    const { activeCanvasId, canvasSessions } = canvas.getState();
+    return canvasSessions.find(({ id }) => id === activeCanvasId)!.name;
   });
   await expect(components).toHaveAttribute('aria-selected', 'true');
 
@@ -39,6 +42,6 @@ test('defaults to Contents only for a Canvas with anchors without overriding man
   await expect(components).toHaveAttribute('aria-selected', 'true');
   await selector.click();
   await page.getByRole('dialog', { name: 'Select canvas' })
-    .getByRole('button', { name: 'Welcome', exact: true }).click();
+    .getByRole('button', { name: anchoredCanvasName, exact: true }).click();
   await expect(contents).toHaveAttribute('aria-selected', 'true');
 });

@@ -4,9 +4,23 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fixture, waitFor } from './fixture.mjs';
 import { requestJson } from '../src/http.mjs';
+import { BridgeRequests } from '../src/requests.mjs';
 import { writeFile, readFile } from 'node:fs/promises';
 
 const read = (f, options) => f.call('canvas_read', {}, options);
+
+test('classifies cancellation by whether a write crossed the dispatch boundary', async () => {
+  const requests = new BridgeRequests();
+  for (const forwarded of [false, true]) {
+    const controller = new AbortController();
+    const pending = requests.run(randomUUID(), 'canvas_write', {}, controller.signal, (entry) => {
+      if (forwarded) entry.forwarded = true;
+      controller.abort();
+    });
+    await assert.rejects(pending, { code: forwarded ? 'execution_unknown' : 'request_cancelled' });
+  }
+  assert.equal(requests.status.activeRequests, 0);
+});
 
 test('one browser serves independent HTTP callers and survives their disconnects', async (t) => {
   const f = await fixture(t);

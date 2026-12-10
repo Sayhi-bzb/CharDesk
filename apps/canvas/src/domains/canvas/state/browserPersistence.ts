@@ -2,6 +2,7 @@ import * as Y from "yjs";
 import {
   IndexeddbPersistence,
   clearDocument,
+  fetchUpdates,
   storeState,
 } from "y-indexeddb";
 import {
@@ -43,22 +44,13 @@ import {
   isCellPlaneOperation,
   type CellPlaneOperation,
 } from "../cell-plane/model";
-import type { CanvasStore } from "./editorStore";
+import type { CanvasStateStore } from "./interfaces";
+import type { RestoredCanvasSession } from "./canvasSessionCommands";
 import {
   CanvasDocumentRegistry,
   type CanvasDocumentSeed,
 } from "./CanvasDocumentRegistry";
-import {
-  createPersistedEditorSnapshot,
-  recoverPersistedEditorState,
-} from "./editorPersistence";
-import {
-  getSessionCanvasDocumentId,
-  resolveSessionDocumentRuntime,
-} from "./helpers/storeUtils";
-import {
-  rebuildContentSurface,
-} from "./helpers/gridHelpers";
+import { createPersistedEditorSnapshot } from "./editorPersistence";
 import { migrateLegacyStructuredDocument } from "./migrateLegacyStructuredDocument";
 import { readSlideDeckDescriptor } from "./slideDocumentPages";
 import {
@@ -91,7 +83,6 @@ import {
   type CanvasCheckpointDiagnostics,
 } from "./CanvasCheckpointService";
 import { acquireOriginExclusiveLease } from "@/shared/services/originExclusiveLease";
-import { createEmptyCanvasInteraction } from "./canvasInteractionState";
 
 const LOCAL_DOCUMENT_PREFIX = "chardesk-local-document-v1:";
 const HISTORICAL_EDITOR_PERSISTENCE_KEYS = [
@@ -161,6 +152,26 @@ const persistProviderState = async (
     throw error;
   }
 };
+
+const persistProviderVersion = (provider: IndexeddbPersistence, contentVersion: () => string) =>
+  new Promise<string>((resolve, reject) => {
+    if (!provider.db) {
+      reject(new Error("Canvas document storage is closed."));
+      return;
+    }
+    let writing = false;
+    void fetchUpdates(provider, undefined, (store) => {
+      const version = contentVersion();
+      const transaction = store.transaction;
+      transaction.addEventListener("complete", () => resolve(version), { once: true });
+      transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("Canvas save was aborted.")), { once: true });
+      const snapshot = store.add(Y.encodeStateAsUpdate(provider.doc));
+      snapshot.addEventListener("success", () => store.delete(IDBKeyRange.upperBound(snapshot.result, true)), { once: true });
+      writing = true;
+    }).then(() => {
+      if (!writing) reject(new Error("Canvas document storage is closed."));
+    }, reject);
+  });
 
 const waitForDocumentSync = (
   provider: IndexeddbPersistence,
@@ -331,10 +342,6 @@ const parseDocumentDatabaseName = (
     generation: generationMatch ? Number(generationMatch[1]) : 0,
   };
 };
-
-const emptySeed = (): CanvasDocumentSeed => ({
-  grid: [],
-});
 
 const PAGE_CHANNEL_PATTERN =
   /^canvas-page:([^:]+):(cell-plane-operations|structured-scene|structured-components)$/;
@@ -1003,7 +1010,7 @@ const cloneRecoveredSessions = (
 };
 
 const createCatalogSnapshot = (
-  state: ReturnType<CanvasStore["getState"]>,
+  state: ReturnType<CanvasStateStore["getState"]>,
   getSlideDeck: (sessionId: string) => SlideDeckDescriptor | null,
   documentGenerations: ReadonlyMap<string, number> = new Map(),
   previousDocumentGenerations: ReadonlyMap<string, number> = new Map(),
@@ -1247,7 +1254,8 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
   readonly #recentCanvasIds: string[] = [];
   #registry: CanvasDocumentRegistry | null = null;
   #catalog: CanvasCatalog | null = null;
-  #store: CanvasStore | null = null;
+  #store: CanvasStateStore | null = null;
+  #publishRestore: ((restore: RestoredCanvasSession) => void) | null = null;
   #unsubscribeStore: (() => void) | null = null;
   #unsubscribeMutations: (() => void) | null = null;
   #metadataTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1332,11 +1340,13 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
 
   initialize = async (
     documents: CanvasDocumentRegistry,
-    store: CanvasStore,
+    store: CanvasStateStore,
+    publishRestore: (restore: RestoredCanvasSession) => void,
     bootstrapSessions?: readonly CanvasSessionSnapshot[]
   ) => {
     this.#registry = documents;
     this.#store = store;
+    this.#publishRestore = publishRestore;
     this.#bootstrapSessions = (
       bootstrapSessions ??
       createPersistedEditorSnapshot(store.getState(), documents).sessions.items
@@ -1376,7 +1386,8 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
   ) {
     const documents = this.#registry;
     const store = this.#store;
-    if (!documents || !store) return false;
+    const publishRestore = this.#publishRestore;
+    if (!documents || !store || !publishRestore) return false;
     let committed = false;
     try {
       this.#coordinatorLease = await acquireCoordinatorLease(this.#legacyStorage);
@@ -1564,62 +1575,20 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
           );
         }
       });
-      const sessionDescriptors = restoreRecords.map(({ descriptor }) => descriptor);
-      const activeDescriptor = restoreRecords.find(
-        ({ descriptor }) => descriptor.id === activeSession.id
-      )!.descriptor;
-
-      const current = store.getState();
-      const preferences = storedCatalog?.preferences ?? legacy?.state.preferences;
-      const hydrated = recoverPersistedEditorState({
-        ...current,
-        canvasSessions: sessionDescriptors,
-        activeCanvasId: activeSession.id,
-        ...(preferences ?? {}),
-      }, activeSession);
-      documents.adoptDocument(activeSession.id, restored.activeDocument);
-      if (activeDescriptor.mode !== "slide" && activeDescriptor.collaboration) {
-        documents.prepareDocumentForCollaboration(
-          activeDescriptor.id,
-          {
-            mode: activeDescriptor.mode,
-            documentVersion: activeDescriptor.collaboration.documentVersion,
-            roomId: activeDescriptor.collaboration.roomId,
-            sharedDocumentId: getCollaborationDocumentId(activeDescriptor.collaboration),
-          }
-        );
-      }
-      documents.activateDocument(
-        getSessionCanvasDocumentId(activeDescriptor),
-        emptySeed()
-      );
-      if (
-        activeSession.mode === "slide" &&
-        !documents.activatePage(
-          activeSession.id,
-          activeSession.slideDeck.activeSlideId
-        )
-      ) {
-        throw new Error(
-          `Canvas persistence could not activate slide: ${activeSession.id}/${activeSession.slideDeck.activeSlideId}`
-        );
-      }
-      hydrated.interaction = createEmptyCanvasInteraction(
-        documents.getActiveAddress()
-      );
-      for (const id of documents.getDocumentIds()) {
-        if (id !== activeSession.id) await this.#releaseDocument(id);
-      }
-      this.touch(activeSession.id);
-      const documentRuntime = resolveSessionDocumentRuntime(
-        documents,
-        activeDescriptor,
-        hydrated.tool
-      );
-      hydrated.slideDeck = documentRuntime.nextSlideDeck;
-      hydrated.contentSurface = rebuildContentSurface(documents);
-      store.setState(hydrated, true);
+      publishRestore({
+        sessions: restoreRecords.map(({ descriptor }) => descriptor),
+        activeSession,
+        document: restored.activeDocument,
+        preferences: storedCatalog?.preferences ?? legacy?.state.preferences,
+      });
       committed = true;
+      const releaseResults = await Promise.allSettled(
+        documents.getDocumentIds()
+          .filter((id) => id !== activeSession.id)
+          .map((id) => this.#releaseDocument(id))
+      );
+      const failedRelease = releaseResults.find((result) => result.status === "rejected");
+      this.touch(activeSession.id);
       this.#publish({
         phase: "ready",
         restore: {
@@ -1651,7 +1620,8 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
         },
       });
       this.#subscribeToStore();
-      this.#publish({ phase: "ready", save: "saved", error: null });
+      if (failedRelease) this.#handleError(failedRelease.reason);
+      else this.#publish({ phase: "ready", save: "saved", error: null });
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Canvas persistence failed";
@@ -1666,7 +1636,7 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     }
   }
 
-  #temporaryShell(state: ReturnType<CanvasStore["getState"]>) {
+  #temporaryShell(state: ReturnType<CanvasStateStore["getState"]>) {
     return JSON.stringify(state.canvasSessions.map((session) => ({
       id: session.id,
       name: session.name,
@@ -1790,6 +1760,25 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     await persisted.provider.whenSynced;
     await persistProviderState(persisted.provider, true);
     await this.#saveCatalog();
+  };
+
+  flushDocumentVersion = async (id: string) => {
+    const registry = this.#registry;
+    if (!this.#catalog || !this.#store || !registry) throw new Error("Canvas persistence is unavailable.");
+    const session = this.#store.getState().canvasSessions.find((item) => item.id === id);
+    const doc = registry.getDocument(id)?.doc;
+    if (!session || !doc || isSourceBackedCanvasSession(session)) throw new Error("Native Canvas document is not resident.");
+    if (session.storagePolicy === "ephemeral" || (session.mode !== "slide" && session.collaboration)) return null;
+    this.#attachDocument(id, doc);
+    const persisted = this.#documents.get(id);
+    if (!persisted?.provider || persisted.doc !== doc) throw new Error("Native Canvas persistence is not attached.");
+    await persisted.provider.whenSynced;
+    const version = await persistProviderVersion(persisted.provider, () => {
+      if (registry.getDocument(id)?.doc !== doc) throw new Error("Canvas changed while saving.");
+      return registry.getContentVersion(id);
+    });
+    await this.#saveCatalog();
+    return version;
   };
 
   retry = async () => {
@@ -2010,6 +1999,8 @@ export class BrowserCanvasPersistence implements CanvasDocumentResidency {
     });
     this.#documents.clear();
     this.#registry = null;
+    this.#store = null;
+    this.#publishRestore = null;
     this.#catalog?.close();
     this.#catalog = null;
     this.#coordinatorLease?.release();

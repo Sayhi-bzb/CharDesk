@@ -92,7 +92,7 @@ test('rebinding changes execution and toolbar/help hints from the same catalog',
     expect(f.surface.tool).toBe('hand');
     f.setup.mockInput.pressKey(KeyCodes.F11);
     expect(f.surface.tool).toBe('edit');
-    expect(f.surface.dockControls.find((control) => control.id === 'edit')?.label).toBe('[Edit]');
+    expect(f.surface.headerControls.find((control) => control.id === 'edit')?.label).toBe('[Edit]');
     expect(helpLines(f.surface.shortcuts).join('\n')).toContain('F11 Edit');
   } finally {
     await f.dispose();
@@ -466,7 +466,7 @@ test('exit requests do not require a second press after dock actions', async () 
     await f.setup.mockInput.typeText('X', 0);
     f.setup.mockInput.pressKey('q', { ctrl: true });
     expect(f.quits).toBe(1);
-    const control = f.surface.dockControls.find((c) => c.id === 'hand')!;
+    const control = f.surface.headerControls.find((c) => c.id === 'hand')!;
     await f.setup.mockMouse.click(control.x + 1, control.y);
     f.setup.mockInput.pressKey('q', { ctrl: true });
     expect(f.quits).toBe(2);

@@ -8,6 +8,9 @@ import {
   type WidgetCommand,
 } from "./index.js";
 import { RangeSlider, RangeSliderThumb } from "./react.js";
+import { commandForInput, FocusManager } from "./interaction.js";
+import { gestureCandidatesForFrame, resolvePointerAppearance } from "./pointer.js";
+import { getEventPath } from "./scene.js";
 import {
   cellRangeSliderThumbIndexAtCoordinate,
   normalizeCellRangeSliderValues,
@@ -44,6 +47,22 @@ describe("RangeSlider", () => {
     expect(cellRangeSliderThumbIndexAtCoordinate(10, 0, 20, [30, 70], range)).toBe(0);
     expect(cellRangeSliderThumbIndexAtCoordinate(10, 0, 20, [30, 70], range, 1)).toBe(1);
   });
+
+  it.each([[4, "volume-start"], [16, "volume-end"]] as const)(
+    "shares the track target at column %d across hover, focus and capture",
+    (x, targetId) => {
+      const runtime = new CellUiRuntime({ viewport: { width: 20, height: 1 } });
+      const frame = runtime.render(rangeSlider());
+      const point = { x, y: 0 };
+      const path = getEventPath(frame.scene, "volume-range");
+      expect(resolvePointerAppearance(frame, point).hoveredId).toBe(targetId);
+      expect(commandForInput({ type: "pointer", phase: "down", point, button: 0 }, frame, new FocusManager()))
+        .toEqual({ type: "focus", targetId });
+      expect(gestureCandidatesForFrame(frame, path, point))
+        .toEqual(expect.arrayContaining([expect.objectContaining({ targetId, kind: "drag" })]));
+      runtime.dispose();
+    },
+  );
 
   it("owns one track while projecting two independently positioned thumbs", () => {
     const runtime = new CellUiRuntime({ viewport: { width: 20, height: 1 } });

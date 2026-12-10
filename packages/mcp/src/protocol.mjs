@@ -9,11 +9,12 @@ export { permissionsFor };
 export const isWrite = (name, input) => permissionFor(name, input) === 'write';
 
 export class BridgeError extends Error {
-  constructor(code, message, status = 503) {
+  constructor(code, message, status = 503, fields) {
     super(message);
     this.name = 'BridgeError';
     this.code = code;
     this.status = status;
+    this.fields = fields;
   }
 }
 

@@ -6,11 +6,13 @@ import type { CanvasSurface } from './surface.ts';
 import type { TerminalAction } from './shortcuts.ts';
 
 type Entry = { id: string; label: string; shortcut: string; enabled: boolean; separator?: boolean };
+type MenuAction = { id: string; label: string; shortcut?: TerminalAction; separator?: boolean };
 type State = {
   screen: Point;
   stamp: string;
   selected: number;
   scroll: number;
+  actions?: readonly MenuAction[];
 };
 type Line = (text: string, x: number, y: number, fg: RGBA, bg: RGBA, width: number) => void;
 export class TerminalContextMenu {
@@ -20,12 +22,14 @@ export class TerminalContextMenu {
   get isOpen() {
     return this.#state !== null;
   }
+  get title() {
+    return this.surface.t(this.#state?.actions ? 'More' : 'Context menu');
+  }
   #stamp() {
     const { model } = this.surface;
     return JSON.stringify([
-      model.documents.getActiveAddress(),
+      model.contentReadIdentity,
       model.currentTool,
-      model.plane.getRevision(),
       model.getSnapshot().interaction,
       model.viewport,
     ]);
@@ -41,61 +45,68 @@ export class TerminalContextMenu {
     )
       this.close();
   }
-  open(at?: Point, screen?: Point) {
-    const s = this.surface,
-      model = s.model;
-    if (s.help || s.panel || s.placement || s.closing) return;
+  #prepare() {
+    const s = this.surface;
+    if (s.help || s.panel || s.placement || s.closing) return false;
     s.clearDockFocus();
     s.inspector?.blur();
     if (s.width < 8 || s.height < 6) {
       s.status = this.surface.t('Enlarge terminal to use the menu.');
       s.requestRender();
-      return;
+      return false;
     }
     s.cancelGesture();
-    model.cancelPendingPaste();
+    s.model.cancelPendingPaste();
+    return true;
+  }
+  open(at?: Point, screen?: Point) {
+    if (!this.#prepare()) return;
+    const s = this.surface, model = s.model;
     const point =
       at ?? model.selectionPresentationFor(model.viewport).coverage.bounds?.start ?? model.cursor;
     const slot = resolveGridSlot(model.plane, point);
     const anchor = slot?.anchor ?? point;
     if (at && !model.containsSelection(at)) model.commands.pointAt(anchor);
-    this.#state = {
-      stamp: this.#stamp(),
-      selected: -1,
-      scroll: 0,
-      screen: screen ?? {
-        x: anchor.x - model.viewport.x,
-        y: s.canvasBounds.y + anchor.y - model.viewport.y,
-      },
-    };
+    this.#show(screen ?? {
+      x: s.canvasBounds.x + anchor.x - model.viewport.x,
+      y: s.canvasBounds.y + anchor.y - model.viewport.y,
+    });
+  }
+  openMore() {
+    const s = this.surface;
+    const button = s.headerControls.find(({ id }) => id === 'more');
+    if (!button || !this.#prepare()) return;
+    const actions = s.headerOverflow.map(({ id, label }) => ({ id, label, shortcut: id }));
+    this.#show({ x: button.x, y: s.canvasBounds.y }, actions);
+  }
+  #show(screen: Point, actions?: readonly MenuAction[]) {
+    const s = this.surface;
+    this.#state = { stamp: this.#stamp(), selected: -1, scroll: 0, screen, actions };
     this.#state.selected = this.items.findIndex((item) => item.enabled);
     s.input.registerFocusOwner(this, () => false);
-    s.input.focusOwner = this;
-    s.requestRender();
+    s.input.focusFloating(this);
+    s.refreshOverlay();
   }
   close() {
     if (!this.#state) return;
     this.#state = null;
-    if (this.surface.input.focusOwner === this) this.surface.input.focusOwner = null;
-    this.surface.requestRender();
+    this.surface.input.blurFloating(this);
+    this.surface.refreshOverlay();
   }
   get items(): Entry[] {
     const s = this.surface;
-    const entries: Array<{
-      id: string;
-      label: string;
-      shortcut?: TerminalAction;
-      separator?: boolean;
-    }> = [
+    const entries: MenuAction[] = [
       { id: 'copy', label: this.surface.t('Copy as Text'), shortcut: 'copy' },
       { id: 'copy-markdown', label: this.surface.t('Copy as Markdown') },
       { id: 'copy-ansi', label: this.surface.t('Copy as ANSI') },
       { id: 'snapshot-png', label: this.surface.t('Snapshot (PNG)') },
+    ];
+    if (s.canvasEditable) entries.push(
       { id: 'paste', label: this.surface.t('Paste'), shortcut: 'paste' },
       { id: 'separator', label: '', separator: true },
       { id: 'delete-selection', label: this.surface.t('Delete') },
-    ];
-    return entries.map((item) => {
+    );
+    return (this.#state?.actions ?? entries).map((item) => {
       const enabled =
         !item.separator &&
         s.model.editor.commands.canExecute(`terminal.${item.id}`, undefined, 'context-menu');
@@ -121,7 +132,7 @@ export class TerminalContextMenu {
         ...items.map((item) => getTextCellWidth(item.label) + getTextCellWidth(item.shortcut) + 5)
       )
     );
-    const area = s.canvasBounds;
+    const area = s.viewportBounds;
     const height = Math.min(items.length + 2, area.height);
     const x = Math.max(0, Math.min(this.#state?.screen.x ?? 0, s.width - width));
     const y = Math.max(

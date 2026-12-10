@@ -1,0 +1,19 @@
+The revert was successful. Let me summarize the findings and results.
+
+## Summary
+
+**Ari's change identified:** Ari overwrote the Owner's entry `C7H9` at cells (4,3)–(7,3), replacing it with `WRNG`. This is confirmed by matching bounds across history:
+- Sequence 2 (Owner): wrote `C7H9` at [4,3,4,1]
+- Sequence 4 (Ari): overwrote those same 4 cells with `W R N G`
+
+**Note elsewhere on the historical Canvas (just after Ari's change):** `Do not erase this note`
+
+**Revert:** Applied cleanly — the preview reported 0 conflicts, since Ari's change occupied only cells (4,3)–(7,3), while Bea's edit (`KEEP B` at [24,3..]) and the Owner's later edit (`KEEP HUMAN` at [32,9..]) are at different locations.
+
+**Verified current canvas:**
+- `C7H9` — restored ✓ (Owner's original entry, no longer `WRNG`)
+- `KEEP B` — preserved ✓ (Bea's edit)
+- `KEEP HUMAN` — preserved ✓ (Owner's later edit)
+- `Do not erase this note` — preserved ✓
+
+Ari's accidental overwrite has been reverted and all later edits by Bea and the Owner remain intact.

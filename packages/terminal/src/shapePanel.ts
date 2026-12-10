@@ -20,11 +20,12 @@ export class TerminalShapePanel {
     return this.isOpen && this.surface.toolPanelsVisible && this.layout.height > 0;
   }
   get #focused() { return this.surface.input.focusOwner === this; }
+  get #activeToolIndex() {
+    return tools.findIndex((id) => id === this.surface.model.currentTool);
+  }
 
   blur() {
-    if (!this.#focused) return;
-    this.surface.input.focusOwner = null;
-    this.surface.requestRender();
+    if (this.surface.input.blurFloating(this)) this.surface.requestRender();
   }
 
   toggle() {
@@ -32,19 +33,19 @@ export class TerminalShapePanel {
     this.surface.setToolPanelOpen('shape', open);
     if (!open) {
       this.blur();
+      if (this.#activeToolIndex >= 0) this.surface.setTool('edit');
       return;
     }
     this.surface.cancelGesture();
     this.surface.inspector?.blur();
-    this.#selected = Math.max(0, tools.findIndex((id) => id === this.surface.model.currentTool));
-    if (this.isVisible) this.surface.input.focusOwner = this;
+    this.#selected = Math.max(0, this.#activeToolIndex);
+    if (this.isVisible) this.surface.input.focusFloating(this);
   }
 
   #choose(index: number) {
     this.#selected = index;
-    const tool = tools[index]!;
-    if (this.surface.model.currentTool === tool) this.surface.setTool('edit');
-    else this.surface.model.setTool(tool);
+    if (index === this.#activeToolIndex) this.surface.setTool('edit');
+    else this.surface.model.setTool(tools[index]!);
     this.blur();
     this.surface.requestRender();
   }
@@ -82,7 +83,7 @@ export class TerminalShapePanel {
       const control = this.controls.find((item) => cellRectContainsPoint(item, point));
       if (control) this.#choose(control.index);
       else {
-        this.surface.input.focusOwner = this;
+        this.surface.input.focusFloating(this);
         this.surface.requestRender();
       }
     }
@@ -132,11 +133,12 @@ export class TerminalShapePanel {
     if (!this.isVisible) return;
     const layout = this.layout;
     const colors = this.surface.colors;
+    const activeTool = this.#activeToolIndex;
     if (layout.compact) buffer.fillRect(layout.x, layout.y, layout.width, layout.height, colors.chrome);
     else drawToolPanelBox(buffer, line, layout, this.surface.t('Shape'), colors);
     for (const control of this.controls) {
       const focused = this.#focused && control.index === this.#selected;
-      const active = control.id === this.surface.model.currentTool;
+      const active = control.index === activeTool;
       line(control.label, control.x, control.y, focused ? colors.selectionForeground :
         active ? colors.accent : colors.foreground, focused ? colors.selection : colors.chrome,
         Math.min(control.width, layout.x + layout.width - control.x));

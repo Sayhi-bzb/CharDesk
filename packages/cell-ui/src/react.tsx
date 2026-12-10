@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components -- Cell UI descriptors are inert component factories. */
 import {
   Fragment,
   isValidElement,

@@ -1,13 +1,13 @@
 ---
 name: chardesk
-description: Use CharDesk to inspect, compose, or edit a Canvas or Slide scene, work with a local CharDesk file or TUI session, or configure the CharDesk TUI.
+description: Use CharDesk to inspect, compose, or edit a Canvas or Slide page, work with a local CharDesk file or TUI session, or configure the CharDesk TUI.
 ---
 
 # CharDesk
 
 CharDesk is the shared spatial workspace between humans and agents. It turns
 generated material, structured findings, and visual composition into a readable
-Canvas or Slide scene that both sides can inspect and edit. The rendered Cell
+Canvas or Slide page that both sides can inspect and edit. The rendered Cell
 surface is the working result; user direction and the existing document
 establish the scene, so stay on the requested target.
 

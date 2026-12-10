@@ -476,7 +476,7 @@ test('one theme paints the header, canvas, footer and dialogs, and Automatic res
       expect(active.palette?.background).toBe('#ffffff');
       const bg = RGBA.fromHex(background).toInts();
       await setup.renderOnce();
-      for (const y of [0, CANVAS_TOP, surface.footerBounds.y, surface.footerBounds.y + 1])
+      for (const y of [0, CANVAS_TOP, surface.footerBounds.y])
         expect(sample(89, y).background.toInts()).toEqual(bg);
       expect(sample(0, CANVAS_TOP).foreground.toInts()).toEqual(RGBA.fromHex(foreground).toInts());
       expect(sample(1, CANVAS_TOP).foreground.toInts().slice(0, 3)).toEqual([201, 70, 30]);

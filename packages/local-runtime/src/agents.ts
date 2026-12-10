@@ -194,7 +194,7 @@ export class CanvasAgents {
     identity: AgentIdentity,
     operation: string,
     invocation?: AgentInvocation
-  ): (status?: Exclude<AgentActivityStatus, 'working'>) => void {
+  ): ((status?: Exclude<AgentActivityStatus, 'working'>) => void) & { activityId?: number } {
     const id = this.#access(
       (store) => store.create(canvasId, identity, operation, this.now(), invocation),
       null,
@@ -203,12 +203,13 @@ export class CanvasAgents {
     if (id === null) return () => {};
     this.#emit();
     let finished = false;
-    return (status: Exclude<AgentActivityStatus, 'working'> = 'completed') => {
+    const finish = (status: Exclude<AgentActivityStatus, 'working'> = 'completed') => {
       if (finished || this.#disposed) return;
       finished = true;
       this.#access((store) => store.finish(id, status, this.now()), undefined, true);
       this.#emit();
     };
+    return Object.assign(finish, { activityId: id });
   }
   markRead(canvasId: string, seen: readonly ActivityReceipt[]) {
     if (!seen.length) return true;

@@ -1,3 +1,4 @@
+import { isTerminalTextKey, toSingleLineTerminalText } from '@chardesk/editor-input/terminal';
 import type { KeyEvent } from '@opentui/core';
 import { splitGraphemes } from '@chardesk/protocol';
 import { CHARDESK_MARKDOWN_FEATURES } from '@chardesk/chargraph/markdown';
@@ -196,8 +197,7 @@ export class TerminalTextSettings {
   }
   paste(panel: TerminalPanel, text: string) {
     if (panel.input === undefined) return;
-    panel.input =
-      (this.#selectedAll ? '' : panel.input) + text.replace(/[\p{Cc}\u2028\u2029]/gu, ' ');
+    panel.input = (this.#selectedAll ? '' : panel.input) + toSingleLineTerminalText(text);
     this.#selectedAll = false;
     panel.error = undefined;
     this.surface.requestRender();
@@ -228,13 +228,7 @@ export class TerminalTextSettings {
         this.#selectedAll = false;
         panel.error = undefined;
         this.surface.requestRender();
-      } else if (
-        !key.ctrl &&
-        !key.meta &&
-        !key.super &&
-        key.sequence &&
-        !/\p{Cc}/u.test(key.sequence)
-      )
+      } else if (isTerminalTextKey(key))
         this.paste(panel, key.sequence);
     }
     return true;

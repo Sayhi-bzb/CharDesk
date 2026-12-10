@@ -57,6 +57,29 @@ describe("Canvas slide commands", () => {
     expect(useEditorStore.getState().slideDeck?.slides[0]).not.toHaveProperty("grid");
   });
 
+  it("uses the document page size for both active and addressed text writes", () => {
+    const session = canvasCommands.sessions.create("slide", {
+      slideSize: { columns: 3, rows: 2 },
+    });
+    const deck = useEditorStore.getState().slideDeck!;
+    useEditorStore.setState({
+      slideDeck: {
+        ...deck,
+        slides: deck.slides.map((slide) => ({ ...slide, size: { columns: 5, rows: 4 } })),
+      },
+    });
+    const outside = { x: 3, y: 0 };
+    expect(() => canvasCommands.text.writeAt("X", outside)).toThrow("current Slide");
+    expect(() => canvasCommands.text.writeAtSession(session.id, "X", outside, undefined, undefined, deck.activeSlideId))
+      .toThrow("target Slide");
+    const reader = defaultCanvasDocuments.getContentReader(session.id, deck.activeSlideId)!;
+    expect(reader.getCell(outside)).toBeUndefined();
+    canvasCommands.text.writeAt("A", { x: 2, y: 0 });
+    canvasCommands.text.writeAtSession(session.id, "B", { x: 2, y: 1 }, undefined, undefined, deck.activeSlideId);
+    expect(reader.getCell({ x: 2, y: 0 })?.char).toBe("A");
+    expect(reader.getCell({ x: 2, y: 1 })?.char).toBe("B");
+  });
+
   it("clears document interaction for every active page transition", () => {
     const markDirty = () =>
       setCanvasTestState({

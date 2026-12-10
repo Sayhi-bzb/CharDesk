@@ -27,6 +27,23 @@ describe("Canvas code tool", () => {
     expect(await code.execute({ script: `return 1 + 1;` })).toMatchObject({ result: 2 });
     expect(await code.execute({ script: "return typeof canvas.render;" })).toMatchObject({ result: "undefined" });
   });
+  it("keeps recovery parameters when a capability rejection escapes the script", async () => {
+    const noop = tool(async () => ({}));
+    const code = createCanvasCodeTool({
+      read: tool(async () => ({
+        ok: false, code: "read_limit", message: "Read a smaller viewport.",
+        canvasId: "cv-a", nextViewport: [-3, 5, 100, 40],
+      }), "canvas_read"),
+      search: noop, write: noop, manage: noop,
+    });
+    expect(await code.execute({ script: "await canvas.read();" })).toMatchObject({
+      ok: false, code: "execution_failed", phase: "capability",
+      error: { code: "read_limit", canvasId: "cv-a", nextViewport: [-3, 5, 100, 40] },
+    });
+    expect(await code.execute({ script: "await canvas.read({format: 'pdf'});" })).toMatchObject({
+      ok: false, error: { code: "invalid_input", fields: ["/format"] },
+    });
+  });
   it("authorizes a contextual search before executing it inside Code Mode", async () => {
     const search = vi.fn(async () => ({ matches: [] }));
     const noop = tool(async () => ({}));

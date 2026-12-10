@@ -3,10 +3,14 @@ import type {
 } from "./interfaces";
 import type {
   CanvasImportSnapshot,
+  CanvasCatalogSnapshot,
   CanvasSessionDescriptor,
+  CanvasSessionSnapshot,
   SessionCommands,
 } from "@/domains/sessions/public";
+import type { Doc } from "yjs";
 import {
+  getSessionCanvasDocumentId,
   resolveSessionDocumentRuntime,
 } from "./helpers/storeUtils";
 import {
@@ -33,13 +37,63 @@ import {
   sameCollaborationRoom,
 } from "@/domains/collaboration/public";
 import { createSessionActivationPatch } from "./transitions/editorTransitions";
-import { rebuildContentSurface } from "./helpers/gridHelpers";
 import type { CanvasDocumentResidency } from "./documentResidencyPort";
 import { createGridSurfaceReader } from "../cell-plane/model";
 import type { CanvasViewportRuntime } from "../viewportRuntime";
 import { normalizeCanvasViewport } from "../viewportRuntime";
 import type { CanvasStateCommitCoordinator } from "./CanvasStateCommitCoordinator";
 import { CanvasSessionActivationCoordinator } from "./CanvasSessionActivationCoordinator";
+import { recoverPersistedEditorState } from "./editorPersistence";
+
+export type RestoredCanvasSession = {
+  sessions: CanvasSessionDescriptor[];
+  activeSession: CanvasSessionSnapshot;
+  document: Doc;
+  preferences?: Partial<CanvasCatalogSnapshot["preferences"]>;
+};
+
+export const publishRestoredCanvasSession = (
+  commits: CanvasStateCommitCoordinator,
+  documents: CanvasDocumentRegistry,
+  { sessions, activeSession, document, preferences }: RestoredCanvasSession
+) => commits.run(() => {
+  const { id } = activeSession;
+  const descriptor = sessions.find((session) => session.id === id);
+  if (!descriptor) throw new Error(`Canvas persistence restored no descriptor for ${id}`);
+  const hydrated = recoverPersistedEditorState({
+    ...commits.getState(),
+    canvasSessions: sessions,
+    activeCanvasId: id,
+    ...preferences,
+  }, activeSession);
+
+  documents.adoptDocument(id, document);
+  if (descriptor.mode !== "slide" && descriptor.collaboration) {
+    const collaboration = descriptor.collaboration;
+    documents.prepareDocumentForCollaboration(id, {
+      mode: descriptor.mode,
+      documentVersion: collaboration.documentVersion,
+      roomId: collaboration.roomId,
+      sharedDocumentId: getCollaborationDocumentId(collaboration),
+    });
+  }
+  documents.activateDocument(getSessionCanvasDocumentId(descriptor), { grid: [] });
+  if (activeSession.mode === "slide" && !documents.activatePage(id, activeSession.slideDeck.activeSlideId)) {
+    throw new Error(`Canvas persistence could not activate slide: ${id}/${activeSession.slideDeck.activeSlideId}`);
+  }
+
+  commits.setState({
+    ...hydrated,
+    ...documents.getHistoryAvailability(),
+    ...createSessionActivationPatch(
+      sessions,
+      id,
+      resolveSessionDocumentRuntime(documents, descriptor, hydrated.tool),
+      documents.getContentReader(),
+      documents.getActiveAddress()
+    ),
+  }, true);
+});
 
 const getImportedSessionBaseName = (mode: CanvasImportSnapshot["mode"]) => {
   return mode === "slide" ? "Imported Slides" : "Imported Canvas";
@@ -193,7 +247,7 @@ export const createCanvasSessionCommands = (
           nextSessions,
           nextId,
           runtime,
-          rebuildContentSurface(documents).reader,
+          documents.getContentReader(),
           documents.getActiveAddress(),
         ));
         viewportRuntime.resetFallback(normalizeCanvasViewport(promoted.viewport));
@@ -229,7 +283,7 @@ export const createCanvasSessionCommands = (
       if (state.activeCanvasId === sessionId) {
         const runtime = activateSessionRuntime(documents, replacement, state.tool);
         set(createSessionActivationPatch(get().canvasSessions, sessionId, runtime,
-          rebuildContentSurface(documents).reader, documents.getActiveAddress()));
+          documents.getContentReader(), documents.getActiveAddress()));
       }
       residency?.touch(sessionId);
     }),
@@ -269,7 +323,7 @@ export const createCanvasSessionCommands = (
           nextSessions,
           newSession.id,
           runtime,
-          rebuildContentSurface(documents).reader,
+          documents.getContentReader(),
           documents.getActiveAddress()
         )
       );
@@ -322,7 +376,7 @@ export const createCanvasSessionCommands = (
         nextSessions,
         newSession.id,
         runtime,
-        rebuildContentSurface(documents).reader,
+        documents.getContentReader(),
         documents.getActiveAddress(),
       ));
       viewportRuntime.resetFallback(normalizeCanvasViewport(newSession.viewport));
@@ -367,7 +421,7 @@ export const createCanvasSessionCommands = (
         nextSessions,
         newSession.id,
         runtime,
-        rebuildContentSurface(documents).reader,
+        documents.getContentReader(),
         documents.getActiveAddress()
       ));
       viewportRuntime.resetFallback(normalizeCanvasViewport(newSession.viewport));
@@ -421,7 +475,7 @@ export const createCanvasSessionCommands = (
         nextSessions,
         sessionId,
         runtime,
-        rebuildContentSurface(documents).reader,
+        documents.getContentReader(),
         documents.getActiveAddress()
       ));
       viewportRuntime.resetFallback(normalizeCanvasViewport(replacement.viewport));
@@ -481,7 +535,7 @@ export const createCanvasSessionCommands = (
           nextSessions,
           sessionId,
           runtime,
-          rebuildContentSurface(documents).reader,
+          documents.getContentReader(),
           documents.getActiveAddress(),
         ));
         viewportRuntime.resetFallback(normalizeCanvasViewport(replacement.viewport));
@@ -510,7 +564,7 @@ export const createCanvasSessionCommands = (
         nextSessions,
         sessionId,
         activateSessionRuntime(documents, replacement, state.tool),
-        rebuildContentSurface(documents).reader,
+        documents.getContentReader(),
         documents.getActiveAddress(),
       ));
       viewportRuntime.resetFallback(normalizeCanvasViewport(replacement.viewport));
@@ -546,7 +600,7 @@ export const createCanvasSessionCommands = (
           sessionsWithSnapshot,
           canvasId,
           runtime,
-          rebuildContentSurface(documents).reader,
+          documents.getContentReader(),
           documents.getActiveAddress()
         ));
         viewportRuntime.resetFallback(normalizeCanvasViewport(latestTarget.viewport));
@@ -616,7 +670,7 @@ export const createCanvasSessionCommands = (
             sessionsWithSnapshot,
             latestNext.id,
             runtime,
-            rebuildContentSurface(documents).reader,
+            documents.getContentReader(),
             documents.getActiveAddress()
           ));
           viewportRuntime.resetFallback(normalizeCanvasViewport(latestNext.viewport));
@@ -680,7 +734,7 @@ export const createCanvasSessionCommands = (
         sessionsWithSnapshot,
         next.id,
         runtime,
-        rebuildContentSurface(documents).reader,
+        documents.getContentReader(),
         documents.getActiveAddress(),
       ));
       viewportRuntime.resetFallback(normalizeCanvasViewport(next.viewport));

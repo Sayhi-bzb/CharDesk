@@ -138,8 +138,8 @@ test('shortcut conflicts, malformed sequences, recording cancellation, reset and
   try {
     f.open();
     await f.search('terminal.copy');
-    await f.setup.mockInput.pasteBracketedText('F1 ');
-    expect(f.surface.panel?.input).toBe('F1 ');
+    await f.setup.mockInput.pasteBracketedText('F1\n\t\u2028\u2029');
+    expect(f.surface.panel?.input).toBe('F1    ');
     f.setup.mockInput.pressEnter();
     expect(f.surface.panel?.error).toContain('terminal.view-shortcuts');
     expect(f.model.editor.keymap.getUserBindings()['terminal.copy']).toBeUndefined();
@@ -254,7 +254,7 @@ test('Settings can bind an unassigned tool and resetting it restores Dock-only a
     f.clock.advance(40);
     f.setup.mockInput.pressKey('F3');
     expect(f.surface.tool).toBe('hand');
-    expect(f.surface.dockControls.find((control) => control.id === 'hand')?.label).toBe('[Hand]');
+    expect(f.surface.headerControls.find((control) => control.id === 'hand')?.label).toBe('[Hand]');
     f.model.editor.keymap.setUserBindings('terminal.hand', null);
     expect(f.surface.shortcuts.hand.keys).toEqual([]);
     f.surface.activateDock('edit');

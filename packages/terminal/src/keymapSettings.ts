@@ -2,7 +2,7 @@ import { terminalActionLabels } from './actionLabels.ts';
 import { navigationActions } from './navigation.ts';
 import type { KeyEvent } from '@opentui/core';
 import { splitGraphemes } from '@chardesk/protocol';
-import { terminalKeyInput } from '@chardesk/editor-input/terminal';
+import { isTerminalTextKey, terminalKeyInput, toSingleLineTerminalText } from '@chardesk/editor-input/terminal';
 import {
   findShortcutConflicts,
   type KeymapBindingSnapshot,
@@ -33,7 +33,7 @@ export class TerminalKeymapSettings {
     const id = entry.id.replace(/^terminal\./, '');
     return (
       this.#navigationNames.get(id) ??
-      this.surface.t(terminalActionLabels[id] ?? entry.label ?? id.replaceAll('-', ' '))
+      this.surface.t(entry.label ?? terminalActionLabels[id] ?? id.replaceAll('-', ' '))
     );
   }
   #bindings(entry: KeymapBindingSnapshot) {
@@ -181,8 +181,7 @@ export class TerminalKeymapSettings {
   }
   paste(panel: TerminalPanel, text: string) {
     if (this.recording) return;
-    panel.input =
-      (this.#selectedAll ? '' : (panel.input ?? '')) + text.replace(/[\p{Cc}\u2028\u2029]/gu, ' ');
+    panel.input = (this.#selectedAll ? '' : (panel.input ?? '')) + toSingleLineTerminalText(text);
     this.#selectedAll = false;
     if (!this.#editing) this.#query = panel.input;
     this.refresh(panel);
@@ -253,8 +252,7 @@ export class TerminalKeymapSettings {
       this.refresh(panel);
       return true;
     }
-    if (!key.ctrl && !key.meta && !key.super && key.sequence && !/\p{Cc}/u.test(key.sequence))
-      this.paste(panel, key.sequence);
+    if (isTerminalTextKey(key)) this.paste(panel, key.sequence);
     return false;
   }
 }

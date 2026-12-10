@@ -144,7 +144,7 @@ test('Settings changes language immediately and keeps selection, document, tool 
     expect(f.setup.captureCharFrame()).toContain('Tab 分区');
     await f.escape();
     const frame = f.setup.captureCharFrame();
-    expect(frame).toContain('[设置] [小地图] [会话]');
+    expect(frame).toContain('[设置] [小地图] [画布]');
     expect(frame).toContain('[编辑] [抓手] [样式]');
     expect(frame).toContain('┌ 样式 ');
     expect(frame).toContain('[文字] [填充] [清除]');

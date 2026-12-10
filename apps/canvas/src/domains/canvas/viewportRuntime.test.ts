@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CanvasViewportRuntime, normalizeCanvasViewport } from "./viewportRuntime";
+import { CanvasViewportRuntime, clampCanvasZoom, normalizeCanvasViewport } from "./viewportRuntime";
 
 describe("CanvasViewportRuntime", () => {
   it("normalizes invalid fallback values and clamps zoom", () => {
@@ -9,6 +9,11 @@ describe("CanvasViewportRuntime", () => {
     })).toEqual({ offset: { x: 0, y: 4 }, zoom: 1 });
     expect(normalizeCanvasViewport({ offset: { x: 2, y: 3 }, zoom: 100 }))
       .toEqual({ offset: { x: 2, y: 3 }, zoom: 5 });
+    expect(normalizeCanvasViewport({ offset: { y: -4 }, zoom: 0 }))
+      .toEqual({ offset: { x: 0, y: -4 }, zoom: 0.25 });
+    expect(normalizeCanvasViewport({ offset: null }))
+      .toEqual({ offset: { x: 0, y: 0 }, zoom: 1 });
+    expect(clampCanvasZoom(3, { min: 0.25, max: 2 })).toBe(2);
   });
 
   it("routes commands exclusively through the bound active view", () => {

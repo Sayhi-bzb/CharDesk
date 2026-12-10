@@ -27,8 +27,9 @@ export type {
 } from "./writeText";
 export type { CanvasReadViewport, CanvasReadProjection, CanvasReadOptions, CanvasReadImageOptions } from "./readViewport";
 export type { CanvasSessionMaterialization } from "./runtime";
-export { CanvasViewportRuntime, normalizeCanvasViewport } from "./viewportRuntime";
+export { CanvasViewportRuntime, clampCanvasZoom, normalizeCanvasViewport } from "./viewportRuntime";
 export type { CanvasViewportPort } from "./viewportRuntime";
+export { getActiveCanvasSlide } from "./state/slideBounds";
 export {
   CanvasRuntimeProvider,
   useCanvasPersistence,

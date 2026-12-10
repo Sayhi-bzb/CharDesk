@@ -1,3 +1,4 @@
+import { isTerminalTextKey, toSingleLineTerminalText } from '@chardesk/editor-input/terminal';
 import {
   captureCanvasExport,
   prepareCanvasTextExport,
@@ -17,11 +18,14 @@ import type { CanvasSurface, TerminalPanel } from './surface.ts';
 import type { TerminalWorkspace } from '@chardesk/local-runtime/workspace';
 import type { TerminalAction } from './shortcuts.ts';
 import type { LocalSessions } from '@chardesk/local-runtime/sessions';
+import { historySurface } from '@chardesk/local-runtime/canvasHistory';
+import { localCapabilities } from '@chardesk/local-runtime/capabilities';
 import type { LocalSession } from '@chardesk/local-runtime/sessionCatalog';
 import { navigationActions } from './navigation.ts';
 import { watchWorkspaceSources } from './sourceMonitor.ts';
 import { noticeText, noticeDetail, type TerminalNotice } from './feedback.ts';
 import type { OperationContext } from '@chardesk/local-runtime/operations';
+import { modalCommands } from './inputContext.ts';
 
 function isListCloseKey(key: KeyEvent) {
   return (
@@ -32,6 +36,13 @@ function isListCloseKey(key: KeyEvent) {
     !key.shift &&
     (key.name === 'delete' || key.name === 'backspace')
   );
+}
+
+type ListSelection = { id?: string; index: number };
+
+function listSelectionIndex(items: readonly { id: string }[], selection: ListSelection) {
+  const index = items.findIndex(({ id }) => id === selection.id);
+  return index >= 0 ? index : Math.max(0, Math.min(selection.index, items.length - 1));
 }
 
 export class WorkspaceControls {
@@ -57,6 +68,14 @@ export class WorkspaceControls {
   #refreshPlacement: (() => void) | null = null;
   #enter = () => {};
   #special: (key: KeyEvent) => boolean = () => false;
+  #recordList?: { panel: TerminalPanel; commands: Partial<Record<TerminalAction, () => void>> };
+  recordCommand(action: string) {
+    const list = this.#recordList;
+    if (!list || list.panel !== this.surface.input.ownedPanel(this)) return;
+    if (action !== 'escape' && (this.surface.panelLayout.height < 8 || this.surface.panelLayout.width < 20)) return;
+    if (action === 'backspace' && list.panel.input) return;
+    return list.commands[action as TerminalAction];
+  }
   #anchorIds: string[] = [];
   #place: (() => void) | null = null;
   #placementTarget = '';
@@ -130,6 +149,10 @@ export class WorkspaceControls {
   }
 
   refresh() {
+    if (this.surface.replay) {
+      this.surface.requestRender();
+      return;
+    }
     const failed = this.workspace.files.filter((file) => this.workspace.errorFor(file));
     this.surface.feedback.issue(
       'document-save',
@@ -186,13 +209,15 @@ export class WorkspaceControls {
     this.#kind = '';
     this.#refreshPlacement = null;
     this.#selectedAll = false;
+    this.#recordList = undefined;
     this.surface.requestRender();
   }
   #show(
     kind: string,
     panel: TerminalPanel,
     enter: () => void,
-    special: (key: KeyEvent) => boolean = () => false
+    special: (key: KeyEvent) => boolean = () => false,
+    commands?: ReadonlySet<string>
   ) {
     this.surface.clearDockFocus();
     this.surface.cancelGesture();
@@ -203,10 +228,13 @@ export class WorkspaceControls {
     this.#selectedAll = false;
     this.#enter = enter;
     this.#special = special;
-    this.surface.input.openPanel(panel, this);
+    this.surface.input.openPanel(panel, this, commands);
     this.surface.requestRender();
   }
-  #async(panel: TerminalPanel, run: (context: OperationContext) => Promise<unknown>) {
+  #async(
+    panel: TerminalPanel, run: (context: OperationContext) => Promise<unknown>,
+    onSuccess: () => void = () => this.dismiss()
+  ) {
     const lease = this.surface.input.lease(panel);
     const task = lease?.beginTask();
     if (!task) return;
@@ -214,7 +242,7 @@ export class WorkspaceControls {
     void run(task.context)
       .then(() => {
         if (this.#alive && lease!.current) {
-          if (this.surface.panel === panel) this.dismiss();
+          if (this.surface.panel === panel) onSuccess();
           this.refresh();
         }
       })
@@ -290,14 +318,107 @@ export class WorkspaceControls {
     });
     this.#selectedAll = true;
   }
-  #sessionList(selectedId?: string) {
+  #sessionPanel(panel: Omit<TerminalPanel, 'dialog' | 'title' | 'onClose'>): TerminalPanel {
+    return { ...panel, dialog: true, title: this.surface.t(this.surface.replay ? 'Records' : 'Canvas'),
+      onClose: () => this.dismiss() };
+  }
+
+  #replaySessionList(query = '', selection?: ListSelection, openSelection = false) {
+    const source = this.surface.replay?.sessions;
+    if (!source) return;
+    const archived = this.#includeArchived;
+    const t = this.surface.t;
+    let entries = source.list(query, archived);
+    const active = () => entries.findIndex(({ id }) => id === source.active());
+    const action = archived ? 'restore' : 'archive';
+    const panel = this.#sessionPanel({
+      tabs: [t('Records'), t('Archived')],
+      selectedTab: Number(archived),
+      onTab: (index) => {
+        this.#includeArchived = index === 1;
+        this.#replaySessionList(panel.input ?? '');
+      },
+      input: query,
+      hint: '',
+      items: entries.map(({ title }) => title),
+      activeItem: active(),
+      selected: listSelectionIndex(entries, selection ?? { id: source.active(), index: 0 }),
+    });
+    const selectedItem = (): ListSelection => ({ id: entries[panel.selected]?.id, index: panel.selected });
+    const update = (search: string, preserveSelection: boolean) => {
+      const focused = preserveSelection ? selectedItem() : { id: search.trim() ? undefined : source.active(), index: 0 };
+      entries = source.list(search, archived);
+      panel.items = entries.map(({ title }) => title);
+      panel.activeItem = active();
+      panel.selected = listSelectionIndex(entries, focused);
+      panel.emptyMessage = t(search.trim() ? 'No matching recordings' :
+        archived ? 'No archived recordings' : 'No recordings');
+      const shortcuts = this.surface.shortcuts;
+      const remove = [shortcuts.delete, ...(search ? [] : [shortcuts.backspace])]
+        .filter(({ keys }) => keys.length).map(({ label }) => label).join(' / ') || '—';
+      const open = shortcuts['dock-activate'];
+      panel.hint = t`${shortcuts['record-archive'].label} ${t(action)} · ${remove} delete · ${open.label} open`;
+    };
+    const archive = () => {
+      const record = entries[panel.selected];
+      if (!record) return;
+      const focused = selectedItem();
+      this.#async(panel, ({ signal }) => source.manage(record, action, signal),
+        () => this.#replaySessionList(panel.input ?? '', focused));
+    };
+    const remove = () => {
+      const record = entries[panel.selected];
+      if (!record) return;
+      const focused = selectedItem();
+      const query = panel.input ?? '';
+      const restoreList = () => this.#replaySessionList(query, focused);
+      let openNeighbor = false;
+      this.#confirmRemoval(panel, t`Delete ${record.title}?`, restoreList,
+        async ({ signal }) => {
+          const wasActive = source.active() === record.id;
+          await source.manage(record, 'delete', signal);
+          openNeighbor = wasActive && source.active() === undefined;
+        },
+        () => this.#replaySessionList(query, focused, openNeighbor));
+    };
+    panel.onInput = (search) => update(search, false);
+    const pick = () => {
+      const entry = entries[panel.selected];
+      if (entry) this.#async(panel, ({ signal }) => source.open(entry.id, signal),
+        () => update(panel.input ?? '', true));
+    };
+    panel.onPick = pick;
+    update(query, true);
+    const switchTab = () => panel.onTab!(1 - panel.selectedTab!);
+    const commands = {
+      'dock-next': switchTab,
+      'dock-previous': switchTab,
+      'dock-activate': pick,
+      Up: () => this.#moveListSelection(panel, -1),
+      Down: () => this.#moveListSelection(panel, 1),
+      escape: () => this.dismiss(),
+      'record-archive': archive,
+      delete: remove,
+      backspace: remove,
+    } satisfies Partial<Record<TerminalAction, () => void>>;
+    this.#recordList = { panel, commands };
+    this.#show('sessions', panel, pick, undefined,
+      new Set([...modalCommands, ...Object.keys(commands)]));
+    const lease = this.surface.input.lease(panel);
+    if (lease) source.watch?.((error) => {
+      if (!lease.current) return;
+      panel.status = error;
+      update(panel.input ?? '', true);
+      this.surface.requestRender();
+    }, lease.signal);
+    if (openSelection) pick();
+  }
+
+  #sessionList(selection?: ListSelection) {
     const records = this.sessions!.list(this.#includeArchived);
     const activePath = this.workspace.active?.path ?? null;
     const activeItem = records.findIndex((record) => record.path === activePath);
-    const panel: TerminalPanel = {
-      dialog: true,
-      onClose: () => this.dismiss(),
-      title: this.surface.t('Sessions'),
+    const panel = this.#sessionPanel({
       tabs: [this.surface.t('Canvases'), this.surface.t('Archived')],
       selectedTab: Number(this.#includeArchived),
       onTab: (index) => {
@@ -316,13 +437,8 @@ export class WorkspaceControls {
         (record) =>
           `${record.name}${record.removing ? this.surface.t(' (removal pending)') : record.status === 'creating' ? this.surface.t(' (incomplete)') : ''}`
       ),
-      selected: Math.max(
-        0,
-        records.findIndex(
-          (record) => record.id === selectedId || (!selectedId && record.path === activePath)
-        )
-      ),
-    };
+      selected: listSelectionIndex(records, selection ?? { id: records[activeItem]?.id, index: 0 }),
+    });
     const pick = () => {
       const record = records[panel.selected];
       if (record) this.#async(panel, (context) => this.sessions!.open(record.id, context));
@@ -344,11 +460,11 @@ export class WorkspaceControls {
         });
       else if (key.name === 'd' && record)
         this.#async(panel, (context) => this.sessions!.duplicate(record.id, context));
-      else if (key.name === 'a' && record)
-        this.#async(panel, async (context) => {
-          await this.sessions!.archive(record.id, !record.archived, record.revision, context);
-          this.documents();
-        });
+      else if (key.name === 'a' && record) {
+        const focused = { id: record.id, index: panel.selected };
+        this.#async(panel, (context) => this.sessions!.archive(record.id, !record.archived, record.revision, context),
+          () => this.#sessionList(focused));
+      }
       else if (isListCloseKey(key) && record) this.#sessionRemoval(record);
       else return false;
       return true;
@@ -356,52 +472,57 @@ export class WorkspaceControls {
   }
   #sessionRemoval(record: LocalSession) {
     const parent = this.surface.panel!;
+    const focused = { id: record.id, index: parent.selected };
     const kind = this.#kind,
       enter = this.#enter,
       special = this.#special;
     const cancel = () => {
       this.#show(kind, parent, enter, special);
     };
-    const panel: TerminalPanel = {
-      dialog: true,
-      underlay: parent,
-      title: this.surface.t`Remove ${record.name}?`,
-      hint: '',
-      items: [],
-      selected: 1,
-      onClose: cancel,
+    const loading: TerminalPanel = {
+      dialog: true, underlay: parent, title: this.surface.t`Remove ${record.name}?`,
+      hint: '', items: [], selected: 1, onClose: cancel,
     };
-    const loading = { ...panel };
     this.#show('session-removal', loading, () => {});
     this.#async(loading, async () => {
       const plan = record.removing
         ? null
         : await this.sessions!.planRemoval(record.id, record.revision);
       if (!this.#alive || this.surface.panel !== loading) return;
-      panel.title = plan?.file
-        ? this.surface.t`Delete ${record.name}?`
-        : this.surface.t`Remove ${record.name}?`;
-      panel.items = [this.surface.t('Yes'), this.surface.t('No')];
-      const pick = () => {
-        if (panel.selected !== 0) {
-          cancel();
-          return;
-        }
-        panel.hint = this.surface.t('Removing… · Esc dismiss');
-        this.#async(panel, async (context) => {
-          if (record.removing) await this.sessions!.repairRemoval(record.id, context);
-          else if (plan?.file) await this.sessions!.deleteManaged(plan, context);
-          else await this.sessions!.removeRecord(record.id, record.revision, context);
-          if (this.#alive && this.surface.panel === panel) this.documents();
-        });
-      };
-      panel.onPick = pick;
-      this.#show('session-removal', panel, pick);
+      const title = plan?.file ? this.surface.t`Delete ${record.name}?` : loading.title;
+      this.#confirmRemoval(parent, title, cancel, async (context) => {
+        if (record.removing) await this.sessions!.repairRemoval(record.id, context);
+        else if (plan?.file) await this.sessions!.deleteManaged(plan, context);
+        else await this.sessions!.removeRecord(record.id, record.revision, context);
+      }, () => this.#sessionList(focused));
     });
   }
+  #confirmRemoval(
+    parent: TerminalPanel, title: string, cancel: () => void,
+    remove: (context: OperationContext) => Promise<unknown>, done: () => void
+  ) {
+    const panel: TerminalPanel = {
+      dialog: true, underlay: parent, title, hint: '',
+      items: [this.surface.t('Yes'), this.surface.t('No')], selected: 1, onClose: cancel,
+    };
+    const pick = () => {
+      if (panel.selected !== 0) {
+        cancel();
+        return;
+      }
+      panel.hint = this.surface.t('Removing… · Esc dismiss');
+      this.#async(panel, remove, done);
+    };
+    panel.onPick = pick;
+    this.#show('session-removal', panel, pick);
+  }
   documents(selectedId?: string) {
+    if (this.surface.replay?.sessions) {
+      this.#replaySessionList();
+      return;
+    }
     if (this.sessions) {
-      this.#sessionList(selectedId);
+      this.#sessionList(selectedId ? { id: selectedId, index: 0 } : undefined);
       return;
     }
     const files = [...this.workspace.files];
@@ -819,6 +940,101 @@ export class WorkspaceControls {
       }
     });
   }
+  history(version?: string, before?: number): void {
+    const sessions = this.sessions;
+    const file = this.workspace.active;
+    const canvasId = file && sessions?.forFile(file)?.id;
+    if (!sessions || !file?.address || !canvasId) return;
+    const history = sessions.content.history;
+    const { t } = this.surface;
+    const list = () => this.history(undefined, before);
+    if (version) {
+      const entry = history.show(canvasId, version, 0, 24);
+      if (!entry) return list();
+      const diff = entry.bounds && history.show(canvasId, version, 0, 24, entry.bounds);
+      const open = () => {
+        const snapshot = history.snapshot(canvasId, version);
+        if (!snapshot) return;
+        this.dismiss();
+        const view = historySurface(snapshot);
+        this.surface.showHistory(view.reader, version, () => this.history(version, before), view.dispose);
+      };
+      const panel: TerminalPanel = {
+        dialog: true, title: t('Change details'), selected: 0, items: [],
+        hint: t('Enter open version · R preview revert · Esc back'),
+        onClose: list,
+        scrollArea: { scrollTop: 0, lines: [
+          `${entry.agent?.name ?? t('Local')} · ${entry.action}`,
+          `${t('Version')} ${entry.version}`,
+          `${t('Changed cells')} ${entry.changedCells}`,
+          ...(diff?.cellsStatus === 'available' ? diff.cells : []).map(([key, from, to]) =>
+            `${key}    ${JSON.stringify(from?.char ?? '')} → ${JSON.stringify(to?.char ?? '')}`
+          ),
+        ] },
+        actions: [{ id: 'history-open-version', label: t('Open version'), onPick: open }],
+      };
+      const preview = () => {
+        if (!file.address || this.workspace.active !== file || !entry.parentVersion) return;
+        const { documentId } = file.address;
+        const documents = this.workspace.model.documents;
+        const prepared = history.prepareRevert(canvasId, version, documents.getContentVersion(documentId),
+          documents.getDocumentDraft(documentId)!);
+        if (!prepared) return;
+        const { report } = prepared;
+        const confirm: TerminalPanel = {
+          dialog: true, title: t('Preview revert'), selected: 0,
+          hint: t('Enter choose · Esc close'),
+          items: report.canRevert ? [t('Apply revert'), t('Back')] : [t('Back')],
+          status: report.canRevert
+            ? `${t('Changed cells')} ${report.changedCells}`
+            : [t('This change conflicts with later edits.'), ...report.conflicts.map(point => point.join(','))].join(' '),
+          onClose: () => this.history(version, before),
+        };
+        const pick = (index: number) => {
+          if (!report.canRevert || index !== 0) return this.history(version, before);
+          this.#async(confirm, async (context) => {
+            const result = await localCapabilities(this.workspace, sessions, true).execute('canvas_history', {
+              action: 'revert', mode: 'apply', canvasId, version, baseVersion: report.baseVersion,
+            }, { signal: context.signal });
+            if (!result || typeof result !== 'object' || ('ok' in result && result.ok === false) ||
+              !('persistence' in result) || result.persistence !== 'saved')
+              throw new Error(result && typeof result === 'object' && 'message' in result ? String(result.message) : t('Revert could not be saved.'));
+            if (this.surface.panel === confirm) this.history();
+          });
+        };
+        confirm.onPick = pick;
+        this.#show('history-confirm', confirm, () => pick(confirm.selected));
+      };
+      if (entry.parentVersion)
+        panel.actions = [...panel.actions!, { id: 'history-preview-revert', label: t('Preview revert'), onPick: preview }];
+      this.#show('history-detail', panel, open, key => {
+        if (key.name === 'r') { preview(); return true; }
+        if (key.name === 'up' || key.name === 'down') {
+          this.surface.scrollPanelContent(key.name === 'up' ? -1 : 1);
+          return true;
+        }
+        return false;
+      });
+      return;
+    }
+    const { entries, next } = history.list(canvasId, { limit: 30, before });
+    const panel: TerminalPanel = {
+      dialog: true, title: t('History'), selected: 0,
+      hint: t('Enter details · Esc close'),
+      items: [
+        ...entries.map(entry => `${entry.agent?.name ?? t('Local')}  ${entry.action}  ${entry.version.slice(0, 10)}`),
+        ...(next !== null ? [t('Older changes')] : []),
+      ],
+      emptyMessage: t('No saved history'),
+    };
+    const pick = (index: number) => {
+      if (entries[index]) this.history(entries[index]!.version, before);
+      else if (next !== null) this.history(undefined, next);
+    };
+    panel.onPick = pick;
+    this.#show('history', panel, () => pick(panel.selected));
+  }
+
   export() {
     const scopes: CanvasExportScope[] = [
       'canvas',
@@ -1084,11 +1300,9 @@ export class WorkspaceControls {
     if (this.surface.placement) return true;
     const panel = this.surface.input.ownedPanel(this);
     if (!panel) return false;
-    if (!this.surface.input.admit('paste')) return true;
     if (panel.input !== undefined) {
       this.#inputVersion++;
-      panel.input =
-        (this.#selectedAll ? '' : panel.input) + text.replace(/[\p{Cc}\u2028\u2029]/gu, ' ');
+      panel.input = (this.#selectedAll ? '' : panel.input) + toSingleLineTerminalText(text);
       this.#selectedAll = false;
       panel.error = undefined;
       panel.onInput?.(panel.input);
@@ -1177,6 +1391,12 @@ export class WorkspaceControls {
     }
     return false;
   }
+  #moveListSelection(panel: TerminalPanel, delta: number) {
+    const next = panel.selected + delta;
+    panel.selected = panel.dialog
+      ? (next + panel.items.length) % Math.max(1, panel.items.length)
+      : Math.max(0, Math.min(panel.items.length - 1, next));
+  }
   key(key: KeyEvent) {
     if (this.surface.placement) {
       if (key.name === 'escape') this.dismiss();
@@ -1207,7 +1427,9 @@ export class WorkspaceControls {
     }
     const panel = this.surface.input.ownedPanel(this);
     if (!panel) return false;
+    const records = panel === this.#recordList?.panel;
     if (key.name === 'escape') {
+      if (records) return true;
       if (panel.onClose) panel.onClose();
       else this.dismiss();
       return true;
@@ -1219,6 +1441,7 @@ export class WorkspaceControls {
     )
       return true;
     if (key.name === 'f1') {
+      if (records) return true;
       this.dismiss();
       return false;
     }
@@ -1227,14 +1450,11 @@ export class WorkspaceControls {
       return true;
     }
     if (key.name === 'return' || key.name === 'enter') {
-      this.#enter();
+      if (!records) this.#enter();
       return true;
     }
     if (key.name === 'up' || key.name === 'down') {
-      const next = panel.selected + (key.name === 'up' ? -1 : 1);
-      panel.selected = panel.dialog
-        ? (next + panel.items.length) % Math.max(1, panel.items.length)
-        : Math.max(0, Math.min(panel.items.length - 1, next));
+      if (!records) this.#moveListSelection(panel, key.name === 'up' ? -1 : 1);
     } else if (panel.input !== undefined && key.name === 'backspace') {
       this.#inputVersion++;
       panel.input = this.#selectedAll ? '' : splitGraphemes(panel.input).slice(0, -1).join('');
@@ -1242,11 +1462,7 @@ export class WorkspaceControls {
       panel.onInput?.(panel.input);
     } else if (
       panel.input !== undefined &&
-      !key.ctrl &&
-      !key.meta &&
-      !key.super &&
-      key.sequence &&
-      !/\p{Cc}/u.test(key.sequence)
+      isTerminalTextKey(key)
     )
       this.paste(key.sequence);
     this.surface.requestRender();

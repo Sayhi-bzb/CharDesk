@@ -8,7 +8,7 @@ import { PressManager } from "./press.js";
 import { isCellKeyPress } from "./keyboard.js";
 import type { KeyInput } from "./keyboard/index.js";
 import type { CellPoint, ConfirmationColors, ConfirmationPresentation, FrameSnapshot, WidgetId } from "./types.js";
-import { resolvePointerAppearance } from "./pointer.js";
+import { resolvePointerAppearance, validGestureCandidate } from "./pointer.js";
 import { menuScopeId } from "./primitive-behavior.js";
 
 const confirmationScopeId = (frame: FrameSnapshot, targetId: WidgetId): WidgetId | null => {
@@ -157,10 +157,14 @@ export class CellInteractionController {
   }
 
   cancelSceneDrag(pointerId?: number): CellDragEvent | null {
+    return this.#cancelSceneDrag(pointerId, true);
+  }
+
+  #cancelSceneDrag(pointerId: number | undefined, releaseGesture: boolean): CellDragEvent | null {
     const active = this.#sceneDrag;
     if (!active || active.pointerId === null || (pointerId !== undefined && pointerId !== active.pointerId)) return null;
     this.#sceneDrag = null;
-    this.gestures.cancel(active.pointerId);
+    if (releaseGesture) this.gestures.cancel(active.pointerId);
     return { type: "cancel", state: cancelCellDrag(active) };
   }
 
@@ -205,11 +209,17 @@ export class CellInteractionController {
   }
 
   cancelSliderPointer(pointerId: number): boolean {
+    return this.#cancelSliderPointer(pointerId, true);
+  }
+
+  #cancelSliderPointer(pointerId: number, releasePointer: boolean): boolean {
     const active = this.#sliderPointers.get(pointerId);
     if (!active) return false;
     this.#sliderPointers.delete(pointerId);
-    this.gestures.cancel(pointerId);
-    this.press.cancelPointer(pointerId);
+    if (releasePointer) {
+      this.gestures.cancel(pointerId);
+      this.press.cancelPointer(pointerId);
+    }
     this.emit({
       type: "set-value",
       targetId: active.targetId,
@@ -332,6 +342,23 @@ export class CellInteractionController {
     for (const pointerId of cancelledPointers) this.press.cancelPointer(pointerId);
     this.press.sync(frame);
     return activeBefore !== this.press.activeId;
+  }
+
+  reconcilePointerTargets(
+    frame: FrameSnapshot,
+    lostCaptures: readonly number[],
+    onCancel: (pointerId: number, drag: CellDragEvent | null) => void,
+  ): boolean {
+    const captures = lostCaptures.length ? [...new Set(lostCaptures)] : lostCaptures;
+    for (const pointerId of captures) this.gestures.cancel(pointerId);
+    const invalidGestures = this.gestures.sync((candidate, active) => validGestureCandidate(frame, candidate, active));
+    const cancelled = captures.length ? [...captures, ...invalidGestures] : invalidGestures;
+    const pressChanged = this.syncPress(frame, cancelled);
+    for (const pointerId of cancelled) {
+      this.#cancelSliderPointer(pointerId, false);
+      onCancel(pointerId, this.#cancelSceneDrag(pointerId, false));
+    }
+    return pressChanged;
   }
 
   sync(frame: FrameSnapshot): boolean {

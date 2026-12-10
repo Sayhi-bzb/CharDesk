@@ -24,8 +24,8 @@ weight smoothly from zero at the theme background to 30% at an OKLab distance
 of 0.22. A lightness adjustment keeps feedback visible against similar colors,
 and text keeps its original color when contrast allows.
 Without resolved terminal RGB, activity uses the actor's native indexed color.
-Visible activity uses a short title in the actor's terminal color for the life of
-the read or write effect. Titles yield to selections, wide glyphs, links and tools.
+Each actor has one title in their terminal color at their newest visible activity
+with room for a label. Titles yield to selections, wide glyphs, links and tools.
 
 Identified `canvas_write`, `canvas_erase` and `canvas_fill` commits publish their forward and inverse cell-plane
 operations before persistence is awaited. No-op, anonymous, rejected, draft and
@@ -35,8 +35,7 @@ animation never delays persistence or changes content versions.
 [`mutationPresentation.ts`](../src/mutationPresentation.ts) projects only the visible
 transition. Writes up to one [read camera](../../editor-core/src/viewport.ts) of
 cells reveal whole graphemes with a cursor and a twelve-grapheme fill trail;
-larger writes reveal rows. Writes with a visible target of at most 24 cells first
-show an actor-colored outline and fill. Render replaces changed rows, erase clears rows
+larger writes reveal rows. Render replaces changed rows, erase clears rows
 bottom-up, and fill changes styles by row. Only the inverse operation's changed
 footprint participates; unchanged input text stays stable. Character duration is
 capped at nine seconds and row duration at six seconds. Overlapping old/new

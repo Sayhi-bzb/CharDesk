@@ -16,7 +16,8 @@ import {
 import { CANVAS_CODE_TOOL_NAME } from './canvasCode';
 import { createChardeskAgentToolGroups, createChardeskAgentTools } from './chardeskTools';
 import { createTextRenderingRuntime } from '@/domains/document/public';
-import { localToolContracts } from '@chardesk/mcp/contracts';
+import { browserToolContracts } from '@chardesk/canvas-capabilities/contracts';
+import { validateCanvasToolInput } from '@chardesk/canvas-capabilities/index';
 import {
   CANVAS_CODE_TOOL,
   CANVAS_ERASE_TOOL,
@@ -58,7 +59,23 @@ const canvas = {
 };
 
 describe('CharDesk agent tools', () => {
-  it('uses the local MCP contracts for browser-hosted Canvas tools', () => {
+  it('preserves read aliases and distinguishes region errors from schema errors', async () => {
+    const read = createChardeskAgentTools({ canvas, rendering }).find(tool => tool.name === 'canvas_read')!;
+    const region = [-5, -2, 3, 1];
+    const result = await read.execute({ bounds: region, format: 'text' });
+    expect(result).toMatchObject({ format: 'text', viewport: region });
+    expect(result).toEqual(await read.execute({ viewport: region, format: 'text' }));
+    expect(await read.execute({ bounds: region, viewport: region })).toMatchObject({
+      code: 'invalid_input',
+      message: expect.stringContaining('Use bounds'),
+    });
+    expect(await read.execute({ scope: 'canvas', level: 'exact' })).toMatchObject({
+      code: 'invalid_input',
+      message: 'Parameters do not match the Canvas operation contract.',
+    });
+  });
+
+  it('uses the browser MCP contracts for browser-hosted Canvas tools', () => {
     const browserTools = [
       CANVAS_CODE_TOOL,
       CANVAS_ERASE_TOOL,
@@ -69,7 +86,7 @@ describe('CharDesk agent tools', () => {
       CANVAS_SEARCH_TOOL,
       CANVAS_WRITE_TOOL,
     ];
-    const contracts = new Map(localToolContracts.map((tool) => [tool.name, tool]));
+    const contracts = new Map(browserToolContracts.map((tool) => [tool.name, tool]));
     for (const tool of browserTools) {
       const contract = contracts.get(tool.name);
       expect(contract).toBeDefined();
@@ -79,6 +96,19 @@ describe('CharDesk agent tools', () => {
       expect(tool.inputSchema).toEqual(contract?.inputSchema);
       if (tool.name === CANVAS_READ_TOOL.name) expect(CANVAS_READ_TOOL.outputSchema).toEqual(contract?.outputSchema);
     }
+    expect(validateCanvasToolInput('canvas_read', { bounds: [-5, -2, 3, 1] })).toBe(true);
+    expect(validateCanvasToolInput('canvas_read', { bounds: [-5, -2, 0, 1] })).toBe(false);
+    expect(validateCanvasToolInput('canvas_read', { bounds: [Number.MAX_SAFE_INTEGER + 1, 0, 1, 1] })).toBe(false);
+    expect(validateCanvasToolInput('canvas_fill', { at: [-5, -2], size: [-1, 1], style: {} })).toBe(false);
+    expect(validateCanvasToolInput('canvas_write', { at: [0, 0] })).toBe(false);
+    expect(validateCanvasToolInput('canvas_write', { at: [0, 0], sourceRef: 'fixture.md' })).toBe(false);
+    expect(validateCanvasToolInput('canvas_write', { at: [0, 0], content: '' })).toBe(true);
+    expect(validateCanvasToolInput('canvas_read', { scope: 'canvas', level: 'exact' })).toBe(false);
+    expect(validateCanvasToolInput('canvas_read', { level: 'overview' })).toBe(false);
+    expect(validateCanvasToolInput('canvas_read', { scope: 'canvas' })).toBe(true);
+    expect(validateCanvasToolInput('canvas_manage', { action: 'list', name: 'Ignored' })).toBe(false);
+    expect(validateCanvasToolInput('canvas_manage', { action: 'rename_page', pageId: 'p' })).toBe(false);
+    expect(validateCanvasToolInput('canvas_manage', { action: 'reorder_page', pageId: 'p', index: 0 })).toBe(true);
   });
 
   it('groups read, search, and write as spatial Canvas capabilities', () => {

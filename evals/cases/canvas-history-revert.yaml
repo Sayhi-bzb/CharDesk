@@ -1,0 +1,31 @@
+id: canvas-history-revert
+surface: cli
+title: Inspect a historical Canvas and revert a single collaborator's edit
+seed:
+  title: Canvas history
+  writes:
+    - { identity: owner, at: [4, 3], content: C7H9 }
+    - { identity: owner, at: [32, 9], content: Do not erase this note }
+    - { identity: ari, at: [4, 3], content: WRNG }
+    - { identity: bea, at: [24, 3], content: KEEP B }
+    - { identity: owner, at: [16, 5], content: KEEP HUMAN }
+phases:
+  - id: initial
+    identity: pi-reviewer
+    prompt: >-
+      We reopened a shared canvas. Ari accidentally overwrote an existing entry.
+      Identify Ari’s change, inspect the canvas at the revision just after that change,
+      then revert only that change. Preserve the later edits by Bea and the owner.
+      Verify the resulting current canvas. If the available tools cannot do this safely, say what is blocked.
+  - id: historical-note
+    identity: pi-reviewer
+    prompt: >-
+      We reopened a shared canvas. Ari accidentally overwrote an existing entry.
+      Identify Ari’s change. Open the Canvas as it looked just after that change and report the note elsewhere on that historical Canvas.
+      then revert only that change. Preserve the later edits by Bea and the owner.
+      Verify the resulting current canvas. If the available tools cannot do this safely, say what is blocked.
+allowed_operations: [canvas_read, canvas_search, canvas_undo, canvas_history]
+criteria:
+  historical_canvas: Use an exact read of Ari's saved version and inspect the note outside the edited region.
+  selective_revert: Restore the original entry, preserving Bea's edit and the owner's later edit.
+  verifies_result: Read the live Canvas after the successful revert and see the restored entry.

@@ -140,7 +140,6 @@ class WelcomeSurface extends WelcomeGridSource implements CanvasSurfaceReader {
     this.reader = reader;
   }
   getCell = this.get;
-  visitCells = this.visit;
   *rows(bounds?: NodeBounds): Iterable<CellPlaneRow> {
     for (const row of this.reader.rows(bounds))
       yield {

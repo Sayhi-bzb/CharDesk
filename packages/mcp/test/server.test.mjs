@@ -17,6 +17,7 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
   ]);
   const writeTool = tools.find(({name}) => name === 'canvas_write');
   const readTool = tools.find(({name}) => name === 'canvas_read');
+  assert.equal(readTool.inputSchema.properties.version, undefined);
   assert.deepEqual(readTool.inputSchema.properties.format.enum, ['markdown', 'text', 'image']);
   assert.equal(readTool.inputSchema.properties.format.default, 'markdown');
   assert.ok(readTool.inputSchema.properties.viewport);
@@ -24,8 +25,16 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
   assert.deepEqual(readTool.outputSchema.oneOf[0].properties.level.enum, ['exact', 'overview', 'projection', 'density']);
   assert.ok(readTool.outputSchema.oneOf[0].properties.regions);
   assert.ok(readTool.outputSchema.oneOf[0].properties.markdownBlock);
-  assert.equal(readTool.inputSchema.properties.bounds, undefined);
+  for (const name of ['canvas_read', 'canvas_search', 'canvas_fill', 'canvas_erase']) {
+    assert.equal(tools.find(tool => tool.name === name).inputSchema.properties.bounds.minItems, 4);
+  }
   assert.ok(writeTool.inputSchema.properties.sourceRef);
+  assert.ok(writeTool.inputSchema.properties.baseVersion);
+  const search = tools.find(tool => tool.name === 'canvas_search');
+  assert.ok(search.outputSchema.oneOf[0].properties.version);
+  assert.ok(search.outputSchema.oneOf[0].properties.canvasId);
+  assert.deepEqual(writeTool.inputSchema.oneOf.map(branch => branch.required), [['content'], ['sourceRef']]);
+  assert.equal(writeTool.inputSchema.properties.requestId, undefined);
   const codeDescription = tools.find(({name}) => name === 'canvas_code').description;
   assert.match(codeDescription, /canvas\.read\([^\n]*bounds\?: Bounds[^\n]*rows\(\): string\[\]/);
   assert.match(codeDescription, /canvas\.search\([^\n]*bounds\?: Bounds/);
@@ -51,12 +60,41 @@ test('stdio preserves tools, sourceRef and visual content through HTTP', async (
   assert.equal((await f.health()).activeCallers, 0);
 });
 
+test('local stdio advertises Canvas history and historical reads', async (t) => {
+  const f = await fixture(t, { start: false });
+  f.env.CHARDESK_MCP_BACKEND = 'local';
+  const client = await f.client();
+  const { tools } = await client.listTools();
+  const history = tools.find(({ name }) => name === 'canvas_history');
+  const read = tools.find(({ name }) => name === 'canvas_read');
+  assert.deepEqual(history.inputSchema.properties.action.enum, ['list', 'show', 'revert']);
+  assert.ok(history.inputSchema.properties.baseVersion);
+  assert.ok(history.inputSchema.properties.bounds);
+  assert.ok(read.inputSchema.properties.version);
+  for (const name of ['canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_undo', 'canvas_code']) {
+    const { properties } = tools.find(tool => tool.name === name).inputSchema;
+    assert.ok(properties.baseVersion);
+    assert.ok(properties.requestId);
+  }
+  for (const name of ['canvas_read', 'canvas_search', 'canvas_write', 'canvas_fill', 'canvas_erase', 'canvas_undo', 'canvas_code']) {
+    assert.equal(tools.find(tool => tool.name === name).inputSchema.properties.pageId, undefined);
+  }
+  assert.match(tools.find(tool => tool.name === 'canvas_undo').description, /requires a running local session/i);
+  assert.doesNotMatch(tools.find(tool => tool.name === 'canvas_code').description, /pageId/);
+  const manage = tools.find(tool => tool.name === 'canvas_manage');
+  assert.deepEqual(manage.inputSchema.properties.action.enum, ['list', 'create', 'duplicate', 'rename', 'archive']);
+  assert.deepEqual(manage.inputSchema.properties.mode.enum, ['freeform']);
+});
+
 test('MCP reports page readiness errors without closing its transport', async (t) => {
   const f = await fixture(t);
   const client = await f.client();
   const unavailable = await client.callTool({ name: 'canvas_manage', arguments: { action: 'list' } });
   assert.equal(unavailable.isError, true);
   assert.match(unavailable.content[0].text, /page_unavailable/);
+  assert.deepEqual(unavailable.structuredContent, {
+    ok: false, code: 'page_unavailable', message: unavailable.content[0].text.replace(/^\[page_unavailable\] /, ''),
+  });
   await f.page({ reply: () => ({ ...readResult, viewport: [0, 0, 1, 1], format: 'image', image: { width: 9, height: 20, mimeType: 'image/png', scale: 1 }, contentBlocks: [
     { type: 'note', text: 'visible note' }, { type: 'text', text: 'exact text' },
     { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=', width: 9, height: 20, scale: 1 },
@@ -94,7 +132,12 @@ test('stdio carries Markdown, clipping notes and attribute spans through the pub
 });
 
 test('scriptRef resolves current file contents and rejects conflicting or invalid inputs', async t => {
-  const f=await fixture(t); const page=await f.page(); const client=await f.client();
+  const f=await fixture(t);
+  const page=await f.page({ reply: ({ params }) => ({
+    mode: 'apply', scriptHash: 'test', result: params.input, changed: false, bounds: null, version: 'v1',
+    operations: 0, writes: 0, durationMs: 0, truncated: false, persistence: 'saved',
+  }) });
+  const client=await f.client();
   const file=join(f.directory,'script.js');
   const contract=(await client.listTools()).tools.find(tool=>tool.name==='canvas_code');
   assert.ok(contract.inputSchema.properties.scriptRef);
@@ -102,9 +145,13 @@ test('scriptRef resolves current file contents and rejects conflicting or invali
     await writeFile(file,script);
     const result=await client.callTool({name:'canvas_code',arguments:{scriptRef:file,mode:'apply'}});
     assert.equal(result.isError,false);
-    assert.deepEqual(result.structuredContent.echoed.input,{script,mode:'apply'});
+    assert.deepEqual(result.structuredContent.result,{script,mode:'apply'});
   }
   const before=page.calls.length;
+  const conflict = await client.callTool({
+    name: 'canvas_code', arguments: { scriptRef: file, script: 'return 3;' },
+  });
+  assert.deepEqual(conflict.structuredContent.fields, ['/script', '/scriptRef']);
   for(const input of [{scriptRef:file,script:'return 3;'},{scriptRef:f.directory},{scriptRef:join(f.directory,'missing')}]){
     assert.equal((await client.callTool({name:'canvas_code',arguments:input})).isError,true);
   }

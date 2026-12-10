@@ -1,0 +1,2 @@
+export const ACTIVITY_FRAMES_PER_SECOND = 30;
+export const ACTIVITY_HIGHLIGHT_MS = 1200;
