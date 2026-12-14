@@ -9,8 +9,8 @@
     "./fonts.css"
   ],
   "dependencies": {
-    "@chardesk/font-maple": "^0.7.0",
-    "@chardesk/fonts": "^0.7.0"
+    "@chardesk/font-maple": "^0.8.0",
+    "@chardesk/fonts": "^0.8.0"
   },
   "exports": {
     ".": "./src/index.ts",
