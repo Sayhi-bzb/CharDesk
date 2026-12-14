@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/Sayhi-bzb/CharDesk/compare/v0.8.0...v0.8.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* restore trusted npm publishing for Canvas capabilities and MCP ([2da0bbd](https://github.com/Sayhi-bzb/CharDesk/commit/2da0bbd2bc6d10ef80940e9a9969bfa4e0c8a9ca))
+
 ## [0.8.0](https://github.com/Sayhi-bzb/CharDesk/compare/v0.7.0...v0.8.0) (2026-12-14)
 
 
