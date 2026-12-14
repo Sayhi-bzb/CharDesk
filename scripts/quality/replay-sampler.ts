@@ -1,7 +1,7 @@
 import { intersectCellRects, type CellRect } from '@chardesk/cell-core';
 import type { GridCellSource } from '@chardesk/cell-plane/types';
 import { observationRegions } from '../../packages/local-runtime/src/agents.ts';
-import { ACTIVITY_DURATION_UNIT_MS, ACTIVITY_FRAMES_PER_SECOND, ACTIVITY_HIGHLIGHT_MS } from '../../packages/terminal/src/activityTiming.ts';
+import { ACTIVITY_DURATION_UNIT_MS, ACTIVITY_FRAMES_PER_SECOND } from '../../packages/terminal/src/activityTiming.ts';
 import { MutationPresentation } from '../../packages/terminal/src/mutationPresentation.ts';
 import { ActivitySchedule } from '../../packages/terminal/src/activitySchedule.ts';
 import { MAX_WRITE_UNITS, type WriteSweep } from '../../packages/terminal/src/tachyon-engine.ts';
@@ -41,12 +41,13 @@ export function createReplaySampler<Color>(
   let animations = new Map<string, ReplayAnimationInterval[]>();
   let agentOrder = new Map<string, number>();
   let schedule = new ActivitySchedule();
+  const agentNumber = (id: string) => String((agentOrder.get(id) ?? 0) + 1).padStart(3, '0');
   const agentPresentation = (id: string) => {
-    const index = agentOrder.get(id) ?? 0;
-    return { number: String(index + 1).padStart(3, '0'), color: roleColor(index) };
+    return { number: agentNumber(id), color: roleColor(agentOrder.get(id) ?? 0) };
   };
   let time = 0;
-  function appendEvents(events: readonly ReplayActivity[], orderedIds: Iterable<string> = []) {
+  function appendEvents(events: readonly ReplayActivity[], orderedIds: Iterable<string> = [],
+    onInterval?: (interval: ReplayAnimationInterval) => void) {
     const addAgent = (id: string) => {
       if (!agentOrder.has(id)) agentOrder.set(id, agentOrder.size);
     };
@@ -60,7 +61,7 @@ export function createReplaySampler<Color>(
       const presentation = 'before' in event ? new MutationPresentation(event, event.bounds) : undefined;
       const duration = presentation
         ? presentation.units && presentation.units <= MAX_WRITE_UNITS ? presentation.duration : 0
-        : activity.highlightDurationMs ?? ACTIVITY_HIGHLIGHT_MS;
+        : activity.highlightDurationMs ?? ACTIVITY_DURATION_UNIT_MS;
       const { start, end } = schedule.place(event, timestamp, duration);
       if (duration) {
         const interval: ReplayAnimationInterval = {
@@ -75,6 +76,7 @@ export function createReplaySampler<Color>(
         const track = animations.get(event.agent.id);
         if (track) track.push(interval);
         else animations.set(event.agent.id, [interval]);
+        onInterval?.(interval);
       }
       visualEnd = Math.max(visualEnd, end);
     }
@@ -82,13 +84,15 @@ export function createReplaySampler<Color>(
   }
   return {
     agentPresentation,
+    agentNumber,
     appendEvents,
-    setEvents(events: readonly ReplayActivity[], orderedIds: Iterable<string> = []) {
+    setEvents(events: readonly ReplayActivity[], orderedIds: Iterable<string> = [],
+      onInterval?: (interval: ReplayAnimationInterval) => void) {
       buckets = new Map();
       animations = new Map();
       agentOrder = new Map();
       schedule = new ActivitySchedule();
-      return appendEvents(events, orderedIds);
+      return appendEvents(events, orderedIds, onInterval);
     },
     animationIntervals(agentId: string, historyThrough?: number): readonly ReplayAnimationInterval[] {
       const intervals = animations.get(agentId) ?? [];
@@ -107,7 +111,7 @@ export function createReplaySampler<Color>(
       includesVersion?: (version: string) => boolean,
       editsAfter?: (version: string, bounds: CellRect) => readonly CellRect[]
     ) {
-      const regions: { bounds: CellRect; color: Color; observation?: true }[] = [];
+      const regions: { bounds: CellRect; color: Color; agentId: string; observation?: true }[] = [];
       const labels: { id: string; name: string; bounds: CellRect; color: Color }[] = [];
       const presentations = [];
       const occupied = new Map<number, CellRect[]>();
@@ -132,14 +136,14 @@ export function createReplaySampler<Color>(
         const { number, color } = agentPresentation(id);
         const label = { id, name: number, bounds: event.bounds, color };
         if (!presentation) {
-          for (const bounds of observationRegions(event)) regions.unshift({ bounds, color, observation: true });
+          for (const bounds of observationRegions(event)) regions.unshift({ bounds, color, agentId: id, observation: true });
           labels.push(label);
           continue;
         }
         if (includesVersion && !includesVersion(event.version)) {
           const visibleChanges = changed?.filter(bounds => intersectCellRects(bounds, visible));
           if (visibleChanges?.length) {
-            for (const bounds of visibleChanges) regions.unshift({ bounds, color });
+            for (const bounds of visibleChanges) regions.unshift({ bounds, color, agentId: id });
             labels.push(label);
           }
           continue;
@@ -163,7 +167,7 @@ export function createReplaySampler<Color>(
             }
           }
           labels.push(label);
-          regions.unshift(...present.feedbackRegions.map((bounds) => ({ bounds, color })));
+          regions.unshift(...present.feedbackRegions.map((bounds) => ({ bounds, color, agentId: id })));
         }
         for (const bounds of present.changedRegions()) {
           const row = occupied.get(bounds.y);

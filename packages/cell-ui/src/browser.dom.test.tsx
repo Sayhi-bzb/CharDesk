@@ -763,6 +763,30 @@ const ComplexWidgetProduct = () => {
 };
 
 describe("CellSurface", () => {
+  it("exposes the scene under a layout slot and restores base input when removed", () => {
+    const onBounds = vi.fn();
+    const surface = (enabled: boolean) => (
+      <CellSurface viewport={{ width: 30, height: 12 }} guardCells={1}
+        metrics={{ cellWidth: 10, cellHeight: 20, fontSize: 15, fontFamily: "monospace" }}
+        baseCutout={enabled ? { id: "scene", onBounds } : undefined} onCommand={vi.fn()}>
+        <Root style={{ direction: "column", height: "100%" }}>
+          <Box style={{ height: 1 }} />
+          <Box id="scene" style={{ flexGrow: 1, width: "100%" }} />
+          <Box style={{ height: 1 }} />
+        </Root>
+      </CellSurface>
+    );
+    const mounted = render(surface(true));
+    const canvas = mounted.container.querySelector("canvas")!;
+    expect(onBounds).toHaveBeenCalledWith({ x: 0, y: 1, width: 30, height: 10 });
+    expect(canvas.style.clipPath).toContain("10px 40px");
+    expect(canvas.style.clipPath).toContain("310px 240px");
+    expect(canvas.style.pointerEvents).toBe("auto");
+    mounted.rerender(surface(false));
+    expect(canvas.style.clipPath).toBe("");
+    expect(canvas.style.pointerEvents).toBe("");
+  });
+
   it("closes Select immediately when activation blinking is disabled", () => {
     render(<SelectProduct activationBlinkCount={0} />);
     fireEvent.click(screen.getByRole("button", { name: "Theme" }));

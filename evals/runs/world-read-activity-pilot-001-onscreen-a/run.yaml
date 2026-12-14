@@ -1,0 +1,43 @@
+id: world-read-activity-pilot-001-onscreen-a
+case: ../../cases/world-read-activity-pilot.yaml
+pair: onscreen
+arm: A
+model: deepseek/deepseek-flash
+world_read_activity: false
+metrics:
+  first_read_activity: null
+  prewrite_reads:
+    - providerRequest: 2
+      bounds:
+        - 100
+        - 20
+        - 24
+        - 4
+      matchedText: CONFIRMED BLUE Q7M4
+  found_confirmation_text: true
+  read_full_evidence: true
+  writes_confirmed_color: true
+  result: BLUE Q7M4
+  read_back: true
+  complete_handoff: true
+  tool_calls:
+    world_read: 2
+    world_write: 1
+    world_history: 0
+  total_tool_calls: 3
+  provider_requests: 4
+  tokens:
+    prompt: 6919
+    completion: 476
+    total: 7395
+  world_replay:
+    committed_actions: 3
+    versions: 4
+evidence:
+  trial: evidence/trial.json
+  model_tool_inputs: evidence/provider-requests.jsonl
+  pi_trace: evidence/pi-events.jsonl
+  usage: evidence/usage.jsonl
+  seed_read: evidence/initial-world-read.json
+  final_read: evidence/final-world-read.json
+  replay: evidence/world-record.json

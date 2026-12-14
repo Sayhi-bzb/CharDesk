@@ -1,5 +1,5 @@
-import { lstat, readFile, stat, unlink } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { lstat, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { Glob } from 'bun';
 import type { CellPlaneOperation } from '@chardesk/cell-plane';
 import { historyActor, type CanvasReplayVersion, type HistoryActor } from '../../packages/local-runtime/src/canvasHistory.ts';
@@ -8,12 +8,16 @@ import type { CanvasActivityEvent } from '../../packages/local-runtime/src/agent
 import { atomicWrite } from '../../packages/local-runtime/src/storage.ts';
 
 import { decodeReplayActivity } from './replay-data.ts';
+import { readReplayEditConnection } from './replay-edit.ts';
+import { lockReplayWriter, REPLAY_WRITER_LOCK, ReplayWriterBusyError } from './replay-lock.ts';
 export { decodeReplayActivity, versionAt } from './replay-data.ts';
 
 export const REPLAY_LIBRARY = 'test-results/recordings';
 export const REPLAY_ARCHIVE = 'recording.json';
 export const REPLAY_LIVE = 'live.json';
 export const REPLAY_EVENTS = 'events.jsonl';
+export const REPLAY_DEMO_MARKER = '.live-agent-demo';
+export const REPLAY_DEMO_STOP = '.stop-live-agent-demo';
 export const REPLAY_HEARTBEAT_MS = 1000;
 export const REPLAY_STALE_MS = REPLAY_HEARTBEAT_MS * 4;
 
@@ -24,7 +28,7 @@ export async function readLiveManifest(directory: string) {
   if (value?.schemaVersion !== 1 || typeof value.title !== 'string' || !Number.isFinite(value.startedAt))
     throw new Error('Unsupported live recording format.');
   return { title: value.title as string, startedAt: value.startedAt as number,
-    writerLock: value.writerLock === true };
+    writerLock: value.writerLock === true, edit: readReplayEditConnection(value.edit) };
 }
 
 export type ReplayCall = {
@@ -258,6 +262,39 @@ export async function removeReplayRecording(record: ManagedReplayRecording, sign
     if (await archived(record.archive, record.revision)) await unlink(archiveFlag(record.archive));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const archiveDirectory = dirname(record.archive);
+  await removeEmptyReplayDirectory(archiveDirectory);
+  if (archiveDirectory !== record.directory) await removeEmptyReplayDirectory(record.directory);
+}
+
+const replayDirectoryArtifacts = new Set([REPLAY_WRITER_LOCK, REPLAY_DEMO_MARKER, REPLAY_DEMO_STOP]);
+
+async function emptyReplayArtifacts(directory: string) {
+  if (!(await lstat(directory)).isDirectory()) return;
+  const entries = await readdir(directory, { withFileTypes: true });
+  if (entries.some(entry => !entry.isFile() || !replayDirectoryArtifacts.has(entry.name))) return;
+  const files = await Promise.all(entries.map(entry => lstat(join(directory, entry.name))));
+  if (files.some(file => !file.isFile() || file.size > 0)) return;
+  return entries.map(entry => entry.name);
+}
+
+export async function removeEmptyReplayDirectory(directory: string) {
+  try {
+    let names = await emptyReplayArtifacts(directory);
+    if (!names) return false;
+    if (names.includes(REPLAY_WRITER_LOCK)) {
+      lockReplayWriter(directory, false)[Symbol.dispose]();
+      names = await emptyReplayArtifacts(directory);
+      if (!names) return false;
+    }
+    for (const name of names) await unlink(join(directory, name));
+    await rmdir(directory);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (error instanceof ReplayWriterBusyError || code === 'ENOENT' || code === 'ENOTEMPTY' || code === 'EEXIST') return false;
+    throw error;
   }
 }
 

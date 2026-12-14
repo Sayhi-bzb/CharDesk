@@ -1,9 +1,44 @@
 import { CellPlaneIndex, getGridCellWidth, gridChangesToCellPlaneOperation, gridEntriesToCellPlaneOperation, type GridCell } from '@chardesk/cell-plane';
 import { GridManager } from '@chardesk/cell-plane/grid';
+import { getGraphemeCellWidth } from '@chardesk/protocol';
 import { intersectCellRects, type CellRect } from '@chardesk/cell-core';
 import type { CanvasDocumentDraft } from '@chardesk/editor-core/canvasDocumentModel';
 import type { CanvasInspectionFrame } from '@chardesk/editor-core/runtime';
 import type { CanvasReplayVersion } from './canvasHistory.ts';
+
+export function footprint(cells: CanvasReplayVersion['change']['cells']) {
+  const result = new Set<string>();
+  for (const [key, before, after] of cells) {
+    result.add(key);
+    if (
+      (before && getGraphemeCellWidth(before.char) > 1) ||
+      (after && getGraphemeCellWidth(after.char) > 1)
+    ) {
+      const [x, y] = key.split(',').map(Number);
+      result.add(`${x! + 1},${y}`);
+    }
+  }
+  return result;
+}
+
+export function footprintBounds(points: ReadonlySet<string>) {
+  if (!points.size) return null;
+  let left = Infinity,
+    top = Infinity,
+    right = -Infinity,
+    bottom = -Infinity;
+  for (const key of points) {
+    const [x, y] = key.split(',').map(Number) as [number, number];
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+export const canvasHistoryChangeBounds = (change: CanvasReplayVersion['change']) =>
+  footprintBounds(footprint(change.cells));
 
 export function historyPage(snapshot: CanvasDocumentDraft) {
   const result = snapshot.pages[0];
@@ -134,4 +169,3 @@ export class CanvasHistoryProjection {
     this.#frame.reader.dispose();
   }
 }
-

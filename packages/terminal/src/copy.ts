@@ -19,7 +19,6 @@ export const messages = {
   pngCopied: 'Image copied',
   pngFailed: 'Image unavailable',
   pngTooLarge: 'Image too large',
-  pngPaletteUnavailable: 'Colors unavailable',
   cut: 'Cut complete',
   pasted: 'Pasted',
   clipboardEmpty: 'No content',

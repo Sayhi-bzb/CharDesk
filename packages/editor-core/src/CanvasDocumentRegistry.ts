@@ -208,6 +208,16 @@ export class CanvasDocumentRegistry {
     return () => this.#mutationListeners.delete(listener);
   };
 
+  commitEditorMutationAt = (
+    address: CanvasDocumentAddress,
+    mutation: Extract<CanvasMutationEnvelope, { kind: 'anchors' | 'cell-plane' }>,
+    baseVersion: string
+  ) => this.#contentCommits.run(() => {
+    this.assertContentVersion(address.documentId, baseVersion);
+    this.#applyMutationEnvelope({ ...mutation, ...address });
+    return this.getContentVersion(address.documentId);
+  });
+
   getContentVersion = (documentId = this.#active.id) => {
     const document = this.#documents.get(documentId);
     if (!document) throw new Error(`Canvas document not found: ${documentId}`);
@@ -263,10 +273,12 @@ export class CanvasDocumentRegistry {
 
   captureContentAt = (address: CanvasDocumentAddress) => {
     const document = this.#documents.get(address.documentId);
-    const page = document ? readCanvasYPage(document.root, address.pageId) : null;
+    const page = document?.pages.get(address.pageId);
     if (!document || !page) throw new Error(`Canvas page not found: ${address.pageId}`);
     const version = this.getContentVersion(address.documentId);
-    const index = new CellPlaneIndex(structuredClone(page.operations.toArray()));
+    const cells = this.#ensurePageIndex(document, page).materialize();
+    const snapshot = gridEntriesToCellPlaneOperation(`snapshot:${version}`, [...cells]);
+    const index = new CellPlaneIndex(snapshot ? [snapshot] : []);
     return { version, reader: index as CanvasSurfaceReader, markdownBlocks: liveMarkdownBlocks(page.markdownBlocks.values(), index), dispose: () => index.dispose() };
   };
 

@@ -204,8 +204,10 @@ test('offline writes wait for ownership before dispatch and keep explicit versio
     const write = (x: number, content: string) =>
       executeLocal('canvas_write', { at: [x, 1], content, baseVersion: read.version }, { file });
     const outcomes = await Promise.all([write(0, 'FIRST'), write(6, 'SECOND')]);
-    expect(outcomes.filter((result) => 'persistence' in result && result.persistence === 'saved')).toHaveLength(1);
-    expect(outcomes.filter((result) => 'code' in result && result.code === 'version_conflict')).toHaveLength(1);
+    expect(outcomes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ persistence: 'saved' }),
+      expect.objectContaining({ code: 'version_conflict' }),
+    ]));
 
     const disjoint = (x: number, content: string) =>
       executeLocal('canvas_write', { at: [x, 2], content }, { file });

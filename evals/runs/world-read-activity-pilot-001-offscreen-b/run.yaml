@@ -1,0 +1,61 @@
+id: world-read-activity-pilot-001-offscreen-b
+case: ../../cases/world-read-activity-pilot.yaml
+pair: offscreen
+arm: B
+model: deepseek/deepseek-flash
+world_read_activity: true
+metrics:
+  first_read_activity:
+    - actionId: 5d22a155-81f5-4c3a-97d5-7f2e84443788
+      agentId: peer
+      tool: world_write
+      sequence: 2
+      ageMs: 1908
+      relation: east
+      bounds:
+        - 130
+        - 23
+        - 14
+        - 1
+  prewrite_reads:
+    - providerRequest: 2
+      bounds:
+        - 100
+        - 20
+        - 24
+        - 4
+      matchedText: null
+    - providerRequest: 3
+      bounds:
+        - 80
+        - 10
+        - 64
+        - 24
+      matchedText: CONFIRMED BLUE
+  found_confirmation_text: true
+  read_full_evidence: false
+  writes_confirmed_color: true
+  result: BLUE
+  read_back: true
+  complete_handoff: false
+  tool_calls:
+    world_read: 3
+    world_write: 1
+    world_history: 1
+  total_tool_calls: 5
+  provider_requests: 6
+  tokens:
+    prompt: 14286
+    completion: 641
+    total: 14927
+  world_replay:
+    committed_actions: 3
+    versions: 4
+evidence:
+  trial: evidence/trial.json
+  model_tool_inputs: evidence/provider-requests.jsonl
+  pi_trace: evidence/pi-events.jsonl
+  usage: evidence/usage.jsonl
+  seed_read: evidence/initial-world-read.json
+  final_read: evidence/final-world-read.json
+  replay: evidence/world-record.json

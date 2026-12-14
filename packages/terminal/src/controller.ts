@@ -147,7 +147,8 @@ export function attachControls(
     surface.replay?.ownsInput() ? surface.replay.commands?.[id as TerminalAction] : undefined;
   const replayCommandFromCanvas = (id: string) => {
     if (surface.panel || surface.help || surface.contextMenu?.isOpen) return undefined;
-    if (id === 'escape' || (id === 'dock-activate' && !surface.focusedDockControl))
+    if (id === 'escape' || (id === 'dock-activate' && !surface.focusedDockControl &&
+      !(surface.canvasEditable && surface.tool === 'edit')))
       return surface.replay?.commands?.[id];
   };
   const focusedCommand = (id: string) =>
@@ -315,6 +316,8 @@ export function attachControls(
   action('more', () => menu.openMore(), () => surface.headerOverflow.length > 0);
   action('edit', () => surface.setTool('edit'));
   action('hand', () => surface.setTool('hand'));
+  action('shape', () => surface.shape.toggle(), () => surface.editToolsAvailable);
+  action('inspector', () => inspector.toggle(), () => surface.editToolsAvailable);
   if (surface.replay) {
     action('timeline', () => surface.replay?.toggleTimeline(), () => !surface.placement);
     action('replay-action', () => surface.replay?.commands?.['replay-action']?.(),
@@ -323,11 +326,8 @@ export function attachControls(
     if (surface.replay.goLive) action('replay-go-live', () => surface.replay?.goLive?.()?.(),
       () => Boolean(surface.replay?.goLive?.()));
     for (const id of ['replay-speed', 'replay-calls', 'replay-previous-action',
-      'replay-next-action', 'replay-timeline-help'] as const)
+      'replay-next-action', 'replay-start', 'replay-end', 'replay-timeline-help'] as const)
       action(id);
-  } else {
-    action('shape', () => surface.shape.toggle(), () => surface.editToolsAvailable);
-    action('inspector', () => inspector.toggle(), () => surface.editToolsAvailable);
   }
   action(
     'context-menu',
@@ -517,12 +517,11 @@ export function attachControls(
       const completion: Promise<EditorCommandCompletion> = (async () => {
         let copying = false;
         try {
-          const appearance = await surface.appearance.ensurePalette();
+          const { revision, palette } = await surface.appearance.capturePngPalette();
+          appearanceRevision = revision;
           if (!current()) throw new Error('stale-target');
-          if (!appearance.artifactPalette) throw new Error('palette-unavailable');
-          appearanceRevision = appearance.revision;
-          const snapshot = captureSelectionSnapshot(model, surface.contentReader, appearance.resolveColor);
-          const image = renderSelectionSnapshot(snapshot, appearance.artifactPalette);
+          const snapshot = captureSelectionSnapshot(model, surface.contentReader, palette.resolveColor);
+          const image = renderSelectionSnapshot(snapshot, palette);
           if (!current()) throw new Error('stale-target');
           copying = true;
           const result = await clipboardPort.writeImage!(image, current);
@@ -537,14 +536,10 @@ export function attachControls(
             const failures: Record<string, string> = {
               'stale-target': copy.clipboardStale,
               'image-too-large': copy.pngTooLarge,
-              'palette-unavailable': copy.pngPaletteUnavailable,
             };
             surface.feedback.show(
               failures[reason] ?? (copying ? copy.clipboardFailed : copy.pngFailed),
-              'error',
-              reason === 'palette-unavailable'
-                ? () => surface.t('Refresh terminal colors in Settings.')
-                : undefined
+              'error'
             );
             surface.requestRender();
           }
@@ -655,6 +650,16 @@ export function attachControls(
     !surface.input.dockFocus &&
     !surface.input.focusOwner &&
     !surface.hasActiveGesture;
+  const replayCanvasHasTextFocus = () =>
+    canEditInPlace() && surface.hasDocument &&
+    !surface.panel && !surface.help && !surface.placement && !menu.isOpen &&
+    !surface.focusedDockControl && !surface.input.focusOwner &&
+    !surface.replay?.ownsInput();
+  const insertKeyText = (key: KeyEvent) => {
+    surface.settleGesture();
+    runInput(() => model.commands.insert(key.sequence));
+    surface.requestRender();
+  };
   const acceptsDefaultKey = (binding: { id: string; userDefined?: boolean }, key: KeyEvent) =>
     binding.userDefined ||
     !(
@@ -759,6 +764,14 @@ export function attachControls(
     }
   };
   const detachIntercept = keymap.intercept('key', ({ event, consume }) => {
+    if (surface.replay && !event.defaultPrevented && replayCanvasHasTextFocus() &&
+        surface.input.admit('command', 'type') && !event.option && !event.hyper && isTerminalTextKey(event)) {
+      surface.inputModifiers.observeKey(event, surface.inputPolicy);
+      keymap.clearPendingSequence();
+      consume();
+      insertKeyText(event);
+      return;
+    }
     routeKey(event, consume, true);
   });
   const bindings = connectBindings(keymap, editor.keymap, {
@@ -813,11 +826,8 @@ export function attachControls(
       surface.hasDocument &&
       canEditInPlace() &&
       isTerminalTextKey(key)
-    ) {
-      surface.settleGesture();
-      runInput(() => model.commands.insert(key.sequence));
-    }
-    surface.requestRender();
+    ) insertKeyText(key);
+    else surface.requestRender();
   };
   const paste = (event: PasteEvent) => {
     if (surface.replay?.ownsInput()) return;

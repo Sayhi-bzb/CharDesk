@@ -1,43 +1,16 @@
-import { describe, expect, it } from "vitest";
-import { createCharDeskRenderModel } from "@chardesk/rendering";
-import { loadCharDeskNodeFonts, parseCharDeskFontFaces } from "./fonts.js";
+import { expect, it } from "vitest";
+import { resolveSnapshotFont as fontResolver } from "@chardesk/local-runtime/rasterFonts";
+import { MAPLE_FONT_PROFILE } from "@chardesk/font-maple";
+import { resolveCharDeskCanvasFontFace } from "@chardesk/rendering/canvas";
 
-describe("CharDesk Node font CSS", () => {
-  it("resolves generated font faces and Unicode ranges", () => {
-    const faces = parseCharDeskFontFaces(`
-      @font-face {
-        font-family: 'Example Mono';
-        font-weight: 700;
-        src: url(./assets/example.woff2) format('woff2');
-        unicode-range: U+41-5A, U+1F600;
-      }
-    `, "/fonts/fonts.css");
-
-    expect(faces).toEqual([{
-      family: "Example Mono",
-      path: "/fonts/assets/example.woff2",
-      weight: 700,
-      ranges: [
-        { from: 0x41, to: 0x5a },
-        { from: 0x1f600, to: 0x1f600 },
-      ],
-    }]);
-  });
-});
-
-describe("CharDesk Node font resolver", () => {
-  it("uses a minimal shard stack for a single grapheme", async () => {
-    const { fontResolver } = await loadCharDeskNodeFonts(
-      createCharDeskRenderModel("max\u2061")
-    );
-    const family = fontResolver({
-      grapheme: "\u2061",
-      route: "text",
-      bold: false,
-      italic: false,
-    });
-
-    expect(family).toBeTruthy();
-    expect(family?.split(", ")).toHaveLength(1);
-  });
+it("registers only the selected shards and shares browser glyph substitutions", () => {
+  for (const grapheme of ["\u2061", "①", "ℵ", "中", "🦀", "\u{10ffff}"]) {
+    const request = { grapheme, route: "text", bold: true, italic: false, fontProfile: MAPLE_FONT_PROFILE } as const;
+    const browser = resolveCharDeskCanvasFontFace(request);
+    const raster = resolveCharDeskCanvasFontFace({ ...request, fontResolver });
+    expect(raster.family).toMatch(/^'CharDesk Snapshot [a-f0-9]+'$/);
+    expect(raster.glyphText).toBe(grapheme === "\u{10ffff}" ? "□" : grapheme);
+    expect(browser.glyphText).toBe(raster.glyphText);
+    expect(browser.boldStrategy).toBe(raster.boldStrategy);
+  }
 });

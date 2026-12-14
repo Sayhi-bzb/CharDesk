@@ -19,6 +19,8 @@ export const terminalActionLabels: Readonly<Record<string, string>> = {
   'replay-calls': 'Toggle tool calls',
   'replay-previous-action': 'Previous action',
   'replay-next-action': 'Next action',
+  'replay-start': 'Go to recording start',
+  'replay-end': 'Go to recording end',
   'replay-timeline-help': 'Timeline shortcuts',
   'replay-go-live': 'Go Live',
   'record-archive': 'Archive or restore recording',

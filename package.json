@@ -44,6 +44,7 @@
     "characters:verify": "node scripts/data/generate-character-data.mjs --verify",
     "cell-graphics:sync": "node scripts/rendering/sync-xterm-cell-graphics.mjs",
     "fonts:sync": "node scripts/fonts/vendor-fonts.mjs",
+    "fonts:coverage": "node --input-type=module -e \"import { generateGlyphCoverage } from './scripts/fonts/glyph-coverage.mjs'; await generateGlyphCoverage(false)\"",
     "fonts:sync:nerd": "node scripts/fonts/vendor-fonts.mjs --target=canvas-core --source=symbols-nerd-font-mono",
     "fonts:verify": "node scripts/fonts/vendor-fonts.mjs --verify",
     "fonts:audit": "node scripts/fonts/audit-font-capabilities.mjs",

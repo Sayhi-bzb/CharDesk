@@ -1,10 +1,11 @@
 import { openSync, closeSync, writeSync } from 'node:fs';
-import type { KeyEvent } from '@opentui/core';
+import type { KeyEvent, MouseEvent, PasteEvent } from '@opentui/core';
+import { isTerminalTextCommit } from '@chardesk/editor-input/terminal';
 import type { CanvasSurface } from './surface.ts';
 
 const navigationSequence =
   // eslint-disable-next-line no-control-regex -- ANSI Escape is part of the terminal input protocol.
-  /^(?:\x1b\[<\d+;\d+;\d+[mM]|\x1b\[[\d;:]*[ABCDHF~]|\x1bO[ABCDHP-S]|\x1b\[57[34]\d{2}[\d;:]*u)+$/;
+  /^(?:\x1b\[<\d+;\d+;\d+[mM]|\x1b\[[\d;:]*[ABCDHF~]|\x1bO[ABCDHP-S]|\x1b\[57[34]\d{2}(?::\d*){0,2}(?:;\d*(?::[123])?)?u)+$/;
 const deletionSequence =
   // eslint-disable-next-line no-control-regex -- Only Backspace controls, without associated text.
   /^(?:[\x08\x7f]|\x1b\[(?:8|127)(?:;\d+(?::[123])?)?u)$/;
@@ -31,6 +32,7 @@ export function attachInputTrace(surface: CanvasSurface, path: string) {
       viewport: model.viewport,
       cursor: model.cursor,
       selection: model.selection,
+      selectionRangeCount: model.selectionRanges.length,
       gesture: model.gestureState.type,
       contentVersion,
       focus: {
@@ -46,6 +48,10 @@ export function attachInputTrace(surface: CanvasSurface, path: string) {
       panel: Boolean(surface.panel),
       help: surface.help,
       contextMenu: Boolean(surface.contextMenu?.isOpen),
+      replay: surface.replay && {
+        editable: surface.canvasEditable,
+        ownsInput: surface.replay.ownsInput(),
+      },
       appearance: appearanceState(),
     };
   };
@@ -82,6 +88,7 @@ export function attachInputTrace(surface: CanvasSurface, path: string) {
       ...(navigationName.test(event.name) ? { name: event.name } : {}),
       source: event.source,
       phase: event.eventType,
+      textCommit: isTerminalTextCommit(event),
       modifiers: {
         shift: event.shift,
         option: event.option,
@@ -91,9 +98,23 @@ export function attachInputTrace(surface: CanvasSurface, path: string) {
       },
       state: state(),
     });
+  const paste = (event: PasteEvent) => write({ kind: 'paste', bytes: event.bytes.length, state: state() });
+  const focus = () => write({ kind: 'terminal-focus', focused: true, state: state() });
+  const blur = () => write({ kind: 'terminal-focus', focused: false, state: state() });
+  const canvasPress = (event: MouseEvent, modifiers: MouseEvent['modifiers']) => write({
+    kind: 'canvas-press',
+    mouse: event.modifiers,
+    resolved: modifiers,
+    terminalPolicy: surface.inputPolicy,
+    state: state(),
+  });
+  surface.traceCanvasPress = canvasPress;
   renderer.stdin.on('data', raw);
   renderer.keyInput.prependListener('keypress', key);
   renderer.keyInput.prependListener('keyrelease', key);
+  renderer.keyInput.prependListener('paste', paste);
+  renderer.on('focus', focus);
+  renderer.on('blur', blur);
   const unsubscribe = model.subscribe(() => write({ kind: 'state', state: state() }));
   const unsubscribeAppearance = surface.appearance.subscribe(() =>
     write({ kind: 'appearance', appearance: appearanceState() })
@@ -102,6 +123,10 @@ export function attachInputTrace(surface: CanvasSurface, path: string) {
     renderer.stdin.off('data', raw);
     renderer.keyInput.off('keypress', key);
     renderer.keyInput.off('keyrelease', key);
+    renderer.keyInput.off('paste', paste);
+    renderer.off('focus', focus);
+    renderer.off('blur', blur);
+    if (surface.traceCanvasPress === canvasPress) surface.traceCanvasPress = undefined;
     unsubscribe();
     unsubscribeAppearance();
     if (active) write({ kind: 'stop', state: state() });

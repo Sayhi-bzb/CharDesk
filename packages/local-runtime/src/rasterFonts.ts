@@ -1,46 +1,22 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { GlobalFonts } from '@napi-rs/canvas';
 import { MAPLE_FONT_PROFILE } from '@chardesk/font-maple';
 import type { CharDeskCanvasFontResolver } from '@chardesk/rendering/canvas';
 
-type Face = { family: string; bold: boolean; file: string; ranges: Array<[number, number]> };
-let faces: Face[] | undefined;
-const loaded = new Map<Face, string>();
-const resolved = new Map<string, string | undefined>();
-const directory = new URL('./snapshot-fonts/', import.meta.url);
+const directory = new URL(import.meta.url.endsWith('/src/rasterFonts.ts') ? '../../' : './snapshot-fonts/', import.meta.url);
+const loaded = new Map<string, string>();
 
-export const resolveSnapshotFont: CharDeskCanvasFontResolver = ({ grapheme, bold }) => {
-  const key = `${bold}:${grapheme}`;
-  if (resolved.has(key)) return resolved.get(key);
-  faces ??= JSON.parse(readFileSync(new URL('faces.json', directory), 'utf8')) as Face[];
-  const capability =
-    MAPLE_FONT_PROFILE.capabilities[MAPLE_FONT_PROFILE.resolveCapability(grapheme)];
-  const families = (
-    bold ? (capability.families.bold ?? capability.families.regular) : capability.families.regular
-  )
-    .split(',')
-    .map((family) => family.trim().replace(/^['"]|['"]$/g, ''));
-  const code = grapheme.codePointAt(0)!;
-  for (const family of families) {
-    const face = faces.find(
-      (face) =>
-        face.family === family &&
-        face.bold === bold &&
-        face.ranges.some(([start, end]) => code >= start && code <= end)
-    );
-    if (!face) continue;
-    let alias = loaded.get(face);
-    if (!alias) {
-      alias = `CharDesk Snapshot ${faces.indexOf(face)}`;
-      if (!GlobalFonts.registerFromPath(fileURLToPath(new URL(face.file, directory)), alias))
-        throw new Error('font-unavailable');
-      loaded.set(face, alias);
-    }
-    const font = `'${alias}'`;
-    resolved.set(key, font);
-    return font;
+function register(file: string) {
+  let alias = loaded.get(file);
+  if (!alias) {
+    const path = fileURLToPath(new URL(file, directory));
+    alias = `CharDesk Snapshot ${createHash('sha256').update(file).digest('hex').slice(0, 16)}`;
+    if (!GlobalFonts.registerFromPath(path, alias)) throw new Error('font-unavailable');
+    loaded.set(file, alias);
   }
-  resolved.set(key, undefined);
-  return undefined;
-};
+  return `'${alias}'`;
+}
+
+export const resolveSnapshotFont: CharDeskCanvasFontResolver = ({ grapheme, bold }) =>
+  MAPLE_FONT_PROFILE.resolveGlyph(grapheme, bold).files.map(register).join(', ');

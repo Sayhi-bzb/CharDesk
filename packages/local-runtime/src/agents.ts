@@ -29,7 +29,9 @@ export type CanvasActivityEvent =
   | CanvasHistoryActivityEvent
   | CanvasMutationActivityEvent;
 
-export function observationRegions(event: CanvasActivityEvent): readonly CellRect[] {
+export function observationRegions(event: Pick<CanvasActivityTarget, 'bounds'> &
+  ({ kind: 'code-preview'; regions: readonly CellRect[] } | { kind: Exclude<CanvasActivityEvent['kind'], 'code-preview'> })
+): readonly CellRect[] {
   return event.kind === 'code-preview' ? event.regions : [event.bounds];
 }
 

@@ -1,9 +1,10 @@
+import { replayPreviewChunks } from './replay-details-native.ts';
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestRenderer, ManualClock } from '@opentui/core/testing';
-import { RGBA, rgbToHex } from '@opentui/core';
+import { RGBA, rgbToHex, ScrollBoxRenderable, StyledText, TextRenderable } from '@opentui/core';
 import { CellPlaneIndex, gridEntriesToCellPlaneOperation } from '@chardesk/cell-plane';
 import { resolveAppPaths } from '../../packages/local-runtime/src/appPaths.ts';
 import { CanvasHistoryProjection, replaySnapshot } from '../../packages/local-runtime/src/canvasHistory.ts';
@@ -11,6 +12,8 @@ import { callRunningSession, startLocalEndpoint } from '../../packages/local-run
 import { LocalSessions } from '../../packages/local-runtime/src/sessions.ts';
 import { TerminalWorkspace } from '../../packages/local-runtime/src/workspace.ts';
 import { CanvasSurface } from '../../packages/terminal/src/surface.ts';
+import { TerminalAppearanceRuntime } from '../../packages/terminal/src/appearance.ts';
+import { TerminalSettingsStore } from '../../packages/terminal/src/settings.ts';
 import { attachControls } from '../../packages/terminal/src/controller.ts';
 import { writeActivityDuration } from '../../packages/terminal/src/activityTiming.ts';
 import { parseCanvasDocument } from '../../packages/editor-core/src/documentText.ts';
@@ -21,11 +24,15 @@ import {
 } from './replay-effects.ts';
 import { createReplaySampler } from './replay-sampler.ts';
 import { ReplayTrackScroll } from './replay-scroll.ts';
-import { formatReplayActionDetails, replayDetailBounds, replayDetailRows, replayHistoricalReadText, replayActionDiff, wrapReplayActionDetails } from './replay-details.ts';
-import { liveCellStart, paintReplayLane, replayActionAt, replayActionLabel, replayActionTool, replayCallInterval, replayLiveActionColumns,
-  replayLiveCellDuration, replayRuler, resolveReplayAction, type ReplayTrackAction } from './replay-timeline.ts';
+import { ReplayScrollText } from './replay-scroll-text.ts';
+import { paintReplayActivity, ReplayTimelineIndex, ReplayTimelineState, replayActivityCounts, replayActivityEntries, replayActivityLayout,
+  replayTimelineProjection, replayUsesActivityView, sameReplayActivityEntry } from './replay-activity-view.ts';
+import { replayDetailBounds, replayDetailRows, replayDetailTarget, replayHistoricalReadText, replayActionDiff, wrapReplayActionDetails } from './replay-details.ts';
+import { liveCellStart, paintReplayLane, replayActionAt, replayActionLabel, replayActionName, replayActionPhase, replayActionsAtColumn, replayCallInterval, replayLiveActionColumns, replayTrackLabel,
+  replayLiveCellDuration, replayRuler, replayTimelineKinds, replayTimelineLeft, resolveReplayAction, type ReplayTrackAction } from './replay-timeline.ts';
 import { manageInterruptedReplay, openLiveRecording, startLiveRecording } from './replay-live.ts';
-import { captureReplay, createRecordingDiscovery, createRecordingSearch, decodeReplayActivity, discoverRecordings, encodeReplayActivity, observeReplay, readRecording, removeReplayRecording, REPLAY_EVENTS, REPLAY_LIVE, REPLAY_STALE_MS, serializeRecording, setReplayArchived, versionAt, type ReplayActivity } from './replay-recording.ts';
+import { captureReplay, createRecordingDiscovery, createRecordingSearch, decodeReplayActivity, discoverRecordings, encodeReplayActivity, observeReplay, readRecording, removeEmptyReplayDirectory, removeReplayRecording, REPLAY_DEMO_MARKER, REPLAY_EVENTS, REPLAY_LIVE, REPLAY_STALE_MS, serializeRecording, setReplayArchived, versionAt, type ReplayActivity, type ReplayCall } from './replay-recording.ts';
+import { lockReplayWriter } from './replay-lock.ts';
 
 test.skipIf(process.platform === 'win32')('stopped recorders keep their writer lock and killed recorders can be kept or deleted', async () => {
   const root = await mkdtemp(join(tmpdir(), 'chardesk-replay-interrupt-'));
@@ -99,6 +106,7 @@ test.skipIf(process.platform === 'win32')('stopped recorders keep their writer l
         const after = (await discover()).find((entry) => entry.directory === directory);
         if (action === 'delete') {
           expect(after).toBeUndefined();
+          await expect(lstat(directory)).rejects.toHaveProperty('code', 'ENOENT');
         } else {
           expect(after).toMatchObject({ directory, archived: false });
           expect(after!.live).toBeUndefined();
@@ -113,6 +121,7 @@ test.skipIf(process.platform === 'win32')('stopped recorders keep their writer l
           expect(new Map(canvas!.pages[0]!.grid).get('1,1')?.char).toBe('你');
           await removeReplayRecording(after!);
           expect(await discover()).toEqual([]);
+          await expect(lstat(directory)).rejects.toHaveProperty('code', 'ENOENT');
         }
       } finally {
         if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
@@ -125,17 +134,103 @@ test.skipIf(process.platform === 'win32')('stopped recorders keep their writer l
   }
 }, 12000);
 
-test('Replay formats captured JSON inputs and preserves raw inputs', () => {
+test('Replay folds inputs per call and formats expanded JSON or raw text', () => {
   const call = { id: 'call', agentId: 'agent', tool: 'canvas_write', startedAt: 0, endedAt: 10 };
-  const details = formatReplayActionDetails({
-    ...call,
-    details: { input: '{"at":[2,3],"text":"你好"}', output: 'ok' },
-  }, 0);
-  expect(details).toContain('Input\n{\n  "at": [\n    2,\n    3\n  ],\n  "text": "你好"\n}\n\nOutput\nok');
-  expect(formatReplayActionDetails({ ...call, details: { input: '{incomplete' } }, 0))
-    .toContain('Input\n{incomplete');
+  const actions = [
+    replayCallInterval({ ...call, details: { input: '{"at":[2,3],"text":"你好"}', output: 'ok' } }),
+    replayCallInterval({ ...call, id: 'raw', details: { input: '{incomplete' } }),
+  ];
+  const details = (expandedInputs?: ReadonlySet<string>) => replayDetailRows(actions, {
+    start: 0, time: 0, width: 40, empty: '', expandedInputs,
+  });
+  const text = (expandedInputs?: ReadonlySet<string>) => details(expandedInputs).map(row => row.text).join('\n');
+  expect(details().filter(row => row.inputToggle)).toEqual([
+    { text: '[Input ▸]', inputToggle: 'call' }, { text: '[Input ▸]', inputToggle: 'raw' },
+  ]);
+  expect(text()).toContain('[Input ▸]\n\nOutput\nok');
+  expect(text()).not.toContain('你好');
+  expect(text(new Set(['call']))).toContain('[Input ▾]\n{\n  "at": [\n    2,\n    3\n  ],\n  "text": "你好"\n}\n\nOutput\nok');
+  expect(text(new Set(['call']))).not.toContain('{incomplete');
+  expect(text(new Set(['raw']))).toContain('[Input ▾]\n{incomplete');
   expect(wrapReplayActionDetails('  "text": "abcdefghijkl"', 14))
     .toEqual(['  "text":', '  "abcdefghijk', '  l"']);
+});
+
+test('Action pairs tool and animation timing and exposes the recorded version as a jump target', () => {
+  const bounds = { x: 64, y: 6, width: 12, height: 1 };
+  const callData = { id: '8', activityId: 8, agentId: 'a', tool: 'canvas_read', status: 'completed',
+    bounds, startedAt: 22519, endedAt: 22536 };
+  const call = replayCallInterval(callData);
+  const activity: ReplayActivity = { timestamp: 22524, activityId: 8, event: {
+    kind: 'read', agent: { id: 'a' }, canvasId: 'c', documentId: 'd', pageId: 'p', version: 'long-canvas-id:34', bounds,
+  } };
+  const animation = { kind: 'animation', start: 22524, end: 24324,
+    animation: { activity, start: 22524, end: 24324, effect: 'character' } } as const;
+  const options = { start: 0, time: 23000, width: 48, empty: '', hasVersion: () => true };
+  const rows = replayDetailRows([call, animation], options);
+  expect(rows.map(({ text }) => text)).toEqual([
+    'read · [64,6,12,1] [Canvas version]', 'Tool        22519–22536 ms · canvas_read',
+    'Animation   22524–24324 ms',
+  ]);
+  expect(rows[0]).toMatchObject({ active: true, status: 'completed', tool: 'read' });
+  expect(replayDetailTarget(rows[0]!, 18)).toEqual({ action: call, version: undefined });
+  expect(replayDetailTarget(rows[0]!, 19)).toMatchObject({ action: animation, version: 'long-canvas-id:34' });
+  expect(replayDetailTarget(rows[0]!, 35)).toEqual({ action: call, version: undefined });
+  const write = replayCallInterval({ ...callData, tool: 'canvas_write' });
+  const writeHeader = replayDetailRows([write], { ...options, width: 21, versionForCall: () => 'write-version' })[0]!;
+  expect(writeHeader.text).toBe('write · [64,6,12,1] [Canvas version]');
+  expect(replayDetailTarget(writeHeader, 20)).toMatchObject({ action: write, version: 'write-version' });
+  expect(replayDetailRows([animation], { ...options, related: [call, animation], time: 24400 })[0])
+    .toMatchObject({ active: false, status: 'completed' });
+  const failed = replayCallInterval({ ...callData, status: 'failed' });
+  expect(replayDetailRows([failed], options)[0])
+    .toMatchObject({ text: 'read · [64,6,12,1]', tool: 'read', status: 'failed' });
+});
+
+test('Timeline and Action use stable names for linked and legacy animation events', () => {
+  const bounds = { x: 0, y: 0, width: 1, height: 1 };
+  const region = gridEntriesToCellPlaneOperation('region', [['0,0', { char: 'A', color: '#eeeeee' }]])!;
+  const target = { agent: { id: 'agent' }, canvasId: 'c', documentId: 'd', pageId: 'p', version: 'v', bounds };
+  const mutation = { ...target, before: region, after: region, writtenCells: 1 };
+  const cases: [ReplayActivity['event'], string, string, string?, object?][] = [
+    [{ ...target, kind: 'read', historical: true }, 'canvas_read', 'read'],
+    [{ ...target, kind: 'search' }, 'canvas_search', 'search'],
+    [{ ...mutation, kind: 'render' }, 'canvas_write', 'write'],
+    [{ ...mutation, kind: 'fill' }, 'canvas_fill', 'style'],
+    [{ ...mutation, kind: 'erase' }, 'canvas_erase', 'erase'],
+    [{ ...target, kind: 'code-preview', regions: [bounds] }, 'canvas_code', 'code', 'Preview'],
+    [{ ...mutation, kind: 'code' }, 'canvas_code', 'code', 'Apply'],
+    [{ ...target, kind: 'history', operation: 'show' }, 'canvas_history', 'history', 'Show version'],
+    [{ ...target, kind: 'history', operation: 'preview-revert' }, 'canvas_history', 'history', 'Revert preview'],
+    [{ ...mutation, kind: 'restore' }, 'canvas_history', 'restore', 'Undo', { action: 'undo' }],
+    [{ ...mutation, kind: 'restore', previewKey: 'p' }, 'canvas_history', 'restore', 'Revert'],
+  ];
+  const options = { start: 0, time: 10, width: 60, empty: '' };
+  for (const [event, tool, name, phase, input] of cases) {
+    const activity: ReplayActivity = { timestamp: 10, activityId: 1, event };
+    const animation = { kind: 'animation', start: 10, end: 610,
+      animation: { activity, start: 10, end: 610, effect: 'highlight' } } as const;
+    const call = replayCallInterval({ id: '1', activityId: 1, agentId: 'agent', tool, startedAt: 0, endedAt: 10,
+      details: input && { input } }, undefined, event);
+    for (const action of [call, animation]) {
+      expect(replayActionName(action)).toBe(name);
+      expect(replayTrackLabel({ action, left: 0, right: 8 }, false).label).toBe(name);
+    }
+    const detail = replayDetailRows([call], { ...options, related: [call, animation] });
+    expect(detail[0]?.text).toBe(`${name} · [0,0,1,1]`);
+    expect(detail.map(({ text }) => text)).toContain(`Tool        0–10 ms · ${tool}`);
+    expect(detail.map(({ text }) => text)).toContain(`Animation   10–610 ms${phase ? ` · ${phase}` : ''}`);
+  }
+  const callOnly = (tool: string, input?: string) => replayCallInterval(
+    { id: '1', agentId: 'agent', tool, startedAt: 0, endedAt: 10, details: { input } });
+  expect(replayActionName(callOnly('canvas_render'))).toBe('write');
+  expect(replayActionName(callOnly('canvas_fill'))).toBe('style');
+  expect(replayActionName(callOnly('canvas_undo'))).toBe('restore');
+  expect(replayActionName(callOnly('canvas_history', '{"action":"revert","mode":"apply"}'))).toBe('restore');
+  expect(replayActionName(callOnly('canvas_history', '{"action":"revert"}'))).toBe('history');
+  expect(replayActionPhase(callOnly('canvas_history', '{"action":"revert","mode":"apply"}'))).toBe('Revert');
+  expect(replayActionPhase(callOnly('canvas_code', '{}'))).toBe('Preview');
+  expect(replayActionPhase(callOnly('canvas_history', '{invalid'))).toBeUndefined();
 });
 
 test('write duration advances by 600 ms for each group of glyphs or rows', () => {
@@ -162,7 +257,8 @@ test('legacy imports preserve action bounds and leave existing archives intact o
   const library = join(root, 'recordings');
   const path = join(library, 'run-a', 'recording.json');
   const invoke = async (...args: string[]) => {
-    const child = Bun.spawn([process.execPath, 'scripts/quality/replay-import.ts', '--out', library, ...args], {
+    const child = Bun.spawn([process.execPath, '--tsconfig-override', 'packages/cli/tsconfig.json',
+      'scripts/quality/replay-import.ts', '--out', library, ...args], {
       stdout: 'pipe', stderr: 'pipe',
     });
     const [exit, stdout, stderr] = await Promise.all([
@@ -323,15 +419,18 @@ test('read-only frames publish matching Cells and Markdown across a copy and a s
       read: (activity: ReplayActivity) => replayHistoricalReadText(versions, activity),
       label: 'Historical content', unavailable: 'Historical version unavailable', empty: 'Empty range',
     };
-    const detail = replayDetailRows([action], { historicalRead, start: 0, time: timestamp, width: 40, atPlayhead: '', empty: '' });
+    const detail = replayDetailRows([action], { historicalRead, start: 0, time: timestamp, width: 40, empty: '' });
     expect(detail.map(({ text }) => text)).toContain('界🦀');
     expect(replayHistoricalReadText(versions.slice(1), historical)).toBeUndefined();
     const history = { ...historical, event: {
       ...historical.event, kind: 'history', operation: 'show', version: 'second',
     } } satisfies ReplayActivity;
-    expect(replayActionDiff(versions, history)).toMatchObject({ before: ' 界🦀', after: ' X' });
+    expect(replayActionDiff(versions, history)).toMatchObject({
+      before: { cells: [{ char: '界', color: '#ff0000' }, { char: '🦀', color: '#ff0000' }] },
+      after: { cells: [{ char: 'X' }] },
+    });
     expect(replayActionDiff(versions, { ...history, event: { ...history.event, operation: 'preview-revert' } }))
-      .toMatchObject({ before: ' X', after: ' 界🦀' });
+      .toMatchObject({ before: { cells: [{ char: 'X' }] }, after: { cells: [{ char: '界' }, { char: '🦀' }] } });
     expect(model.contentReadIdentity).not.toBe(identity);
     expect(model.selection).toBeNull();
     select();
@@ -353,6 +452,17 @@ test('read-only frames publish matching Cells and Markdown across a copy and a s
       expect(sameRevision.reader.getRevision()).toBe(first.reader.getRevision());
       model.setInspectionFrame(sameRevision);
       expect(model.contentReadIdentity).not.toBe(replacementIdentity);
+      model.setTool('select');
+      const pointer = (phase: 'down' | 'move' | 'up', x: number, y: number) =>
+        model.pointer({ phase, cell: { x, y }, screen: { x, y }, allowRangeMove: false });
+      pointer('down', 2, 3);
+      pointer('move', 4, 4);
+      model.setInspectionFrame(other.seek(1), true);
+      expect(model.plane.get({ x: 2, y: 3 })?.char).toBe('X');
+      expect(model.gestureState.type).toBe('selecting');
+      pointer('move', 6, 5);
+      pointer('up', 6, 5);
+      expect(model.selection).toEqual({ anchor: { x: 2, y: 3 }, focus: { x: 6, y: 5 } });
     } finally {
       model.setInspectionFrame();
       other.dispose();
@@ -399,12 +509,13 @@ test('Live ranges advance at the same one-to-two cells per second at different w
 
 test('Pausing Live keeps the ruler, playhead and action placements on the same time grid', () => {
   const start = 100_000;
-  const time = start + 8251;
+  const time = start + 82_501;
   const cellMs = 750;
   const width = 82;
   const span = (width - 2) * cellMs;
   const left = liveCellStart(time, start, cellMs) - span;
-  const ranges = [{ start: start + 750, end: start + 2250 }, { start: start + 8245, end: time }];
+  const ranges = [{ start: start + 30_000, end: start + 40_000 }, { start: start + 82_495, end: time }];
+  expect(replayTimelineLeft(left, { start, end: time, span, cellMs })).toBe(left);
   const window = { origin: start, width: width - 1, cellMs };
   const following = replayLiveActionColumns(ranges, { ...window, time });
   expect(replayLiveActionColumns(ranges, { ...window, time: left + span, through: time })).toEqual(following);
@@ -412,7 +523,221 @@ test('Pausing Live keeps the ruler, playhead and action placements on the same t
   const pausedRuler = replayRuler(start, left, span, width, time, false, cellMs);
   expect(liveRuler.head).toBe(width - 1);
   expect(pausedRuler.head).toBe(liveRuler.head);
-  expect(pausedRuler.marks).toContain('0ms');
+  expect(pausedRuler.marks).toContain('s');
+});
+
+test('short Live recordings align 0 ms to the gutter when reopened or paused', () => {
+  const start = 100_000;
+  const end = start + 22_583;
+  const time = start + 10_500;
+  const width = 90;
+  const cellMs = 750;
+  const span = (width - 2) * cellMs;
+  const window = { start, end, span, cellMs };
+  const following = replayTimelineLeft(start, { ...window, following: true });
+  expect(following).toBeLessThan(start);
+  expect(replayRuler(start, following, span, width, end, true, cellMs).head).toBe(width - 1);
+  for (const request of [start, following, time - span, end]) {
+    const left = replayTimelineLeft(request, window);
+    expect(left).toBe(start);
+    const ruler = replayRuler(start, left, span, width, time, false, cellMs);
+    expect(ruler.marks.startsWith('┃0ms')).toBe(true);
+    expect(ruler.head).toBe(14);
+  }
+  expect(replayTimelineLeft(start + 4500, { ...window, span: 7500 })).toBe(start + 4500);
+});
+
+test('Activity counts distinct Agents and drills into the same projected actions as Tracks', () => {
+  expect(replayUsesActivityView(16)).toBe(false);
+  expect(replayUsesActivityView(17)).toBe(true);
+  const bounds = { x: 0, y: 0, width: 1, height: 1 };
+  const call = (id: number, agentId: string, startedAt: number, endedAt: number) => replayCallInterval({
+    id: String(id), activityId: id, agentId, tool: 'canvas_read', startedAt, endedAt,
+  });
+  const first = call(1, 'a', 0, 200);
+  const second = call(2, 'a', 100, 300);
+  const other = call(3, 'b', 200, 300);
+  const activity: ReplayActivity = { timestamp: 150, activityId: 1, event: { kind: 'read', bounds,
+    canvasId: 'canvas', documentId: 'document', pageId: 'page', agent: { id: 'a' }, version: 'first' } };
+  const animation = { kind: 'animation', start: 150, end: 250,
+    animation: { activity, start: 150, end: 250, effect: 'highlight' } } as const;
+  const index = new ReplayTimelineIndex([other, second, first, animation]);
+  expect(index.between(251, 400)).toEqual([second, other]);
+  const window = { width: 6, left: 0, span: 500 };
+  const settings = new TerminalSettingsStore();
+  const defaults = replayTimelineKinds(settings.replayToolCalls, settings.replayTimelineAnimations);
+  expect(defaults).toEqual(['animation']);
+  expect(replayActivityCounts(replayTimelineProjection(index, window, defaults).byAgent, window.width, new Set()))
+    .toEqual([0, 0, 1, 1, 0, 0]);
+  const serial = [
+    { ...animation, start: 110, end: 120 },
+    { ...animation, start: 121, end: 130 },
+    { ...animation, start: 131, end: 140, animation: {
+      ...animation.animation, activity: { ...activity, event: { ...activity.event, agent: { id: 'b' } } },
+    } },
+  ];
+  expect(replayActivityCounts(replayTimelineProjection(new ReplayTimelineIndex(serial), window, defaults).byAgent,
+    window.width, new Set())).toEqual([0, 2, 0, 0, 0, 0]);
+  const { byAgent, projected } = replayTimelineProjection(index, window, ['call', 'animation']);
+  expect(replayActivityCounts(byAgent, window.width, new Set())).toEqual([1, 1, 2, 2, 0, 0]);
+  expect(replayActivityCounts(byAgent, window.width, new Set(['b']))).toEqual([1, 1, 1, 1, 0, 0]);
+  const atColumn = replayActionsAtColumn(projected, 2);
+  expect(atColumn).toEqual([...replayActionsAtColumn(byAgent.get('a')!, 2), other]);
+  expect(replayActivityEntries(atColumn)).toEqual([second, animation, other]);
+  expect(sameReplayActivityEntry(first, animation)).toBe(true);
+  expect(sameReplayActivityEntry(second, animation)).toBe(false);
+  const live = { ...window, left: 0, span: 400, live: { origin: 0, time: 400, cellMs: 100, through: 400 } };
+  expect(replayActivityCounts(replayTimelineProjection(index, live, ['call']).byAgent, live.width, new Set()))
+    .toEqual([1, 1, 2, 2, 0, 0]);
+  expect(replayActivityLayout(100, 6, true)).toEqual({ chartWidth: 66, listWidth: 33 });
+  expect(replayActivityLayout(64, 6, true)).toEqual({ chartWidth: 64, listWidth: 0 });
+});
+
+test('incremental Timeline lookup matches a full index and settles a long-running call', () => {
+  const state = new ReplayTimelineState();
+  const working: ReplayCall = {
+    id: '1', activityId: 1, agentId: 'a', tool: 'canvas_fill', startedAt: 0, endedAt: 0, status: 'working',
+  };
+  state.append([working], [], [], []);
+  const completed: ReplayCall[] = [];
+  for (let index = 0; index < 127; index++) {
+    const start = 30 + index * 5;
+    const batch: ReplayCall[] = Array.from({ length: index % 4 + 1 }, (_, item) => ({
+      id: `${index}:${item}`, agentId: 'b', tool: 'canvas_read',
+      startedAt: start - item * 12, endedAt: start + item, status: 'completed',
+    }));
+    completed.push(...batch);
+    state.append(batch, [], [], []);
+  }
+  expect(state.index.between(660, 670, 680).at(-1)).toMatchObject({ call: working, end: 680 });
+  Object.assign(working, { endedAt: 700, status: 'completed' });
+  const event: ReplayActivity = { timestamp: 699, activityId: 1, event: {
+    kind: 'read', bounds: { x: 3, y: 4, width: 5, height: 6 }, canvasId: 'canvas', documentId: 'doc',
+    pageId: 'page', agent: { id: 'a' }, version: 'v',
+  } };
+  state.append([working], [], [], []);
+  state.append([], [event], [{ activity: event, effect: 'highlight', start: 699, end: 1299 }], []);
+  expect(state.index.pending.size).toBe(0);
+  expect(state.callsByActivity.get(1)).toMatchObject({ call: working, event: event.event, end: 700 });
+  expect(state.animationsByActivity.get(1)).toHaveLength(1);
+  const full = new ReplayTimelineIndex([...completed.map(call => replayCallInterval(call)),
+    replayCallInterval(working, undefined, event.event), ...state.animationsByActivity.get(1)!]);
+  for (let start = 5; start < 1000; start += 11) {
+    expect(state.index.between(start, start + 76).map(action => action.kind === 'call' ? action.call.id : action.kind).sort())
+      .toEqual(full.between(start, start + 76).map(action => action.kind === 'call' ? action.call.id : action.kind).sort());
+  }
+});
+
+test('queued Canvas saves share a file write and preserve intermediate versions after reopening', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'chardesk-coalesced-save-'));
+  const paths = resolveAppPaths({ environment: { CHARDESK_HOME: root } });
+  const workspace = TerminalWorkspace.empty();
+  const reachedDisk = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let sessions = await LocalSessions.open(paths);
+  try {
+    await sessions.attach(workspace);
+    const file = await sessions.create('Coalesced saves');
+    const canvasId = sessions.forFile(file)!.id;
+    const save = file.save.bind(file);
+    let fileWrites = 0;
+    file.save = async (...args) => {
+      await save(...args);
+      if (++fileWrites === 1) {
+        reachedDisk.resolve();
+        await release.promise;
+      }
+    };
+    const apply = (x: number, text: string) => {
+      workspace.model.documents.applyCellPlanePatchAt(file.address!,
+        { rows: [{ y: 0, erase: [], spans: [{ x, text, color: '#abcdef' }] }] });
+      return workspace.model.documents.getContentVersion(file.address!.documentId);
+    };
+    const firstVersion = apply(0, 'A');
+    const firstSave = workspace.saveFile(file);
+    await reachedDisk.promise;
+    const secondVersion = apply(1, 'B');
+    const secondSave = workspace.saveFile(file);
+    const thirdVersion = apply(2, 'C');
+    const thirdSave = workspace.saveFile(file);
+    expect(new Set([firstVersion, secondVersion, thirdVersion]).size).toBe(3);
+    expect(thirdSave).toBe(secondSave);
+    expect(sessions.content.history.replayVersions(canvasId).at(-1)?.version).toBe(firstVersion);
+    release.resolve();
+    await Promise.all([firstSave, secondSave, thirdSave]);
+    expect(fileWrites).toBe(2);
+    expect(file.persistedVersion).toBe(thirdVersion);
+    sessions.dispose();
+    sessions = await LocalSessions.open(paths);
+    const history = sessions.content.history;
+    for (const [version, text] of [[firstVersion, 'A'], [secondVersion, 'AB'], [thirdVersion, 'ABC']] as const) {
+      const cells = new Map(history.snapshot(canvasId, version)!.pages[0]!.grid);
+      expect([0, 1, 2].map(x => cells.get(`${x},0`)?.char ?? '').join('')).toBe(text);
+    }
+  } finally {
+    release.resolve();
+    sessions.dispose();
+    workspace.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Replay scroll text only paints visible rows or columns and picks at the scrolled offset', async () => {
+  const setup = await createTestRenderer({ width: 20, height: 8 });
+  const { renderer } = setup;
+  try {
+    for (const axis of ['vertical', 'horizontal'] as const) {
+      const vertical = axis === 'vertical';
+      const box = new ScrollBoxRenderable(renderer, {
+        width: 8, height: vertical ? 3 : 1, scrollX: !vertical, scrollY: vertical,
+        horizontalScrollbarOptions: { visible: false },
+      });
+      renderer.root.add(box);
+      const view = new ReplayScrollText(renderer, box, axis);
+      let picked: number | undefined;
+      const windows: [number, number][] = [];
+      view.update(10_000, (start, end) => {
+        windows.push([start, end]);
+        return { offset: start, content: vertical
+          ? Array.from({ length: end - start }, (_, i) => String(start + i)).join('\n')
+          : Array.from({ length: end - start }, (_, i) => (start + i) % 10).join('') };
+      }, offset => { picked = offset; });
+      await setup.renderOnce();
+      await setup.renderOnce();
+      expect(windows.at(-1)).toEqual([0, vertical ? 3 : 8]);
+      if (vertical) await setup.mockMouse.scroll(1, 0, 'down');
+      else await setup.mockMouse.scroll(1, 0, 'right');
+      await setup.renderOnce();
+      expect(windows.at(-1)?.[0]).toBeGreaterThan(0);
+      box.scrollTo(vertical ? { x: 0, y: Infinity } : { x: Infinity, y: 0 });
+      await setup.renderOnce();
+      await setup.renderOnce();
+      expect(windows.at(-1)).toEqual([vertical ? 9997 : 9992, 10_000]);
+      expect(Math.max(...windows.map(([start, end]) => end - start))).toBeLessThanOrEqual(vertical ? 3 : 8);
+      expect(setup.captureCharFrame()).toContain(vertical ? '9999' : '23456789');
+      await setup.mockMouse.click(1, vertical ? 2 : 0);
+      expect(picked).toBe(vertical ? 9999 : 9993);
+      box.destroyRecursively();
+    }
+  } finally {
+    renderer.destroy();
+  }
+});
+
+test('Activity playhead stops at the bar and keeps the selected glyphs and their heights', () => {
+  const counts = [1, 512, 0, 0];
+  const column = (head: number) => {
+    const cells = Array.from({ length: 3 }, () => [' ', '']);
+    paintReplayActivity(counts, [{ left: 2, right: 2 }], { height: 3, head, showOrigin: true },
+      { head: 'head', bar: 'accent', muted: 'muted' }, (glyph, x, y, ink) => {
+        if (x === head) cells[y] = [glyph, ink];
+      });
+    return cells;
+  };
+  expect(column(0)).toEqual([['┃', 'head'], ['┃', 'head'], ['▃', 'head']]);
+  expect(column(1)).toEqual([['█', 'head'], ['█', 'head'], ['█', 'head']]);
+  expect(column(2)).toEqual([['┃', 'head'], ['┃', 'head'], ['·', 'head']]);
+  expect(column(3)).toEqual([['┃', 'head'], ['┃', 'head'], ['┃', 'head']]);
 });
 
 test('Timeline fits whole labels before painting the playhead over them', () => {
@@ -562,6 +887,25 @@ test('archiving is reversible and deleting removes only the selected archive rev
   }
 });
 
+test('Replay removes metadata-only directories after the writer releases its lock', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'chardesk-replay-empty-'));
+  try {
+    const directory = join(root, 'run');
+    await mkdir(directory);
+    await writeFile(join(directory, REPLAY_DEMO_MARKER), '');
+    const writer = lockReplayWriter(directory);
+    try {
+      expect(await removeEmptyReplayDirectory(directory)).toBe(false);
+    } finally {
+      writer[Symbol.dispose]();
+    }
+    expect(await removeEmptyReplayDirectory(directory)).toBe(true);
+    await expect(lstat(directory)).rejects.toHaveProperty('code', 'ENOENT');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('playhead uses the difference between white and the range color', () => {
   expect(rgbToHex(playheadColor(RGBA.fromHex('#102060')))).toBe('#efdf9f');
   expect(rgbToHex(playheadColor(RGBA.fromHex('#777777')))).toBe('#888888');
@@ -642,6 +986,61 @@ test('replay titles follow the sampled animations, agent visibility and floating
   } finally {
     await setup.dispose();
     workspace.dispose();
+  }
+});
+
+test('Action previews scroll horizontally with recorded colors and intact wide glyphs', async () => {
+  const bounds = { x: 4, y: 3, width: 5, height: 1 };
+  const operation = (color: string, fill: string) => gridEntriesToCellPlaneOperation('preview', [
+    ['5,3', { char: '界', color }],
+    ['8,3', { char: ' ', color: '#ffffff', bgColor: fill }],
+  ])!;
+  const activity: ReplayActivity = { timestamp: 0, event: {
+    kind: 'write', canvasId: 'canvas', documentId: 'document', pageId: 'page', version: 'recorded',
+    agent: { id: 'agent' }, bounds, writtenCells: 3,
+    before: operation('#cc0000', '#0022cc'), after: operation('#00cc00', '#cc6600'),
+  } };
+  const animation = { activity, effect: 'highlight' as const, start: 0, end: 200 };
+  const actions = [{ kind: 'animation' as const, animation, start: 0, end: 200 }];
+  const options = {
+    start: 0, time: 0, width: 5, empty: '',
+    diff: { read: (event: ReplayActivity) => replayActionDiff([], event),
+      before: 'Before', after: 'After', empty: 'Empty', clipped: 'Clipped' },
+  };
+  const narrow = replayDetailRows(actions, { ...options, width: 2 });
+  const previews = narrow.filter(row => row.preview);
+  expect(previews.map(row => [row.text, row.columns])).toEqual([[' 界  ', 5], [' 界  ', 5]]);
+  expect(narrow.map(row => row.text).join('')).not.toContain('Clipped');
+  const setup = await createTestRenderer({ width: 18, height: 4 });
+  const appearance = new TerminalAppearanceRuntime(new TerminalSettingsStore());
+  try {
+    const [before, after] = previews.map(row => replayPreviewChunks(row.preview!, appearance.getSnapshot()));
+    const scroll = new ScrollBoxRenderable(setup.renderer, { width: 3, height: 4, scrollX: true });
+    setup.renderer.root.add(scroll);
+    let clickedColumn: number | undefined;
+    const content = new TextRenderable(setup.renderer, {
+      width: previews[0]!.columns, wrapMode: 'none',
+      content: new StyledText([...before!, { __isChunk: true, text: '\n' }, ...after!]),
+      onMouseDown: event => { clickedColumn = event.x - content.screenX; },
+    });
+    scroll.add(content);
+    await setup.renderOnce();
+    expect(scroll.horizontalScrollBar.visible).toBe(true);
+    const first = setup.captureSpans().lines;
+    await setup.mockMouse.scroll(1, 0, 'right');
+    await setup.mockMouse.scroll(1, 0, 'right');
+    await setup.renderOnce();
+    expect(scroll.scrollLeft).toBe(2);
+    await setup.mockMouse.click(1, 0);
+    expect(clickedColumn).toBe(3);
+    const shifted = setup.captureSpans().lines;
+    for (const [index, fg, bg] of [[0, '#cc0000', '#0022cc'], [1, '#00cc00', '#cc6600']] as const) {
+      expect(rgbToHex(first[index]!.spans.find(span => span.text === '界')!.fg)).toBe(fg);
+      expect(shifted[index]!.spans.some(span => /^ +$/u.test(span.text) && rgbToHex(span.bg) === bg)).toBe(true);
+    }
+  } finally {
+    appearance.dispose();
+    setup.renderer.destroy();
   }
 });
 
@@ -881,11 +1280,10 @@ test('overlapping agent requests retain their actual commit order and allow seek
     expect(replayActionAt(shortCall, shortCall.start)).toBe(true);
     expect(replayActionAt(shortCall, shortCall.start + 1)).toBe(false);
     const activeAnimation = { kind: 'animation' as const, ...animation, animation };
-    expect(replayActionTool(activeAnimation)).toBe('write');
-    expect(replayActionTool({ ...activeAnimation, sourceTool: 'canvas_undo' })).toBe('canvas_undo');
-    expect(replayActionTool(replayCallInterval({
+    expect(replayActionName(activeAnimation)).toBe('write');
+    expect(replayActionName(replayCallInterval({
       ...write, tool: 'canvas_history', details: { input: '{"action":"undo","operationId":"op-existing"}' },
-    }))).toBe('undo');
+    }))).toBe('restore');
     expect(replayActionAt(activeAnimation, animation.end - 1)).toBe(true);
     expect(replayActionAt(activeAnimation, animation.end)).toBe(false);
     expect(effects.animationIntervals(write.agentId)).toEqual([animation]);
@@ -946,7 +1344,7 @@ test('overlapping agent requests retain their actual commit order and allow seek
       expect(otherVersion.regions).toMatchObject([{ bounds: { x: 120, y: 2, width: 1, height: 1 } }]);
       expect(otherVersion.presentations).toEqual([]);
       expect(model.plane.get({ x: 120, y: 2 })).toBeUndefined();
-      expect(replayActionDiff(replay.versions, action)).toMatchObject({ before: '', after: ' B' });
+      expect(replayActionDiff(replay.versions, action)).toMatchObject({ before: { cells: [] }, after: { cells: [{ char: 'B' }] } });
       hold(2);
       const matching = effects.frame(model.viewport, model.plane, undefined, includesVersion);
       expect(matching.presentations).toHaveLength(1);

@@ -8,6 +8,7 @@ import { LocalSessions } from '../../packages/local-runtime/src/sessions.ts';
 import { atomicWrite } from '../../packages/local-runtime/src/storage.ts';
 import { TerminalWorkspace } from '../../packages/local-runtime/src/workspace.ts';
 import { startLiveRecording } from './replay-live.ts';
+import { replayEditEndpoint } from './replay-edit.ts';
 import {
   captureReplay, observeReplay, removeReplayLiveFiles, REPLAY_ARCHIVE, REPLAY_LIBRARY,
   serializeRecording, type ReplayActivity,
@@ -39,10 +40,18 @@ export async function openReplayCapture({ out, initial, prefix = 'replay-run.', 
   const canvasId = sessions.forFile(file)!.id;
   const activities: ReplayActivity[] = [];
   setup.defer(observeReplay(sessions, activities));
-  const finishLive = await startLiveRecording(directory, basename(directory), sessions, canvasId, activities);
-  setup.defer(async () => { await finishLive(); });
-  const stop = exposeEndpoint ? await startLocalEndpoint(paths, workspace, sessions) : undefined;
+  const edit = exposeEndpoint ? replayEditEndpoint(workspace) : undefined;
+  const stop = edit ? await startLocalEndpoint(paths, workspace, sessions, undefined, undefined, undefined, undefined, edit) : undefined;
   if (stop) setup.defer(stop);
+  const finishLive = await startLiveRecording(directory, basename(directory), sessions, canvasId, activities,
+    edit && stop?.replayEditUrl ? { url: stop.replayEditUrl, token: edit.token } : undefined);
+  setup.defer(async () => {
+    try {
+      await stop?.();
+    } finally {
+      await finishLive();
+    }
+  });
   type CapabilityContext = Parameters<ReturnType<typeof localCapabilities>['execute']>[2];
   let capabilities: ReturnType<typeof localCapabilities> | undefined;
   const resources = setup.move();

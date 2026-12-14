@@ -34,7 +34,8 @@ export async function startLocalEndpoint(
   readAppearance?: () => CanvasReadAppearance | undefined,
   presentSurface?: (source: CanvasSurfaceReader) => CanvasSurfaceReader,
   compile?: LocalMaterialCompiler,
-  control?: { workspace: string; stop: () => Promise<void> }
+  control?: { workspace: string; stop: () => Promise<void> },
+  replayEdit?: { token: string; commit: (input: unknown, signal: AbortSignal) => Promise<unknown> }
 ) {
   const directory = join(paths.state, 'runtimes');
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -49,15 +50,16 @@ export async function startLocalEndpoint(
     port: 0,
     maxRequestBodySize: 1024 * 1024,
     async fetch(request) {
+      const pathname = new URL(request.url).pathname;
+      const edit = pathname === '/replay-edit' ? replayEdit : undefined;
       if (
         request.headers.has('origin') ||
-        request.headers.get('authorization') !== `Bearer ${token}` ||
-        request.headers.get('x-chardesk-instance') !== instance
+        request.headers.get('authorization') !== `Bearer ${edit?.token ?? token}` ||
+        (!edit && request.headers.get('x-chardesk-instance') !== instance)
       )
         return new Response('Unauthorized', { status: 403 });
       if (request.method !== 'POST')
         return new Response('Not found', { status: 404 });
-      const pathname = new URL(request.url).pathname;
       if (pathname === '/stop' && control) {
         try {
           await control.stop();
@@ -67,7 +69,7 @@ export async function startLocalEndpoint(
         }
       }
       if (closing) return new Response('Closing', { status: 503 });
-      if (pathname !== '/call') return new Response('Not found', { status: 404 });
+      if (!edit && pathname !== '/call') return new Response('Not found', { status: 404 });
       if (pending.size >= 128)
         return Response.json(
           { ok: false, code: 'runtime_busy', message: 'Local runtime capacity reached.' },
@@ -78,6 +80,7 @@ export async function startLocalEndpoint(
       pending.add(completion);
       try {
         request.signal.throwIfAborted();
+        if (edit) return Response.json(await edit.commit(await request.json(), request.signal));
         const body = (await request.json()) as {
           name: string;
           input: Record<string, unknown>;
@@ -151,6 +154,7 @@ export async function startLocalEndpoint(
     await unlink(path).catch(() => {});
   };
   return Object.assign(close, {
+    replayEditUrl: replayEdit ? `http://127.0.0.1:${server.port}/replay-edit` : undefined,
     async pause() {
       closing = true;
       await Promise.allSettled([...pending]);

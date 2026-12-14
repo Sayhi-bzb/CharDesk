@@ -58,6 +58,7 @@ export type CharDeskCanvasFontResolver = (input: {
 }) => string | undefined;
 
 export type CharDeskCanvasResolvedFontFace = Readonly<{
+  glyphText?: string;
   capability: CharDeskFontCapability;
   family: string;
   fontSizeScale: number;
@@ -204,23 +205,27 @@ export const resolveCharDeskCanvasFontFace = (input: Readonly<{
   const spec = profile.capabilities[capability];
   const routeFamilies = input.fontFamilies?.[input.route];
   const effectiveBold = input.bold && spec.boldStrategy === "native";
+  const substituted = input.capabilityGrapheme !== undefined && input.capabilityGrapheme !== input.grapheme;
+  const glyph = input.fontFamilies || substituted || capability === "cell-glyph"
+    ? undefined : profile.resolveGlyph?.(input.grapheme, effectiveBold);
   const profileFamily = effectiveBold
     ? spec.families.bold ?? spec.families.regular
     : spec.families.regular;
   const family = input.fontResolver?.({
-    grapheme: input.grapheme,
+    grapheme: glyph?.text ?? input.grapheme,
     route: input.route,
-    bold: effectiveBold,
+    bold: glyph?.bold ?? effectiveBold,
     italic: input.italic,
   }) ?? (effectiveBold
     ? routeFamilies?.bold ?? routeFamilies?.regular
-    : routeFamilies?.regular) ?? profileFamily;
+    : routeFamilies?.regular) ?? glyph?.cssFamily ?? profileFamily;
   return {
+    ...(glyph ? { glyphText: glyph.text } : {}),
     capability,
     family,
     fontSizeScale: spec.fontSizeScale ?? 1,
     baselineShiftEm: spec.baselineShiftEm ?? 0,
-    boldStrategy: spec.boldStrategy,
+    boldStrategy: effectiveBold && glyph && !glyph.bold ? "none" : spec.boldStrategy,
     boldOverdrawEm: spec.boldOverdrawEm,
   };
 };
@@ -571,7 +576,7 @@ const prepareFontGlyph = (
     state.font = drawingFont;
   }
   return {
-    text,
+    text: face.glyphText ?? text,
     x: anchor.x + (placement?.offsetX ?? 0),
     y: anchor.y + (placement?.baselineOffset
       ?? face.baselineShiftEm * metrics.fontSize * face.fontSizeScale * zoom),
@@ -1026,7 +1031,7 @@ export const loadCharDeskCanvasFonts = async (
       face,
       graphemes: new Set<string>(),
     };
-    group.graphemes.add(grapheme);
+    group.graphemes.add(face.glyphText ?? grapheme);
     groups.set(key, group);
   }
 

@@ -2,7 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { atomicWrite, sourceDigest } from '../../packages/local-runtime/src/storage.ts';
 
-export const replayPlaybackRates = [0.5, 1, 2] as const;
+import { replayPlaybackRates } from './replay-view.ts';
 
 export type ReplayWorkspaceState = {
   lastRecording?: string;

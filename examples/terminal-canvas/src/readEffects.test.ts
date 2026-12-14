@@ -243,7 +243,6 @@ test('live Agent titles follow reading and small writes accumulate a fill withou
     await f.write([10, 3], 'XY');
     await f.setup.renderOnce();
     expect(f.setup.captureCharFrame()).toContain('writer');
-    const presentation = f.surface.activityEffects!.presentations[0]!;
     expect(f.surface.activityEffects!.frame(f.workspace.model.viewport).regions).toEqual([]);
     expect(f.bg(9, 3).intent).toBe('default');
     await f.reveal(1);
@@ -752,6 +751,36 @@ test('read blends with the displayed background of an inverse wide glyph', async
     expect(f.bg(12).equals(beforeBackground)).toBe(true);
     expect(f.bg(14).intent).toBe('default');
     expect(f.workspace.model.plane.get({ x: 12, y: 0 })).toEqual(original);
+  } finally {
+    await f.dispose();
+  }
+});
+
+test('overlapping Agent ranges stack three backgrounds on blank and occupied cells', async () => {
+  const f = await fixture();
+  try {
+    await f.api.execute('canvas_write', { at: [18, 5], content: 'X', format: 'text' });
+    await f.read([4, 5, 18, 2], 'a');
+    await f.advance(100);
+    await f.read([10, 5, 18, 2], 'b');
+    await f.advance(100);
+    await f.read([16, 5, 18, 2], 'c');
+    await f.setup.renderOnce();
+    const a = f.bg(8, 6);
+    const ab = f.bg(13, 6);
+    const abc = f.bg(18, 6);
+    const bc = f.bg(25, 6);
+    const c = f.bg(30, 6);
+    expect(new Set([a, ab, abc, bc, c].map(rgbToHex)).size).toBe(5);
+    expect(f.bg(18, 5).equals(abc)).toBe(true);
+    expect(f.setup.captureCharFrame()).toContain('X');
+    await f.advance(400);
+    expect(f.bg(8, 6).intent).toBe('default');
+    expect(f.bg(18, 6).equals(bc)).toBe(true);
+    await f.advance(100);
+    expect(f.bg(18, 6).equals(c)).toBe(true);
+    await f.advance(100);
+    expect(f.bg(18, 6).intent).toBe('default');
   } finally {
     await f.dispose();
   }

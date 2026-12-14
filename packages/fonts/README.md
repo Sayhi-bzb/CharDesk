@@ -44,6 +44,12 @@ owns ink alignment and allows ink to cross Cell boundaries.
 
 The current optional compatibility display is [`@chardesk/font-maple`](../font-maple/README.md). Source versions and checksums are authoritative in `manifest.json`.
 
+## Glyph coverage
+
+Maple, Fusion and Xiaolai profiles use [font coverage](src/coverage.ts) for Canvas loading and painting. The profile orders candidate families. Each candidate must cover the grapheme’s visible code points at an available weight. Missing glyphs display as `□` without changing stored text or grid width. Coverage does not guarantee a single ligature for a multi-code-point sequence.
+
+`npm run fonts:coverage` regenerates the [coverage tables](../../scripts/fonts/glyph-coverage.mjs) from local font character maps and CSS ranges. `npm run fonts:verify` checks them against the assets.
+
 `@chardesk/fonts/browser` owns browser stylesheet and `document.fonts` loading. Consumers provide a `BrowserFontLoadTarget`; `loadBrowserFont` commits only after every requested sample resolves, and `resetBrowserFont` clears a failed stylesheet request.
 
 Font assets retain their upstream licenses beside each family. Package code is MIT licensed.

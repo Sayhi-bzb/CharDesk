@@ -38,6 +38,9 @@ test('real input tracing preserves dispatch, records modifiers and excludes docu
     await setup.renderOnce();
     await setup.mockMouse.click(3, CANVAS_TOP, 0, { modifiers: { shift: true } });
     expect(model.selection).toEqual({ anchor: { x: 0, y: 0 }, focus: { x: 3, y: 0 } });
+    await setup.mockMouse.click(5, CANVAS_TOP + 1, 0, { modifiers: { ctrl: true } });
+    setup.renderer.emit('blur');
+    setup.renderer.emit('focus');
     const before = { ...model.viewport };
     setup.mockInput.pressArrow('up', { meta: true });
     expect(model.viewport.y).toBe(before.y - 10);
@@ -53,6 +56,13 @@ test('real input tracing preserves dispatch, records modifiers and excludes docu
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
+    expect(events.filter((event) => event.kind === 'terminal-focus').map((event) => ({
+      focused: event.focused,
+      ranges: event.state.selectionRangeCount,
+    }))).toEqual([{ focused: false, ranges: 2 }, { focused: true, ranges: 2 }]);
+    expect(events.filter((event) => event.kind === 'canvas-press').map((event) => [
+      event.mouse.ctrl, event.resolved.ctrl,
+    ])).toEqual([[false, false], [false, false], [true, true]]);
     expect(
       events.some((event) => event.kind === 'appearance' && event.appearance.revision > 0)
     ).toBe(true);
@@ -82,11 +92,15 @@ test('real input tracing preserves dispatch, records modifiers and excludes docu
       )
     ).toBe(true);
     expect(events.some((e) => e.kind === 'state' && e.state.contentVersion > 0)).toBe(true);
-    await setup.mockInput.pressKeys(['\x1b[127;1;80:82:73:86:65:84:69u']);
+    const textPackets = ['\x1b[127;1;80:82:73:86:65:84:69u', '\x1b[57352;1;20320:22909u'];
+    await setup.mockInput.pressKeys(textPackets);
     const withAssociatedText = await readFile(path, 'utf8');
-    expect(withAssociatedText).not.toContain(
-      Buffer.from('\x1b[127;1;80:82:73:86:65:84:69u').toString('hex')
-    );
+    expect(withAssociatedText).toContain('"textCommit":true');
+    expect(withAssociatedText).not.toContain('PRIVATE"');
+    expect(events.some((event) => event.kind === 'paste' && event.bytes > 0)).toBe(true);
+    for (const packet of textPackets)
+      expect(withAssociatedText).not.toContain(Buffer.from(packet).toString('hex'));
+    expect(withAssociatedText).not.toContain('你好');
     expect(events.some((e) => e.kind === 'raw-redacted' && e.bytes > 0)).toBe(true);
     expect(trace).not.toContain('PRIVATE_DOCUMENT');
     expect(trace).not.toContain('PRIVATE_TYPED_TEXT');

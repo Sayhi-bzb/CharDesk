@@ -11,6 +11,52 @@ import {
 
 const palette = { color: '#eeeeee', background: '#223344' };
 
+test('raster fallback draws unclassified glyphs and replaces only missing ink without editing text', () => {
+  const render = (text: string) => {
+    const model = new TerminalCanvas(text);
+    try {
+      model.commands.selectAll();
+      const snapshot = captureSelectionSnapshot(model);
+      expect(snapshot.entries[0]?.cell.text).toBe(text);
+      return renderSelectionSnapshot(snapshot, palette).rgba;
+    } finally {
+      model.dispose();
+    }
+  };
+  const marker = render('□');
+  expect(marker.some((value, index) => index % 4 === 0 && value !== 0x22)).toBe(true);
+  expect(render('\u{10ffff}').equals(marker)).toBe(true);
+  const alternate = render('ℵ');
+  expect(alternate.equals(marker)).toBe(false);
+  expect(alternate.some((value, index) => index % 4 === 0 && value !== 0x22)).toBe(true);
+});
+
+test('snapshot preserves a fullwidth space and paints enclosed numbers in their own cells', () => {
+  const model = new TerminalCanvas('　①②⑳❶➊');
+  try {
+    model.commands.selectAll();
+    const snapshot = captureSelectionSnapshot(model);
+    const numbers = snapshot.entries.filter(({ cell }) => cell.text.trim());
+    expect(numbers.map(({ cell }) => cell.text).join('')).toBe('①②⑳❶➊');
+    expect(numbers[0]?.x).toBe(27);
+    const image = renderSelectionSnapshot(snapshot, palette);
+    const ink = (left: number, right: number) => {
+      for (let y = 0; y < image.height; y++)
+        for (let x = left; x < right; x++)
+          if (image.rgba[(y * image.width + x) * 4] !== 0x22) return true;
+      return false;
+    };
+    expect(ink(18, 54)).toBe(false);
+    for (const { x, cell } of numbers) {
+      expect(ink(x * snapshot.scale, (x + cell.width * 9) * snapshot.scale), cell.text).toBe(true);
+      expect(resolveSnapshotFont({ grapheme: cell.text, route: 'text', bold: false, italic: false }))
+        .toMatch(/CharDesk Snapshot/);
+    }
+  } finally {
+    model.dispose();
+  }
+});
+
 test('snapshot expands a follower selection to whole CJK/emoji without the range overlay or adjacent content', async () => {
   const model = new TerminalCanvas('A界🦀Z');
   try {

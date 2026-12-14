@@ -1,6 +1,6 @@
 import { RGBA } from '@opentui/core';
 import type { TerminalColors } from '@opentui/core';
-import type { ArtifactColorPalette } from '@chardesk/cell-plane/artifact-style';
+import { artifactForegroundReference, projectArtifactColors, type ArtifactCellStyle, type ArtifactColorPalette } from '@chardesk/cell-plane/artifact-style';
 import { COLOR_PRIMARY_TEXT } from '@chardesk/cell-plane/constants';
 import {
   CHARDESK_CONTENT_THEMES,
@@ -46,6 +46,16 @@ export type TerminalAppearanceSnapshot = Readonly<{
   }>;
 }>;
 const nativeMarkdownAccent = RGBA.fromIndex(4);
+export function terminalCellColors(cell: ArtifactCellStyle, appearance: TerminalAppearanceSnapshot) {
+  const colors = projectArtifactColors(cell, appearance.resolveColor);
+  const { foreground, background } = appearance.colors;
+  return {
+    fg: colors.color ? RGBA.fromHex(colors.color) : appearance.inheritsMarkdownColors
+      ? nativeMarkdownForeground(artifactForegroundReference(cell), foreground) : foreground,
+    bg: colors.bgColor ? RGBA.fromHex(colors.bgColor) : background,
+  };
+}
+
 export function nativeMarkdownForeground(reference: string | undefined, foreground: RGBA) {
   return reference === 'role:strong' || reference === 'role:graph-strong'
     ? nativeMarkdownAccent : foreground;
@@ -390,6 +400,20 @@ export class TerminalAppearanceRuntime {
   async ensurePalette() {
     if (this.#source && !this.#pending && this.#snapshot.status !== 'ready') return this.refresh();
     return this.capture();
+  }
+  async capturePngPalette(): Promise<{ revision: number; palette: ArtifactColorPalette }> {
+    const { revision, artifactPalette, themeMode, canvasTheme } = await this.ensurePalette();
+    if (artifactPalette) return { revision, palette: artifactPalette };
+    const theme = CHARDESK_CONTENT_THEMES[themeMode];
+    const foreground = canvasTheme?.foreground ?? theme.foreground;
+    const background = canvasTheme?.background ?? theme.background;
+    const resolveColor = await createCanvasStyleResolver(this.settings.renderProfile, {
+      themeMode,
+      theme,
+      canvasColors: { ...canvasTheme, foreground, background },
+      automaticSyntaxForeground: foreground,
+    }).catch(() => undefined);
+    return { revision, palette: { color: foreground, background, resolveColor } };
   }
   materializeTemplate(id: CanvasTemplateId) {
     const { artifactPalette, contentTheme: theme } = this.#snapshot;

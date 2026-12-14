@@ -15,7 +15,6 @@ export function replayStatusText(recording: ReplayStatusSource | undefined, time
     ? time > recording.historyThrough ? 'Canvas history ends before this point' : 'Partial reconstruction'
     : recording?.evidence === 'reconstructed'
       ? recording.initialViewport ? 'Reconstructed · Regional starting snapshot' : 'Reconstructed'
-      : recording?.evidence === 'simulated' ? 'Simulated demo'
-        : recording?.evidence === 'history unavailable' ? 'Action log only · No Canvas frames' : '';
-  return safeText([message || tool?.replace(/^canvas_/, ''), evidence].filter(Boolean).join('   ·   '));
+      : recording?.evidence === 'history unavailable' ? 'Action log only · No Canvas frames' : '';
+  return safeText([message || tool, evidence].filter(Boolean).join('   ·   '));
 }

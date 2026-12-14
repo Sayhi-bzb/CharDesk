@@ -537,7 +537,7 @@ for (const delivery of ['written', 'failed', 'unavailable'] as const) {
   });
 }
 
-test('PNG cancels before writing when selection changes or the terminal palette is unavailable', async () => {
+test('PNG copies without terminal RGB but still cancels when the selection changes', async () => {
   for (const stale of [false, true]) {
     const palette = Promise.withResolvers<Awaited<ReturnType<CliRenderer['getPalette']>>>();
     let writes = 0;
@@ -569,8 +569,9 @@ test('PNG cancels before writing when selection changes or the terminal palette 
       });
       expect(result.status).toBe('pending');
       if (result.status === 'pending') await result.completion;
-      expect(writes).toBe(0);
-      expect(f.surface.status).toContain(stale ? 'Cancelled' : 'Colors unavailable');
+      expect(writes).toBe(stale ? 0 : 1);
+      expect(f.surface.status).toContain(stale ? 'Cancelled' : 'Image copied');
+      expect(f.surface.appearance.getSnapshot().artifactPalette).toBeNull();
     } finally {
       f.setup.renderer.getPalette = originalGetPalette;
       await f.dispose();

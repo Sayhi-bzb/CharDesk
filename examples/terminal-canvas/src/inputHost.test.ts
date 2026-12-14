@@ -45,3 +45,34 @@ test('terminal Host observes later capability replies and releases every attachm
     await setup.dispose();
   }
 });
+
+test('terminal Host routes committed text around key bindings and keeps printable shortcuts', async () => {
+  const setup = await createTestRenderer({ width: 40, height: 12, kittyKeyboard: true });
+  const input = createTerminalInput(setup.renderer);
+  const bindings: string[] = [];
+  const commits: string[] = [];
+  try {
+    input.keymap.registerLayer({
+      bindings: [
+        { key: 'r', cmd: () => { bindings.push('r'); } },
+        { key: 'shift+/', cmd: () => { bindings.push('?'); } },
+      ],
+    });
+    setup.renderer.keyInput.on('keypress', event => {
+      if (!event.name && !event.defaultPrevented) commits.push(event.sequence);
+    });
+    for (const packet of [
+      '\x1b[114;1;114u',
+      '\x1b[47;2;63u',
+      '\x1b[0;;114u',
+      '\x1b[13;1;20320:22909u',
+      '\x1b[0;3;20013:25991u',
+      '\x1b[13;1:3;20320:22909u',
+    ]) setup.renderer.stdin.emit('data', Buffer.from(packet));
+    expect(bindings).toEqual(['r', '?']);
+    expect(commits).toEqual(['r', '你好', '中文']);
+  } finally {
+    input.dispose();
+    await setup.dispose();
+  }
+});

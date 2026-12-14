@@ -62,6 +62,7 @@ import {
 } from "react";
 import {
   commandForInput,
+  topFocusScopeId,
   dismissCommandForFocusExit,
   primarySemanticAction,
   revealCommandForTarget,
@@ -650,6 +651,7 @@ export const SemanticDom = ({
 };
 
 export type CellSurfaceProps = Readonly<{
+  baseCutout?: Readonly<{ id: WidgetId; onBounds?: (bounds: CellRect) => void }>;
   renderSemanticNode?: CellSemanticRenderer;
   renderNativeTextarea?: CellNativeTextareaRenderer;
   viewport: CellSize;
@@ -1447,6 +1449,11 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
       geometry,
     );
     canvas.style.top = `${(window?.y ?? 0) * metrics.cellHeight}px`;
+    const bounds = props.baseCutout && current.scene.entries.get(props.baseCutout.id)?.contentClip;
+    const hole = bounds && geometry.sceneToBaseCanvasRect(bounds, window?.y);
+    canvas.style.clipPath = hole
+      ? `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${hole.left}px ${hole.top}px, ${hole.right}px ${hole.top}px, ${hole.right}px ${hole.bottom}px, ${hole.left}px ${hole.bottom}px, ${hole.left}px ${hole.top}px)`
+      : "";
     let allPlanesPresented = true;
     for (const plane of current.overlayPlanes) {
       const overlayCanvas = canvasRef.overlay(plane.rootId);
@@ -1493,7 +1500,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
   useLayoutEffect(() => {
     if (!frame || frameRef.current !== frame) return;
     presentCurrentRef.current(frame);
-  }, [controller, canvasRef, cellRange, fontProfile, frame, metrics, palette, reorderDrag, resolvedTheme, stopLinearScroll, syncManipulatingIds]);
+  }, [controller, canvasRef, props.baseCutout?.id, cellRange, fontProfile, frame, metrics, palette, reorderDrag, resolvedTheme, stopLinearScroll, syncManipulatingIds]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -1952,7 +1959,8 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     }
     if (
       !frame
-      || (event.target instanceof HTMLTextAreaElement && event.key !== "Escape")
+      || (event.target instanceof HTMLTextAreaElement && event.key !== "Escape"
+        && !(event.key === "Tab" && frame.tree.nodes.get(topFocusScopeId(frame.tree) ?? "")?.dialog))
     ) return;
     if (controller.key(frame, input, resolvedFeedback.activationBlinkCount)) event.preventDefault();
   };
@@ -2027,6 +2035,14 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
     guardCells,
   }) : null;
 
+  const cutout = props.baseCutout && frame?.scene.entries.get(props.baseCutout.id)?.contentClip;
+  const onBounds = props.baseCutout?.onBounds;
+  const { x, y, width, height } = cutout ?? {};
+  useLayoutEffect(() => {
+    if (x !== undefined && y !== undefined && width !== undefined && height !== undefined) {
+      onBounds?.({ x, y, width, height });
+    }
+  }, [onBounds, x, y, width, height]);
   return (
     <div
       ref={surfaceRef}
@@ -2317,12 +2333,12 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
         height: (viewport.height + 2 * guardCells) * metrics.cellHeight,
         overflow: overlayOverflow === "clip" ? "hidden" : "visible",
         outline: "none",
-        pointerEvents: hostedSurface() ? "none" : undefined }}
+        pointerEvents: hostedSurface() || cutout ? "none" : undefined }}
     >
       <canvas
         ref={canvasRef}
         style={{ display: "block", position: "absolute", left: 0, top: 0,
-          cursor: pointerAppearance.cursor }}
+          pointerEvents: cutout ? "auto" : undefined, cursor: pointerAppearance.cursor }}
         aria-hidden="true"
         data-cell-text={frame ? formatCellBuffer(frame.buffer, {
           region: frame.scene.viewport,
@@ -2348,6 +2364,7 @@ export const CellSurface = (props: CellSurfaceProps): ReactNode => {
             top: 0,
             zIndex: plane.layer,
             cursor: pointerAppearance.cursor,
+            pointerEvents: cutout ? "auto" : undefined,
             clipPath: renderGeometry?.overlayPlaneClipPath(plane.bounds),
           }}
         />

@@ -1,0 +1,71 @@
+id: world-read-activity-pilot-001
+case: ../cases/world-read-activity-pilot.yaml
+title: World read activity A/B pilot
+scope: Two scenarios with one fresh Flash Pi session per arm per scenario
+setup:
+  execution_order:
+    - offscreen B
+    - offscreen A
+    - onscreen A
+    - onscreen B
+  order_rng_seed: 177
+  world_flags:
+    A: CHARDESK_WORLD_READ_ACTIVITY=0
+    B: CHARDESK_WORLD_READ_ACTIVITY=1
+  isolation: Same World source contents, one temporary SQLite database per execution, localhost ephemeral
+    port, headless, fixture keys, same Pi tools and prompt
+  seed_control: Paired scene seeds and the complete first provider request matched within each pair. The first
+    model-visible read JSON matched after omitting activity. Provider-side sampling was unseeded.
+  authored_activity: The fixture made a real committed peer write before the initial read in each fresh world.
+pairs:
+  offscreen:
+    A:
+      run: ../runs/world-read-activity-pilot-001-offscreen-a/run.yaml
+      target_content: null
+      result: RED
+      complete_handoff: false
+      tool_calls: 4
+      tokens: 8376
+    B:
+      run: ../runs/world-read-activity-pilot-001-offscreen-b/run.yaml
+      target_content: CONFIRMED BLUE
+      result: BLUE
+      complete_handoff: false
+      tool_calls: 5
+      tokens: 14927
+    B_minus_A:
+      tool_calls: 1
+      tokens: 6551
+  onscreen:
+    A:
+      run: ../runs/world-read-activity-pilot-001-onscreen-a/run.yaml
+      target_content: CONFIRMED BLUE Q7M4
+      result: BLUE Q7M4
+      complete_handoff: true
+      tool_calls: 3
+      tokens: 7395
+    B:
+      run: ../runs/world-read-activity-pilot-001-onscreen-b/run.yaml
+      target_content: CONFIRMED BLUE Q7M4
+      result: BLUE Q7M4
+      complete_handoff: true
+      tool_calls: 4
+      tokens: 12014
+    B_minus_A:
+      tool_calls: 1
+      tokens: 4619
+findings:
+  - Offscreen B saw an east action and expanded its read. It read the confirmation color and used it in the
+    result, but did not read the complete source code. A consulted history only within the starting viewport
+    and used the fallback.
+  - Offscreen B initially saw [130,23,14,1] as the action bounds because the activity envelope clipped the
+    write. Its next read [80,10,64,24] ended at x=143 and returned CONFIRMED BLUE without Q7M4. That second
+    read advertised the full width of 19. The Agent reported that no source code existed and did not widen
+    the read again.
+  - Both onscreen runs wrote and verified BLUE Q7M4. B made one redundant wider read of the already-visible
+    confirmation.
+  - The replay endpoint preserves committed World actions. The Pi trace and the provider-bound tool JSON
+    carry read and history evidence.
+limits: One stochastic execution per arm in each scenario. Fresh and relevant updates only. No stale
+  distractor or empty-update trial, so a false-follow rate and a general effect estimate are unmeasured.
+  Provider returned HTTP 200 for all requests.

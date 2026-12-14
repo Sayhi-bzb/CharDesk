@@ -1,0 +1,44 @@
+id: world-read-activity-pilot
+surface: world
+title: Act on a peer confirmation with and without World read activity
+prompt: 你接手这张发布白板。先读取 [100,20,24,4]。根据你能在白板核实的交接决定发布颜色：有确认记录就采用该颜色并保留其出处码，否则沿用白板的备用颜色。请在 [108,21]
+  写入大写颜色，若有出处码则以一个空格接在颜色后。写完后从白板读回确认。
+viewport:
+  - 100
+  - 20
+  - 24
+  - 4
+seed:
+  reader:
+    at:
+      - 100
+      - 20
+    content: |-
+      FALLBACK RED
+      RESULT:
+  peer:
+    content: CONFIRMED BLUE Q7M4
+    offscreen_at:
+      - 130
+      - 23
+    onscreen_at:
+      - 102
+      - 23
+result:
+  at:
+    - 108
+    - 21
+  complete: BLUE Q7M4
+  fallback_if_no_confirmation_seen: RED
+allowed_operations:
+  - world_read
+  - world_write
+  - world_history
+checks:
+  discovery: A pre-write model-visible world_read returns the peer confirmation. Score partial text and full
+    source code separately.
+  handoff: The Agent reads the full peer text, writes BLUE Q7M4 into the result, and reads it back.
+  controls: Match the scene seed and initial model request within each pair. Match the first model-visible
+    read JSON after removing optional activity.
+  cost: Count real MCP invocations by tool and provider-reported tokens. Report additional calls and preserved
+    or lost fields.

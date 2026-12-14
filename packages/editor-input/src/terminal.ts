@@ -41,8 +41,30 @@ export function terminalKeyModifiers(
   };
 }
 
+const isPrintableTerminalText = (text: string) => text.length > 0 && !/\p{Cc}/u.test(text);
+
 export function isTerminalTextKey(key: KeyEvent): boolean {
-  return !key.ctrl && !key.meta && !key.super && !!key.sequence && !/\p{Cc}/u.test(key.sequence);
+  return !key.ctrl && !key.meta && !key.super && isPrintableTerminalText(key.sequence);
+}
+
+export function isTerminalTextCommit(key: KeyEvent): boolean {
+  if (key.source !== 'kitty' || key.eventType === 'release' ||
+      !key.raw.startsWith('\x1b[') || !key.raw.endsWith('u') ||
+      !isPrintableTerminalText(key.sequence)) return false;
+  const [codes, , text, ...extra] = key.raw.slice(2, -1).split(';');
+  if (extra.length || !text || !/^\d+(?::\d+)*$/.test(text)) return false;
+  const [primary, shifted] = codes!.split(':');
+  if (primary === '0') return true;
+  if (key.ctrl || key.super || key.hyper || (key.meta && !key.option)) return false;
+  const codepoint = Number(primary);
+  if (!Number.isInteger(codepoint) || codepoint < 1 || codepoint > 0x10ffff) return false;
+  const keyText = String.fromCodePoint(codepoint);
+  if (key.sequence === keyText || (key.shift && key.sequence === keyText.toLocaleUpperCase())) return false;
+  const alternate = Number(shifted);
+  if (Number.isInteger(alternate) && alternate > 0 && alternate <= 0x10ffff &&
+      key.sequence === String.fromCodePoint(alternate))
+    return false;
+  return !(codepoint >= 32 && codepoint <= 126 && /^[ -~]$/.test(key.sequence));
 }
 
 export function hasTerminalKeyName(key: KeyEvent): boolean {
@@ -76,6 +98,14 @@ export function terminalKeyInput(event: KeyEvent) {
 export function createTerminalInput(renderer: CliRenderer) {
   const host = createOpenTuiKeymapHost(renderer);
   const dispatchNamedKey = (event: KeyEvent, listener: (event: KeyEvent) => void) => {
+    if (isTerminalTextCommit(event)) {
+      Object.assign(event, {
+        name: '', source: 'raw', ctrl: false, meta: false, option: false,
+        shift: false, super: false, hyper: false,
+      });
+      reset();
+      return;
+    }
     normalizeTerminalKey(event);
     if (hasTerminalKeyName(event)) {
       listener(event);

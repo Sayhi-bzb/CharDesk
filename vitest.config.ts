@@ -14,7 +14,7 @@ export default defineConfig({
           environment: 'node',
           globals: true,
           include: ['packages/ui/src/**/*.{test,spec}.ts', 'scripts/**/*.{test,spec}.ts'],
-          exclude: ['**/*.dom.{test,spec}.ts'],
+          exclude: ['**/*.dom.{test,spec}.ts', 'scripts/quality/replay-*.test.ts'],
         },
       },
       {

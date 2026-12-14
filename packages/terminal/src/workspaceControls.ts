@@ -193,8 +193,10 @@ export class WorkspaceControls {
         status: this.#sourceDescription(),
         notice: this.#sourceFeedback(),
       });
-    this.surface.hasDocument = Boolean(this.workspace.active);
-    this.surface.filename = this.workspace.active?.title ?? '';
+    if (!this.surface.replay) {
+      this.surface.hasDocument = Boolean(this.workspace.active);
+      this.surface.filename = this.workspace.active?.title ?? '';
+    }
     this.surface.documentLabels = this.workspace.files.map((file) => ({
       label: `${file.title}${this.surface.model.isDirtyAt(file.address!) ? '*' : ''}${this.workspace.errorFor(file) ? ' !' : ''}`,
       active: file === this.workspace.active,
@@ -1115,15 +1117,11 @@ export class WorkspaceControls {
             const current = () => this.#alive && !context.signal?.aborted;
             let content: string | Uint8Array = text ?? '';
             if (png) {
-              const appearance = await this.surface.appearance.ensurePalette();
+              const { palette } = await this.surface.appearance.capturePngPalette();
               if (!current()) return;
-              if (!appearance.artifactPalette)
-                throw new Error(
-                  this.surface.t('Terminal RGB colors are unavailable. Refresh colors in Settings.')
-                );
               content = renderSelectionSnapshot(
-                captureExportSnapshot(snapshot, projectCell, appearance.resolveColor),
-                appearance.artifactPalette,
+                captureExportSnapshot(snapshot, projectCell, palette.resolveColor),
+                palette,
                 'png'
               ).png!;
             }

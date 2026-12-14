@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { createAgent } from "@ui-sdk/react/agent";
 import { cloneElement, type ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CellTextEditor, Combobox, ComboboxInput, Field, Root, Select, SelectTrigger,
+import { Button, CellTextEditor, Dialog, DialogTitle, Combobox, ComboboxInput, Field, Root, Select, SelectTrigger,
   Text, TextArea, TextInput, Tooltip } from "./index.js";
 import { CellSurface, useCellTextField, useCellTextState } from "./browser.js";
 
@@ -174,4 +174,21 @@ it("preserves custom Select renderer wrappers and native clones with a single er
   expect(screen.getByRole("button", { name: "Choice" })).toHaveAttribute("title", "custom trigger");
   await waitFor(() => expect(screen.getByRole("alert")).toHaveAttribute("data-slot", "field-error"));
   expect(screen.getAllByRole("alert")).toHaveLength(1);
+});
+
+it("routes Tab from a modal text editor through the Dialog focus scope", () => {
+  const onCommand = vi.fn();
+  render(<CellSurface viewport={{ width: 36, height: 12 }} focusedId="login" onCommand={onCommand}>
+    <Root><Dialog id="sign-in" initialFocusId="login">
+      <DialogTitle>Sign in</DialogTitle>
+      <Field id="login-field" label="Login">
+        <TextInput id="login" state={new CellTextEditor().snapshot()} />
+      </Field>
+      <Button id="submit"><Text>Continue</Text></Button>
+    </Dialog></Root>
+  </CellSurface>);
+  const input = screen.getByRole("textbox", { name: "Login" });
+  act(() => input.focus());
+  expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(false);
+  expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "focus", targetId: "submit" }));
 });

@@ -1,4 +1,4 @@
-import { getGraphemeCellWidth, type CharDeskStyleNoteCell } from '@chardesk/protocol';
+import { getGraphemeCellWidth } from '@chardesk/protocol';
 import type { GridCell } from '@chardesk/cell-plane/types';
 import type { CellRect as NodeBounds } from '@chardesk/cell-core';
 import type { CanvasSurfaceReader } from '@chardesk/cell-plane';
@@ -16,7 +16,7 @@ export const readCanvasTextRegion = (
   { includeWhitespace = false } = {}
 ) => {
   const text = Array.from({ length: bounds.height }, () => Array<string>(bounds.width).fill(' '));
-  const cells: CharDeskStyleNoteCell[] = [];
+  const cells: (GridCell & { x: number; y: number; width: number })[] = [];
   for (const row of surface.rows(bounds))
     for (const span of row.spans) {
       let x = span.x;

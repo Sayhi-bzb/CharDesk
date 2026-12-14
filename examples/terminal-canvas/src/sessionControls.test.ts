@@ -74,6 +74,7 @@ async function fixture(platform: NodeJS.Platform = 'darwin', replay?: CanvasSurf
 test('Replay shortcuts share the keymap across Canvas, Timeline and Records', async () => {
   let timeline = false;
   let seeks = 0;
+  const timelineKeys: string[] = [];
   let playback = 0;
   const host: { surface?: CanvasSurface } = {};
   const f = await fixture('darwin', {
@@ -82,7 +83,12 @@ test('Replay shortcuts share the keymap across Canvas, Timeline and Records', as
     timelineOpen: () => timeline,
     ownsInput: () => timeline && !host.surface?.panel,
     togglePlayback: () => { playback++; },
-    commands: { Right: () => { seeks++; } },
+    commands: {
+      Right: () => { seeks++; },
+      'extend-Right': () => { timelineKeys.push('pan'); },
+      'replay-start': () => { timelineKeys.push('start'); },
+      'replay-end': () => { timelineKeys.push('end'); },
+    },
     sessions: {
       list: () => [{ id: '1', title: 'record', revision: '1' }],
       active: () => undefined,
@@ -93,14 +99,25 @@ test('Replay shortcuts share the keymap across Canvas, Timeline and Records', as
   host.surface = f.surface;
   try {
     const input = f.setup.mockInput;
+    f.surface.setTool('hand');
+    expect(f.surface.shortcuts.quit.keys).toEqual(['Ctrl+Q']);
+    input.pressKey('q');
+    expect(f.quits).toBe(0);
     input.pressKey('t');
     expect(timeline).toBe(true);
     input.pressKey('\x1b[C');
     expect(seeks).toBe(1);
+    input.pressKey('\x1b[1;2C');
+    input.pressKey('\x1b[H');
+    input.pressKey('\x1b[F');
+    expect(timelineKeys).toEqual(['pan', 'start', 'end']);
     input.pressKey('q');
     expect(f.quits).toBe(0);
     input.pressKey('r');
     expect(f.surface.panel?.title).toBe('Records');
+    input.pressKey('\x1b[H');
+    input.pressKey('\x1b[F');
+    expect(timelineKeys).toEqual(['pan', 'start', 'end']);
     input.pressKey('r');
     input.pressKey('t');
     expect(f.surface.panel?.input).toBe('rt');
@@ -109,6 +126,9 @@ test('Replay shortcuts share the keymap across Canvas, Timeline and Records', as
     expect(playback).toBe(1);
     f.escape();
     expect(f.surface.panel).toBeNull();
+    f.surface.model.editor.keymap.setUserBindings('terminal.replay-end', [['F7']]);
+    input.pressKey('\x1b[18~');
+    expect(timelineKeys).toEqual(['pan', 'start', 'end', 'end']);
     f.surface.model.editor.keymap.setUserBindings('terminal.documents', [['F3']]);
     f.surface.model.editor.keymap.setUserBindings('terminal.record-archive', [['F6']]);
     input.pressKey('r');

@@ -149,11 +149,11 @@ const renderPng = async (
     throw new CharDeskCliRenderError("image-too-large");
   }
 
-  const [{ createCanvas }, { loadCharDeskNodeFonts }] = await Promise.all([
+  const [{ createCanvas }, { resolveSnapshotFont }, { MAPLE_FONT_PROFILE }] = await Promise.all([
     import("@napi-rs/canvas"),
-    import("./fonts.js"),
+    import("@chardesk/local-runtime/rasterFonts"),
+    import("@chardesk/font-maple"),
   ]);
-  const { fontFamilies, fontResolver } = await loadCharDeskNodeFonts(model);
   const canvas = createCanvas(layout.width, layout.height);
   const context = canvas.getContext("2d");
   context.fillStyle = PALETTE.background;
@@ -166,8 +166,8 @@ const renderPng = async (
       zoom: scale,
       padding,
       fontAvailability: { text: true, emoji: true },
-      fontFamilies,
-      fontResolver,
+      fontProfile: MAPLE_FONT_PROFILE,
+      fontResolver: resolveSnapshotFont,
     }
   );
   return {

@@ -12,6 +12,7 @@ export class TerminalWorkspace {
   #disposed = false;
   readonly operations = new OperationCoordinator();
   readonly #saves = new Map<CanvasFile, Promise<void>>();
+  readonly #queuedSaves = new Map<CanvasFile, Promise<void>>();
   readonly #reserved = new Set<string>();
   readonly #serializer = new DocumentSerializer();
   readonly #errors = new Map<CanvasFile, string>();
@@ -149,12 +150,23 @@ export class TerminalWorkspace {
     for (const file of this.#files) if (this.needsSave(file)) await this.saveFile(file);
   }
   saveFile(file = this.requireActive()) {
-    return this.#fileOperation(file, () => file.save(this.model, this.#serializer), true);
+    const queued = this.#queuedSaves.get(file);
+    if (queued) return queued;
+    const pending = this.#fileOperation(file, () => {
+      if (this.#queuedSaves.get(file) === pending) this.#queuedSaves.delete(file);
+      return file.save(this.model, this.#serializer);
+    }, true);
+    this.#queuedSaves.set(file, pending);
+    void pending.finally(() => {
+      if (this.#queuedSaves.get(file) === pending) this.#queuedSaves.delete(file);
+    }).catch(() => {});
+    return pending;
   }
   captureFile(file = this.requireActive()) {
     return this.#serializer.capture(this.model, file.address!, file.title);
   }
   #fileOperation(file: CanvasFile, run: () => Promise<void>, trackSaveFailure = false) {
+    this.#queuedSaves.delete(file);
     const pending = (this.#saves.get(file) ?? Promise.resolve())
       .catch(() => {})
       .then(() => {

@@ -1,6 +1,8 @@
 import type { CellPlaneOperation } from '@chardesk/cell-plane';
 import type { ArchivedOperation, ArchivedRecording, ReplayActivity, ReplayVersion } from './replay-recording.ts';
 
+export const HUMAN_EDIT_INTERVAL_MS = 800;
+
 export function versionAt(versions: readonly Pick<ReplayVersion, 'timestamp'>[], timestamp: number) {
   let low = 0;
   let high = versions.length;
@@ -41,4 +43,3 @@ export function decodeReplayActivity(entry: NonNullable<ArchivedRecording['activ
     event: 'before' in event ? { ...event, before: decode(event.before), after: decode(event.after) } : event,
   };
 }
-

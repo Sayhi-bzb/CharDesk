@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
+import { prepareCastFonts } from './cast-fonts.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -162,11 +163,13 @@ async function render() {
     const bin = join(scratch, 'bin');
     await mkdir(bin);
     await symlink(ffmpeg, join(bin, 'ffmpeg'));
+    const { subsets, missing } = await prepareCastFonts(cast, [font, ...fallbackFonts], scratch);
+    if (missing.length) console.warn(`${missing.length} code points lack configured glyphs. Check the render manifest.`);
     const env = {
       ...process.env,
       PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`,
       TMPDIR: scratch,
-      NTRECORD_FONT_PATH: fallbackFonts.join(delimiter),
+      NTRECORD_FONT_PATH: [...fallbackFonts, ...subsets.map(subset => subset.path)].join(delimiter),
     };
     const video = join(scratch, 'terminal.mp4');
     const started = performance.now();
@@ -203,6 +206,10 @@ async function render() {
         paletteSource: header.theme ? 'cast' : 'renderer-default',
         primaryFont,
         fallbacks,
+        bundledFallbacks: await Promise.all(subsets.map(async ({ source, path }) => ({
+          source, sha256: await sha256(path),
+        }))),
+        uncoveredCodePoints: missing,
         fontSize,
         fps,
         playbackSpeed: 1,

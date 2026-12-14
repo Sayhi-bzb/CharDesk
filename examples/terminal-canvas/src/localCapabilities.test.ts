@@ -313,7 +313,8 @@ test('independent local clients share a live version, reject stale writes and re
         )
       )
     )) as Array<{ code?: string; operationId?: string; version?: string; persistence?: string }>;
-    const winner = results.find((result) => result.persistence === 'saved')!;
+    const winner = results.find((result) => result.persistence === 'saved');
+    if (!winner?.version || !winner.operationId) throw new Error('Saved write lacks version or operation ID');
     expect(results.filter((result) => result.persistence === 'saved')).toHaveLength(1);
     expect(results.filter((result) => result.code === 'version_conflict')).toHaveLength(1);
     expect(sessions.content.resolveToolReference(sessions.forFile(workspace.requireActive())!.id, 'v', winner.version)).toBe(

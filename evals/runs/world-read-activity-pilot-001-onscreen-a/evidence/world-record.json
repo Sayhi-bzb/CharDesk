@@ -1,0 +1,650 @@
+{
+  "recording": {
+    "schemaVersion": 1,
+    "title": "CharDesk World",
+    "evidence": "recorded",
+    "versions": [
+      {
+        "sequence": 0,
+        "version": "world:0",
+        "parentVersion": null,
+        "timestamp": 1796983403973,
+        "actor": {
+          "action": "checkpoint"
+        },
+        "change": {
+          "cells": []
+        },
+        "checkpoint": {
+          "id": "world",
+          "mode": "freeform",
+          "activePageId": "world:page",
+          "pages": [
+            {
+              "id": "world:page",
+              "kind": "cell-plane",
+              "grid": []
+            }
+          ]
+        }
+      },
+      {
+        "sequence": 1,
+        "version": "world:1",
+        "parentVersion": "world:0",
+        "timestamp": 1796983404286,
+        "actor": {
+          "agent": {
+            "id": "reader"
+          },
+          "action": "canvas_write",
+          "activityId": 1
+        },
+        "change": {
+          "cells": [
+            [
+              "100,20",
+              null,
+              {
+                "char": "F",
+                "color": "#000000"
+              }
+            ],
+            [
+              "101,20",
+              null,
+              {
+                "char": "A",
+                "color": "#000000"
+              }
+            ],
+            [
+              "102,20",
+              null,
+              {
+                "char": "L",
+                "color": "#000000"
+              }
+            ],
+            [
+              "103,20",
+              null,
+              {
+                "char": "L",
+                "color": "#000000"
+              }
+            ],
+            [
+              "104,20",
+              null,
+              {
+                "char": "B",
+                "color": "#000000"
+              }
+            ],
+            [
+              "105,20",
+              null,
+              {
+                "char": "A",
+                "color": "#000000"
+              }
+            ],
+            [
+              "106,20",
+              null,
+              {
+                "char": "C",
+                "color": "#000000"
+              }
+            ],
+            [
+              "107,20",
+              null,
+              {
+                "char": "K",
+                "color": "#000000"
+              }
+            ],
+            [
+              "108,20",
+              null,
+              {
+                "char": " ",
+                "color": "#000000"
+              }
+            ],
+            [
+              "109,20",
+              null,
+              {
+                "char": "R",
+                "color": "#000000"
+              }
+            ],
+            [
+              "110,20",
+              null,
+              {
+                "char": "E",
+                "color": "#000000"
+              }
+            ],
+            [
+              "111,20",
+              null,
+              {
+                "char": "D",
+                "color": "#000000"
+              }
+            ],
+            [
+              "100,21",
+              null,
+              {
+                "char": "R",
+                "color": "#000000"
+              }
+            ],
+            [
+              "101,21",
+              null,
+              {
+                "char": "E",
+                "color": "#000000"
+              }
+            ],
+            [
+              "102,21",
+              null,
+              {
+                "char": "S",
+                "color": "#000000"
+              }
+            ],
+            [
+              "103,21",
+              null,
+              {
+                "char": "U",
+                "color": "#000000"
+              }
+            ],
+            [
+              "104,21",
+              null,
+              {
+                "char": "L",
+                "color": "#000000"
+              }
+            ],
+            [
+              "105,21",
+              null,
+              {
+                "char": "T",
+                "color": "#000000"
+              }
+            ],
+            [
+              "106,21",
+              null,
+              {
+                "char": ":",
+                "color": "#000000"
+              }
+            ]
+          ]
+        },
+        "checkpoint": null
+      },
+      {
+        "sequence": 2,
+        "version": "world:2",
+        "parentVersion": "world:1",
+        "timestamp": 1796983404288,
+        "actor": {
+          "agent": {
+            "id": "peer"
+          },
+          "action": "canvas_write",
+          "activityId": 2
+        },
+        "change": {
+          "cells": [
+            [
+              "102,23",
+              null,
+              {
+                "char": "C",
+                "color": "#000000"
+              }
+            ],
+            [
+              "103,23",
+              null,
+              {
+                "char": "O",
+                "color": "#000000"
+              }
+            ],
+            [
+              "104,23",
+              null,
+              {
+                "char": "N",
+                "color": "#000000"
+              }
+            ],
+            [
+              "105,23",
+              null,
+              {
+                "char": "F",
+                "color": "#000000"
+              }
+            ],
+            [
+              "106,23",
+              null,
+              {
+                "char": "I",
+                "color": "#000000"
+              }
+            ],
+            [
+              "107,23",
+              null,
+              {
+                "char": "R",
+                "color": "#000000"
+              }
+            ],
+            [
+              "108,23",
+              null,
+              {
+                "char": "M",
+                "color": "#000000"
+              }
+            ],
+            [
+              "109,23",
+              null,
+              {
+                "char": "E",
+                "color": "#000000"
+              }
+            ],
+            [
+              "110,23",
+              null,
+              {
+                "char": "D",
+                "color": "#000000"
+              }
+            ],
+            [
+              "111,23",
+              null,
+              {
+                "char": " ",
+                "color": "#000000"
+              }
+            ],
+            [
+              "112,23",
+              null,
+              {
+                "char": "B",
+                "color": "#000000"
+              }
+            ],
+            [
+              "113,23",
+              null,
+              {
+                "char": "L",
+                "color": "#000000"
+              }
+            ],
+            [
+              "114,23",
+              null,
+              {
+                "char": "U",
+                "color": "#000000"
+              }
+            ],
+            [
+              "115,23",
+              null,
+              {
+                "char": "E",
+                "color": "#000000"
+              }
+            ],
+            [
+              "116,23",
+              null,
+              {
+                "char": " ",
+                "color": "#000000"
+              }
+            ],
+            [
+              "117,23",
+              null,
+              {
+                "char": "Q",
+                "color": "#000000"
+              }
+            ],
+            [
+              "118,23",
+              null,
+              {
+                "char": "7",
+                "color": "#000000"
+              }
+            ],
+            [
+              "119,23",
+              null,
+              {
+                "char": "M",
+                "color": "#000000"
+              }
+            ],
+            [
+              "120,23",
+              null,
+              {
+                "char": "4",
+                "color": "#000000"
+              }
+            ]
+          ]
+        },
+        "checkpoint": null
+      },
+      {
+        "sequence": 3,
+        "version": "world:3",
+        "parentVersion": "world:2",
+        "timestamp": 1796983408158,
+        "actor": {
+          "agent": {
+            "id": "reader"
+          },
+          "action": "canvas_write",
+          "activityId": 3
+        },
+        "change": {
+          "cells": [
+            [
+              "108,21",
+              null,
+              {
+                "char": "B",
+                "color": "#000000"
+              }
+            ],
+            [
+              "109,21",
+              null,
+              {
+                "char": "L",
+                "color": "#000000"
+              }
+            ],
+            [
+              "110,21",
+              null,
+              {
+                "char": "U",
+                "color": "#000000"
+              }
+            ],
+            [
+              "111,21",
+              null,
+              {
+                "char": "E",
+                "color": "#000000"
+              }
+            ],
+            [
+              "112,21",
+              null,
+              {
+                "char": " ",
+                "color": "#000000"
+              }
+            ],
+            [
+              "113,21",
+              null,
+              {
+                "char": "Q",
+                "color": "#000000"
+              }
+            ],
+            [
+              "114,21",
+              null,
+              {
+                "char": "7",
+                "color": "#000000"
+              }
+            ],
+            [
+              "115,21",
+              null,
+              {
+                "char": "M",
+                "color": "#000000"
+              }
+            ],
+            [
+              "116,21",
+              null,
+              {
+                "char": "4",
+                "color": "#000000"
+              }
+            ]
+          ]
+        },
+        "checkpoint": null
+      }
+    ],
+    "calls": [
+      {
+        "id": "7fcdae73-8494-473f-9079-fd9b1c993425",
+        "agentId": "reader",
+        "tool": "canvas_write",
+        "startedAt": 1796983404286,
+        "endedAt": 1796983404286,
+        "activityId": 1,
+        "bounds": {
+          "x": 100,
+          "y": 20,
+          "width": 12,
+          "height": 2
+        },
+        "status": "success"
+      },
+      {
+        "id": "74c74226-3efd-4a4d-9846-2258d41afaff",
+        "agentId": "peer",
+        "tool": "canvas_write",
+        "startedAt": 1796983404288,
+        "endedAt": 1796983404288,
+        "activityId": 2,
+        "bounds": {
+          "x": 102,
+          "y": 23,
+          "width": 19,
+          "height": 1
+        },
+        "status": "success"
+      },
+      {
+        "id": "bfbf5c29-44ef-424b-a99f-77e57fb6f2ea",
+        "agentId": "reader",
+        "tool": "canvas_write",
+        "startedAt": 1796983408158,
+        "endedAt": 1796983408158,
+        "activityId": 3,
+        "bounds": {
+          "x": 108,
+          "y": 21,
+          "width": 9,
+          "height": 1
+        },
+        "status": "success"
+      }
+    ],
+    "activities": [
+      {
+        "timestamp": 1796983404286,
+        "activityId": 1,
+        "event": {
+          "canvasId": "world",
+          "documentId": "world",
+          "pageId": "world:page",
+          "version": "world:1",
+          "agent": {
+            "id": "reader"
+          },
+          "bounds": {
+            "x": 100,
+            "y": 20,
+            "width": 12,
+            "height": 2
+          },
+          "kind": "write",
+          "writtenCells": 19,
+          "before": {
+            "id": "world:1:before",
+            "bounds": {
+              "x": 100,
+              "y": 20,
+              "width": 12,
+              "height": 2
+            },
+            "rows": []
+          },
+          "after": {
+            "id": "world:1:after",
+            "bounds": {
+              "x": 100,
+              "y": 20,
+              "width": 12,
+              "height": 2
+            },
+            "format": 2,
+            "payload": "Q1ACAQcjMDAwMDAwAAAAAigAAcgBAAxGQUxMQkFDSyBSRUQqAAHIAQAHUkVTVUxUOg=="
+          }
+        }
+      },
+      {
+        "timestamp": 1796983404288,
+        "activityId": 2,
+        "event": {
+          "canvasId": "world",
+          "documentId": "world",
+          "pageId": "world:page",
+          "version": "world:2",
+          "agent": {
+            "id": "peer"
+          },
+          "bounds": {
+            "x": 102,
+            "y": 23,
+            "width": 19,
+            "height": 1
+          },
+          "kind": "write",
+          "writtenCells": 19,
+          "before": {
+            "id": "world:2:before",
+            "bounds": {
+              "x": 102,
+              "y": 23,
+              "width": 19,
+              "height": 1
+            },
+            "rows": []
+          },
+          "after": {
+            "id": "world:2:after",
+            "bounds": {
+              "x": 102,
+              "y": 23,
+              "width": 19,
+              "height": 1
+            },
+            "format": 2,
+            "payload": "Q1ACAQcjMDAwMDAwAAAAAS4AAcwBABNDT05GSVJNRUQgQkxVRSBRN000"
+          }
+        }
+      },
+      {
+        "timestamp": 1796983408158,
+        "activityId": 3,
+        "event": {
+          "canvasId": "world",
+          "documentId": "world",
+          "pageId": "world:page",
+          "version": "world:3",
+          "agent": {
+            "id": "reader"
+          },
+          "bounds": {
+            "x": 108,
+            "y": 21,
+            "width": 9,
+            "height": 1
+          },
+          "kind": "write",
+          "writtenCells": 9,
+          "before": {
+            "id": "world:3:before",
+            "bounds": {
+              "x": 108,
+              "y": 21,
+              "width": 9,
+              "height": 1
+            },
+            "rows": []
+          },
+          "after": {
+            "id": "world:3:after",
+            "bounds": {
+              "x": 108,
+              "y": 21,
+              "width": 9,
+              "height": 1
+            },
+            "format": 2,
+            "payload": "Q1ACAQcjMDAwMDAwAAAAASoAAdgBAAlCTFVFIFE3TTQ="
+          }
+        }
+      }
+    ],
+    "recordedThrough": 1796983411864,
+    "initialViewport": [
+      0,
+      0,
+      100,
+      30
+    ]
+  },
+  "live": {
+    "startedAt": 1796983403973,
+    "at": 3,
+    "interrupted": false
+  }
+}

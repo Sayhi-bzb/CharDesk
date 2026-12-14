@@ -67,6 +67,11 @@ class Terminal:
     def click(self, x, y):
         self.send(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())
 
+    def click_edit(self):
+        control = re.compile(rb"\x1b\[1;(\d+)H(?:\x1b\[[0-9;]*m)*" + re.escape(b"[Edit]"))
+        self.until(lambda: control.search(self.wire), "Edit in header")
+        self.click(int(control.search(self.wire).group(1)) - 1, 0)
+
     def call(self, operation, payload, success=True):
         with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
             command = subprocess.Popen(CLI + ["canvas", operation, "--file", str(self.target), "--json"],
@@ -112,7 +117,7 @@ class Terminal:
 
 def shared_canvas(t):
     t.until(lambda: b"F1 for shortcuts" in t.wire, "startup")
-    t.click(2, 22)
+    t.click_edit()
     t.click(0, 1)
     t.send("HUMAN界".encode())
     initial = t.read()
@@ -144,16 +149,25 @@ def stop_workspace(t):
     assert t.child.poll() is None
     t.send(b"i")
     t.send(b"STOP_SAVED")
-    stopped = subprocess.run(stop + ["--workspace", "explicit.json"], env=t.env,
-                             cwd=t.directory, capture_output=True, timeout=10)
-    assert stopped.returncode == 0 and b"Workspace saved and TUI stopped." in stopped.stdout, stopped
+    with subprocess.Popen(stop + ["--workspace", "explicit.json"], env=t.env,
+                          cwd=t.directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as stopped:
+        try:
+            deadline = time.monotonic() + 15
+            while stopped.poll() is None:
+                t.drain()
+                assert time.monotonic() < deadline, "Workspace stop timed out"
+            out, err = stopped.communicate()
+            assert stopped.returncode == 0 and b"Workspace saved and TUI stopped." in out, (out, err)
+        finally:
+            if stopped.poll() is None:
+                stopped.kill()
     t.stopped()
     assert "STOP_SAVED" in t.target.read_text()
 
 
 def interrupted_ui(t):
     t.until(lambda: b"F1 for shortcuts" in t.wire, "startup")
-    t.click(2, 22)
+    t.click_edit()
     t.click(0, 1)
     t.send(b"BEFORE")
     before = t.read()
@@ -197,7 +211,7 @@ def markdown_theme(t):
         t.click(x - 1, y)
 
     t.until(lambda: b"48;2;239;241;245m" in t.wire, "Latte canvas")
-    t.click(2, 22)
+    t.click_edit()
     paste_at(25, 9, b"FirstProbe")
     t.until(lambda: glyph_is_colored(b"FirstProbe", b"76;79;105"), "original Markdown ink")
     t.until(lambda: glyph_is_colored(b"for", b"136;57;239"), "original Python keyword")
@@ -221,7 +235,7 @@ def markdown_theme(t):
         return canvas_theme.get("id") == "catppuccin-mocha"
     t.until(mocha_saved, "Mocha applied")
     t.until(lambda: row_has_background(1, b"30;30;46"), "header uses Mocha")
-    t.until(lambda: row_has_background(23, b"30;30;46"), "dock uses Mocha")
+    t.until(lambda: row_has_background(23, b"30;30;46"), "last canvas row uses Mocha")
     t.until(lambda: row_has_background(24, b"30;30;46"), "status bar uses Mocha")
     t.wire.clear()
     t.send(b"\x1b")
@@ -254,7 +268,7 @@ def active_cell_focus(t):
     cell = re.compile(rb"\x1b\[(\d+);(\d+)H(?:\x1b\[[0-9;]*m)*\x1b\[48;2;132;137;161mX")
     t.until(lambda: cell.search(t.wire), "cell with same background as Mocha cursor")
     row, column = map(int, cell.search(t.wire).groups())
-    t.click(2, 22)
+    t.click_edit()
     t.wire.clear()
     t.click(column - 1, row - 1)
     focus = rb"\x1b\[" + f"{row};{column}".encode() + rb"H(?:\x1b\[[0-9;]*m)*\x1b\[48;2;0;0;0mX"

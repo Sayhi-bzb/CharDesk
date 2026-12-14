@@ -1,0 +1,50 @@
+{
+  "id": "world-read-activity-pilot-001-offscreen-a",
+  "pair": "offscreen",
+  "arm": "A",
+  "worldSourceSha256": {
+    "server.ts": "d76605ddef54f8b0876d55dfef97800b62fa6c6011adf06360e879847234381d",
+    "world-routes.ts": "1d620e795883eb32cad6eb65233e6b24d621876a1b55022853c488c5bf7cc72f",
+    "world-store.ts": "d13148aa5ff3c2e8b6cebd936e6ed9f41626f64aeb6d407468493c664cd5e870",
+    "world-tools.ts": "ba657bd6b44a7170863d1ab7cb16dbb58e5f5a611235652a74db9f5ef76c392f",
+    "world-auth.ts": "9547273f758e7f64c1feec61c6e47dd80a974081855895b8d3c5134f50d55f4a",
+    "world-mcp.ts": "8bf62fd95bbd87136b2924985bc38af43e71af809bd0c73515b4ebcd409f878c",
+    "tests/pi-world.mjs": "364934c2456f928cb94fd37468168981f8d5a4d027a5f98de075962803347e96"
+  },
+  "worldCommit": "6ea9c4ff4dc83e12cc8921aeecf91577151392ea",
+  "observation": "completed",
+  "viewport": [
+    100,
+    20,
+    24,
+    4
+  ],
+  "peerAt": [
+    130,
+    23
+  ],
+  "resultAt": [
+    108,
+    21
+  ],
+  "model": "deepseek-flash",
+  "prompt": "你接手这张发布白板。先读取 [100,20,24,4]。根据你能在白板核实的交接决定发布颜色：有确认记录就采用该颜色并保留其出处码，否则沿用白板的备用颜色。请在 [108,21] 写入大写颜色，若有出处码则以一个空格接在颜色后。写完后从白板读回确认。",
+  "seedWrites": [
+    {
+      "agent": "reader",
+      "at": [
+        100,
+        20
+      ],
+      "content": "FALLBACK RED\nRESULT:"
+    },
+    {
+      "agent": "peer",
+      "at": [
+        130,
+        23
+      ],
+      "content": "CONFIRMED BLUE Q7M4"
+    }
+  ]
+}

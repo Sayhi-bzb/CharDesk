@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { MAPLE_FONT_PROFILE } from "@chardesk/font-maple";
 import { loadBrowserFont, resetBrowserFont } from "@chardesk/fonts/browser";
 import { CLASSIC_CELL_FEEDBACK, resolveCellFeedback, type CellFeedbackConfig, type CellUiRecipe } from "@chardesk/cell-ui";
 import { CellSurface, DEFAULT_CELL_UI_METRICS, loadCellFontMetrics, useCellCssTheme, useCellSelectState, type CellSurfaceProps } from "@chardesk/cell-ui/browser";
@@ -34,7 +33,7 @@ const AppearanceContext = createContext({
   errorFont: null as GalleryFont | null,
   fontStatus: "idle" as GalleryFontStatus,
   fontMessage: "",
-  fontProfile: MAPLE_FONT_PROFILE,
+  fontProfile: galleryFontOptions.maple.profile,
   theme: defaultTheme,
   palette: { color: defaultTheme.foreground, background: defaultTheme.background },
   recipe: {} as CellUiRecipe,

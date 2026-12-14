@@ -1,5 +1,7 @@
 import { isEmojiGrapheme } from "@chardesk/protocol";
 import { NERD_FONT_RANGES } from "./generated/nerd-font-ranges.js";
+import type { CharDeskGlyph } from "./coverage.js";
+export { createGlyphResolver, type CharDeskGlyph } from "./coverage.js";
 
 export const CHARDESK_SYSTEM_FONT_PROFILE_ID = "chardesk/system-v6";
 
@@ -66,6 +68,7 @@ export type CharDeskFontProfile = Readonly<{
   capabilities: Readonly<Record<CharDeskFontCapability, CharDeskResolvedFontFaceSpec>>;
   sources: readonly CharDeskFontSource[];
   resolveCapability: (grapheme: string) => CharDeskFontCapability;
+  resolveGlyph?: (grapheme: string, bold: boolean) => CharDeskGlyph;
   families: Readonly<{
     text: string;
     emoji: string;
@@ -83,7 +86,7 @@ export type CharDeskDisplayFontProfileInput = Readonly<{
 const CJK_SCRIPT = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}\p{Script_Extensions=Bopomofo}]/u;
 const CJK_COMMON = /[\u2E80-\u303F\u31C0-\u33FF\uFE10-\uFE1F\uFE30-\uFE4F\uFF00-\uFFEF]/u;
 const CELL_NATIVE_GLYPH = /[\u2500-\u259F]/u;
-const SYMBOL = /\p{Symbol}/u;
+const SYMBOL = /[\p{Symbol}\u2460-\u24FF\u2768-\u2793]/u;
 
 export const isNerdFontCodePoint = (codePoint: number): boolean =>
   NERD_FONT_RANGES.some((range) => typeof range === "number"

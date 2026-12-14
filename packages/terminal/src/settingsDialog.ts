@@ -161,8 +161,14 @@ export class TerminalSettingsDialog {
     };
     if (this.#sectionId === 'playback') {
       panel.items = replayPlaybackOptions.map(({ label }) => this.surface.t(label));
-      panel.itemValues = replayPlaybackOptions.map(({ key }) =>
+      const values = replayPlaybackOptions.map(({ key }) =>
         `‹ ${this.surface.t(this.surface.settings[key] ? 'On' : 'Off')} ›`);
+      const replay = this.surface.replay;
+      if (replay?.actionOpen && replay.commands?.['replay-action']) {
+        panel.items.push(this.surface.t('Action'));
+        values.push(`‹ ${this.surface.t(replay.actionOpen() ? 'On' : 'Off')} ›`);
+      }
+      panel.itemValues = values;
       panel.status = undefined;
       panel.error = undefined;
       this.surface.requestRender();
@@ -282,6 +288,13 @@ export class TerminalSettingsDialog {
       const option = replayPlaybackOptions[panel.selected];
       const settings = this.surface.settings;
       if (option) settings[option.set](!settings[option.key]);
+      else if (panel.selected === replayPlaybackOptions.length) {
+        const toggle = this.surface.replay?.commands?.['replay-action'];
+        if (toggle) {
+          this.close();
+          toggle();
+        }
+      }
       return;
     }
     if (section === 'updates') {
@@ -372,8 +385,10 @@ export class TerminalSettingsDialog {
       panel.selected =
         (panel.selected + (key.name === 'up' ? -1 : 1) + panel.items.length) % panel.items.length;
       this.#refresh();
-    } else if (['left', 'right', 'return', 'enter', 'space'].includes(key.name))
+    } else if (['left', 'right', 'return', 'enter', 'space'].includes(key.name)) {
       this.#change(key.name === 'left' ? -1 : 1);
+      if (!this.#panel) this.#closingKey = key.name;
+    }
     return true;
   }
   paste(text: string) {

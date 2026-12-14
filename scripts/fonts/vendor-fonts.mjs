@@ -12,6 +12,7 @@ import {
 } from "./nerd-font-catalog.mjs";
 import { buildNerdFontSubsets } from "./nerd-font-subsets.mjs";
 import { runPyftsubset } from "./fonttools.mjs";
+import { generateGlyphCoverage } from "./glyph-coverage.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
@@ -895,3 +896,6 @@ if (verifyOnly) {
   await vendorAssets();
   await verifyAssets();
 }
+await generateGlyphCoverage(verifyOnly, targetEntries
+  .filter(([id]) => id !== "app-ui")
+  .map(([, target]) => path.basename(target.outputRoot)));

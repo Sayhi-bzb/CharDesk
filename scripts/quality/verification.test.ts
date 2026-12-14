@@ -12,6 +12,13 @@ import {
 describe('verification task graph', () => {
   const projects = loadWorkspaceProjects()
 
+  it.each(['pr', 'full'])('runs the Replay suites under Bun in the root Node lane for %s', mode => {
+    const plan = createVerificationPlan(parseArguments(['--mode', mode, '--phase', 'root-node']),
+      { base: 'test', files: ['scripts/quality/replay-view.ts'] }, projects)
+    expect(plan.tasks.find(task => task.command === 'bun')?.args)
+      .toContain('scripts/quality/replay-view.test.ts')
+  })
+
   it('discovers the terminal test workspace declared by the root manifest', () => {
     expect(projects.find(project => project.name === '@chardesk/terminal-canvas-demo')?.root)
       .toBe('examples/terminal-canvas')

@@ -6,9 +6,9 @@ import { MAX_WRITE_UNITS, TachyonEffects, type WriteSweep } from './tachyonfx.ts
 import { activityBadges } from './activityBadges.ts';
 import { MutationPresentation } from './mutationPresentation.ts';
 import { ActivitySchedule } from './activitySchedule.ts';
-import { ACTIVITY_FRAMES_PER_SECOND, ACTIVITY_HIGHLIGHT_MS } from './activityTiming.ts';
+import { ACTIVITY_FRAMES_PER_SECOND, ACTIVITY_DURATION_UNIT_MS } from './activityTiming.ts';
 
-export type ActivityRegion = { bounds: CellRect; color: RGBA; observation?: true };
+export type ActivityRegion = { bounds: CellRect; color: RGBA; agentId?: string; observation?: true };
 export type ActivityLabel = { id: string; name: string; bounds: CellRect; color: RGBA };
 
 type Entry = {
@@ -96,7 +96,7 @@ export class TerminalActivityEffects {
     const time = this.surface.renderer.clock.now();
     const canAnimate = presentation?.active && presentation.units <= MAX_WRITE_UNITS;
     const { start, end } = this.#schedule.place(
-      event, time, presentation ? (canAnimate ? presentation.duration : 0) : ACTIVITY_HIGHLIGHT_MS
+      event, time, presentation ? (canAnimate ? presentation.duration : 0) : ACTIVITY_DURATION_UNIT_MS
     );
     const mutation = canAnimate
       ? {
@@ -213,8 +213,8 @@ export class TerminalActivityEffects {
       const { agent } = entry.event;
       const color = this.#agentColor(agent.id);
       for (const bounds of this.#feedbackRegions(entry)) {
-        if (entry.highlightUntil !== undefined) regions.push({ bounds, color, observation: true });
-        else if (intersectCellRects(bounds, viewport)) regions.push({ bounds, color });
+        if (entry.highlightUntil !== undefined) regions.push({ bounds, color, agentId: agent.id, observation: true });
+        else if (intersectCellRects(bounds, viewport)) regions.push({ bounds, color, agentId: agent.id });
       }
       if ((entry.mutation && this.surface.renderer.clock.now() >= entry.mutation.startedAt) || entry.highlightUntil !== undefined)
         labels.unshift({
@@ -271,7 +271,7 @@ export class TerminalActivityEffects {
     if (!this.#entries.includes(entry)) return;
     entry.mutation?.sweep?.dispose();
     entry.mutation = undefined;
-    entry.highlightUntil = this.surface.renderer.clock.now() + ACTIVITY_HIGHLIGHT_MS;
+    entry.highlightUntil = this.surface.renderer.clock.now() + ACTIVITY_DURATION_UNIT_MS;
     this.#idle();
     this.#scheduleExpiry();
     this.surface.requestRender();

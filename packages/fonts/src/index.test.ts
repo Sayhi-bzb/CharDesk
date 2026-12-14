@@ -156,6 +156,10 @@ describe("core font profile", () => {
       expect(resolveCharDeskFontCapability(glyph)).toBe("cell-glyph");
     }
     expect(resolveCharDeskFontCapability("∞")).toBe("symbol");
+    for (const glyph of ["①", "⑳", "⑴", "⒈", "⓪", "⓿", "❶", "➀", "➓"]) {
+      expect(resolveCharDeskFontCapability(glyph)).toBe("symbol");
+    }
+    expect(resolveCharDeskFontCapability("1")).toBe("display");
     expect(resolveCharDeskFontCapability("♥")).toBe("nerd");
     expect(resolveCharDeskFontCapability("♥️")).toBe("emoji");
     expect(resolveCharDeskFontCapability("👩🏽‍💻")).toBe("emoji");

@@ -8,11 +8,6 @@ export type CanvasViewportLayout = {
 
 export const TIMELINE_CHROME_ROWS = 2;
 
-export function replayHeaderActions(hasAction: boolean) {
-  const actions = ['settings', 'timeline', 'minimap', 'documents'] as const;
-  return hasAction ? [...actions, 'replay-action' as const] : actions;
-}
-
 export function nextDockFocus<Id>(ids: readonly Id[], focused: Id | undefined, active: Id, direction: number) {
   if (!ids.length) return;
   const current = focused === undefined ? -1 : ids.indexOf(focused);
@@ -37,6 +32,8 @@ export function layoutCanvasViewport(
 }
 
 
+export const replayHeaderActions = () => ['settings', 'timeline', 'minimap', 'documents'] as const;
+
 type HeaderItem<Id extends string> = { id: Id; label: string; width: number };
 
 export function layoutHeaderControls<Item extends HeaderItem<string>>(
@@ -44,7 +41,8 @@ export function layoutHeaderControls<Item extends HeaderItem<string>>(
   left: readonly Item[],
   right: readonly Item[],
   more: Item,
-  priority?: Item['id']
+  priority?: Item['id'],
+  priorityModes?: readonly Item['id'][]
 ) {
   const measure = (items: readonly Item[]) =>
     Math.max(0, items.reduce((sum, item) => sum + item.width + 1, 0) - 1);
@@ -58,7 +56,14 @@ export function layoutHeaderControls<Item extends HeaderItem<string>>(
     });
   };
   const compact = measure(left) + measure(right) + Number(right.length > 0) > width;
-  const modes = row(right, width - (compact ? more.width + 1 : 0));
+  const modeLimit = width - (compact ? more.width + 1 : 0);
+  const preferred = compact && priorityModes
+    ? new Set(row([
+        ...right.filter(item => priorityModes.includes(item.id)),
+        ...right.filter(item => !priorityModes.includes(item.id)),
+      ], modeLimit).map(item => item.id))
+    : undefined;
+  const modes = row(preferred ? right.filter(item => preferred.has(item.id)) : right, modeLimit);
   const rightStart = width - measure(modes);
   const first = left.find(item => item.id === priority);
   const actions = row(

@@ -1,13 +1,12 @@
 import { Worker } from 'node:worker_threads';
-import * as Y from 'yjs';
-import type { CanvasDocumentAddress } from '@chardesk/editor-core/canvasDocumentModel';
+import type * as Y from 'yjs';
+import type { CanvasDocumentAddress, CanvasDocumentDraft } from '@chardesk/editor-core/canvasDocumentModel';
 import type { TerminalCanvas } from './model.ts';
 import type { ContentProof, ContentVersion, SemanticContentId } from '@chardesk/editor-core/persistenceState';
 
 export type SerializationRequest = {
   id: number;
-  documentId: string;
-  update?: Uint8Array;
+  document?: CanvasDocumentDraft;
   source?: string;
   title: string;
 };
@@ -42,8 +41,9 @@ export class DocumentSerializer {
     ]);
     const cached = this.#cache.get(document);
     if (cached?.key === key) return cached.snapshot;
-    const update = Y.encodeStateAsUpdate(document);
-    const snapshot = this.#serialize(address.documentId, title, update).then((content) => ({
+    const draft = model.documents.getDocumentDraft(address.documentId);
+    if (!draft) return Promise.reject(new Error('Document is no longer open.'));
+    const snapshot = this.#serialize(title, draft).then((content) => ({
       ...proof,
       contentVersion,
       ...content,
@@ -57,9 +57,9 @@ export class DocumentSerializer {
   }
   identityForSource(source: string) {
     if (this.#disposed) return Promise.reject(new Error('Document serializer is closed.'));
-    return this.#serialize('baseline', '', undefined, source).then((content) => content.semanticId);
+    return this.#serialize('', undefined, source).then((content) => content.semanticId);
   }
-  #serialize(documentId: string, title: string, update?: Uint8Array, source?: string) {
+  #serialize(title: string, document?: CanvasDocumentDraft, source?: string) {
     if (!this.#worker) {
       const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
       const worker = new Worker(new URL(`./document-worker.${extension}`, import.meta.url));
@@ -88,7 +88,7 @@ export class DocumentSerializer {
     return new Promise<SerializedContent>((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
       try {
-        this.#worker!.postMessage({ id, documentId, title, update, source } satisfies SerializationRequest);
+        this.#worker!.postMessage({ id, title, document, source } satisfies SerializationRequest);
       } catch (error) {
         this.#pending.delete(id);
         if (!this.#pending.size) this.#worker!.unref();

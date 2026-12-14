@@ -204,3 +204,21 @@ it("nested Select owns the first Escape and outside dismissal", async () => {
   expect(open).toBe(false);
   pilot.dispose();
 });
+
+it.each([true, false])("activates the text inside a Dialog button with outside dismissal %s", async (outside) => {
+  const commands: string[] = [];
+  const pilot = createTestPilot({
+    viewport: { width: 48, height: 14 },
+    render: () => <Root><Dialog id="dialog" closeOnOutsideClick={outside}>
+      <DialogTitle>Sign in</DialogTitle>
+      <Button id="login"><Text id="label">Continue</Text></Button>
+    </Dialog></Root>,
+    onCommand(command) {
+      if (command.type === "activate" || command.type === "dismiss") commands.push(command.targetId);
+    },
+  });
+  const { x, y } = pilot.frame.scene.entries.get("label")!.layoutBounds;
+  await pilot.click({ x, y });
+  expect(commands).toEqual(["login"]);
+  pilot.dispose();
+});

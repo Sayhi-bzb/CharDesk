@@ -8,6 +8,17 @@ import {
 } from "./index.js";
 
 describe("Maple display font pack", () => {
+  it("uses actual coverage even outside the symbol class and falls back across weights", () => {
+    const { resolveGlyph, resolveCapability } = MAPLE_FONT_PROFILE;
+    expect(resolveCapability("ℵ")).toBe("display");
+    expect(resolveGlyph("ℵ", true)).toMatchObject({ family: "JuliaMono", bold: false, text: "ℵ" });
+    expect(resolveGlyph("A", true)).toMatchObject({ family: "Maple Mono NF CN", bold: true });
+    expect(resolveGlyph("①", false).files).toEqual(["fonts/assets/julia-mono/graphics.woff2"]);
+    expect(resolveGlyph("🧑‍💻", false)).toMatchObject({ family: "Noto Emoji", text: "🧑‍💻" });
+    expect(resolveGlyph("e\u0301", false)).toEqual(resolveGlyph("é", false));
+    expect(resolveGlyph("A\u{10ffff}", false)).toEqual(resolveGlyph("□", false));
+  });
+
   it("composes Maple display and CJK with independent core fallbacks", () => {
     expect(MAPLE_FONT_PROFILE.id).toBe("chardesk/maple-v6");
     expect(MAPLE_FONT_PROFILE.capabilities.display.families.regular).toBe(MAPLE_FONT_FAMILY);

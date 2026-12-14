@@ -128,6 +128,50 @@ test('Replay settings expose shortcuts and switch Canvas animations without chan
   }
 });
 
+test('Replay toggles Action from Playback settings and Enter without a header button', async () => {
+  let action = false;
+  let timeline = false;
+  const toggleAction = () => {
+    action = !action;
+    if (action) timeline = true;
+  };
+  const replay: NonNullable<CanvasSurface['replay']> = {
+    frame: () => ({ regions: [], labels: [], presentations: [] }),
+    toggleTimeline: () => { timeline = !timeline; },
+    timelineOpen: () => timeline,
+    actionOpen: () => action,
+    ownsInput: () => false,
+    commands: {
+      'replay-action': toggleAction,
+      get 'dock-activate'() { return timeline ? toggleAction : undefined; },
+    },
+  };
+  const f = await fixture(true, undefined, undefined, replay);
+  try {
+    const input = f.setup.mockInput;
+    f.surface.setTool('hand');
+    expect(f.surface.headerControls.map(control => control.id)).not.toContain('replay-action');
+    f.surface.activateDock('settings');
+    input.pressTab();
+    expect(f.surface.panel?.items.at(-1)).toBe('Action');
+    expect(f.surface.panel?.itemValues?.at(-1)).toBe('‹ Off ›');
+    input.pressArrow('up');
+    input.pressEnter();
+    expect(f.surface.panel).toBeNull();
+    expect(action).toBe(true);
+    expect(timeline).toBe(true);
+    f.surface.activateDock('settings');
+    expect(f.surface.panel?.itemValues?.at(-1)).toBe('‹ On ›');
+    await f.escape();
+    input.pressEnter();
+    expect(action).toBe(false);
+    input.pressEnter();
+    expect(action).toBe(true);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test('Theme preferences preview drafts, import local themes, and restore saved settings', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'chardesk-theme-settings-'));
   const path = join(directory, 'settings.json');

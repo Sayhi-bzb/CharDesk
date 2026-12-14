@@ -26,6 +26,8 @@ export type TerminalAction =
   | 'replay-calls'
   | 'replay-previous-action'
   | 'replay-next-action'
+  | 'replay-start'
+  | 'replay-end'
   | 'replay-timeline-help'
   | 'replay-go-live'
   | 'record-archive'
@@ -126,6 +128,8 @@ export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: Term
     'replay-calls': key(['c']),
     'replay-previous-action': key(['[']),
     'replay-next-action': key([']']),
+    'replay-start': key(replay ? ['Home'] : []),
+    'replay-end': key(replay ? ['End'] : []),
     'replay-timeline-help': key(['Shift+/'], '?'),
     'replay-go-live': key(['g']),
     'record-archive': key(['F4']),
@@ -214,7 +218,7 @@ export function createTerminalShortcuts(platform: NodeJS.Platform, policy?: Term
     anchors: key(['F9']),
     'add-anchor': key(['Shift+F9']),
     'close-document': primary('W'),
-    quit: key(['q', 'Ctrl+Q']),
+    quit: key(replay ? ['Ctrl+Q'] : ['q', 'Ctrl+Q']),
     focus: key(['F5']),
     origin: key(['Home']),
     'pan-left': key(['Alt+Left'], mac ? '⌥←' : 'Alt+←', true),

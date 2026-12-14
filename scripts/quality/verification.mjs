@@ -315,6 +315,10 @@ const runRootTests = (project, mode, changedFiles, shard, run, cell, cellOnlyQui
   args.push('--project', project, '--passWithNoTests')
   if (shard) args.push('--shard', shard)
   run(npxCommand, args, { label: `${project} tests${shard ? ` shard ${shard}` : ''}` })
+  if (project === 'node' && (mode !== 'quick' || changedFiles.some(file => file.startsWith('scripts/quality/replay-')))) {
+    const suites = globSync('scripts/quality/replay-*.test.ts', { cwd: repositoryRoot }).sort()
+    run('bun', ['test', '--tsconfig-override', 'packages/cli/tsconfig.json', ...suites], { label: 'Replay tests' })
+  }
 }
 
 const runBuild = (mode, projects, selected, buildRunner, target, run) => {

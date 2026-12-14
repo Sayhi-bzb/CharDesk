@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { normalizeCharDeskTextRenderProfile } from '@chardesk/chargraph/profile';
+import { CHARDESK_CONTENT_THEMES } from '@chardesk/rendering/theme';
 import { RGBA, createTextAttributes, type TerminalColors } from '@opentui/core';
 import { createTestRenderer } from '@opentui/core/testing';
 import { TerminalAppearanceRuntime } from './appearance.ts';
@@ -129,6 +131,25 @@ test('newer queries win even when older success or failure arrives last', async 
     } finally {
       old.resolve(palette());
       recent.resolve(palette());
+      appearance.dispose();
+    }
+  }
+});
+
+test('PNG uses a readable fallback theme without changing native screen colors', async () => {
+  for (const mode of ['dark', 'light', null] as const) {
+    const settings = new TerminalSettingsStore();
+    const appearance = new TerminalAppearanceRuntime(settings);
+    try {
+      appearance.connect({ mode: () => mode, read: async () => { throw new Error('no RGB'); } });
+      const { palette: png } = await appearance.capturePngPalette();
+      const theme = CHARDESK_CONTENT_THEMES[mode ?? 'light'];
+      expect(png.color).toBe(theme.foreground);
+      expect(png.background).toBe(theme.background);
+      expect(png.resolveColor?.('role:strong', 'foreground')).toBe(theme.accent);
+      expect(appearance.getSnapshot().colors.foreground.intent).toBe('default');
+      expect(appearance.getSnapshot().artifactPalette).toBeNull();
+    } finally {
       appearance.dispose();
     }
   }
@@ -391,7 +412,7 @@ test('OpenTUI recolors Light Markdown and pastes again using the new theme', asy
   }
 });
 
-test('existing Markdown returns to the native foreground when Automatic has no terminal palette', async () => {
+test('manual and Markdown attributes share theme overrides and native terminal fallbacks', async () => {
   const settings = new TerminalSettingsStore();
   settings.setRenderProfile({ canvasTheme: { kind: 'builtin', id: 'catppuccin-latte' } });
   const appearance = new TerminalAppearanceRuntime(settings);
@@ -406,7 +427,12 @@ test('existing Markdown returns to the native foreground when Automatic has no t
     model.viewport = { ...model.viewport, x: 0, y: 0 };
     await appearance.capture();
     expect(appearance.getSnapshot().palette).toBeNull();
-    await paste(model, 'Text **bold**');
+    await paste(model, 'Text **bold** *italic*');
+    model.apply({ rows: [{ y: 0, erase: [], spans: [{ x: 18, text: 'AB', color: '#000000' }] }] });
+    model.commands.pointAt({ x: 18, y: 0 });
+    model.commands.style({ kind: 'attributes', attributes: { bold: true } });
+    model.commands.pointAt({ x: 19, y: 0 });
+    model.commands.style({ kind: 'attributes', attributes: { italic: true } });
     model.apply({ rows: [{ y: 0, erase: [], spans: [{ x: 20, text: 'X', color: '#ca4832' }] }] });
     model.commands.pointAt({ x: 40, y: 0 });
     const saved = model.plane.materialize();
@@ -421,14 +447,39 @@ test('existing Markdown returns to the native foreground when Automatic has no t
     expect(saved.get('0,0')).toMatchObject({ color: '#4c4f69', foregroundRef: 'role:foreground' });
     await setup.renderOnce();
     expect(colorAt(0).toInts().slice(0, 3)).toEqual([76, 79, 105]);
+    expect(colorAt(18)).toEqual(colorAt(5));
+    expect(colorAt(19)).toEqual(colorAt(10));
+
+    const { features } = normalizeCharDeskTextRenderProfile({ features: {
+      'markdown.strong': { colorOverrides: { foreground: '#aa0055' } },
+      'markdown.emphasis': { colorOverrides: { foreground: '#009966' } },
+    } });
+    settings.setRenderProfile({ features });
+    await appearance.capture();
+    await setup.renderOnce();
+    expect(colorAt(18)).toEqual(colorAt(5));
+    expect(colorAt(18).toInts().slice(0, 3)).toEqual([170, 0, 85]);
+    expect(colorAt(19)).toEqual(colorAt(10));
+    expect(colorAt(19).toInts().slice(0, 3)).toEqual([0, 153, 102]);
 
     settings.setRenderProfile({ canvasTheme: { kind: 'auto' } });
     await appearance.capture();
     await setup.renderOnce();
     expect(colorAt(0).intent).toBe('default');
+    expect(colorAt(18).toInts().slice(0, 3)).toEqual([170, 0, 85]);
+    settings.setRenderProfile({ features: {} });
+    await appearance.capture();
+    await setup.renderOnce();
     expect(colorAt(5)).toEqual(RGBA.fromIndex(4));
+    expect(colorAt(18)).toEqual(RGBA.fromIndex(4));
     expect(colorAt(20).toInts().slice(0, 3)).toEqual([202, 72, 50]);
     expect(model.plane.materialize()).toEqual(saved);
+
+    model.commands.pointAt({ x: 5, y: 0 });
+    model.commands.style({ kind: 'attributes', attributes: { bold: false } });
+    model.commands.pointAt({ x: 40, y: 0 });
+    await setup.renderOnce();
+    expect(colorAt(5)).toEqual(colorAt(0));
 
     model.cursor = { x: 25, y: 0 };
     await paste(model, '**new**');

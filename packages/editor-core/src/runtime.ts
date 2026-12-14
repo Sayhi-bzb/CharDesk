@@ -149,6 +149,17 @@ export class FreeformEditorSession {
   #erasePoints: CellPoint[] = [];
   #drawingPatch: CellPlanePatch | null = null;
   #drawingProjection: ReturnType<typeof createProjectedSource> | null = null;
+  #editIntent?: { kind: 'paste' } | { kind: 'typing'; from: CellPoint; to: CellPoint };
+  get editIntent() { return this.#editIntent; }
+  #withEditIntent(intent: NonNullable<FreeformEditorSession['editIntent']>, apply: () => void) {
+    const previous = this.#editIntent;
+    this.#editIntent = intent;
+    try {
+      apply();
+    } finally {
+      this.#editIntent = previous;
+    }
+  }
   get drawingSettings(): Readonly<DrawingSettings> {
     return { ...this.#drawing };
   }
@@ -637,14 +648,14 @@ export class FreeformEditorSession {
       at ?? (this.inserting ? this.cursor : (this.selectionAreas[0]?.start ?? this.cursor));
     const plan = prepareCanvasRowsWrite(origin, rows, 'replace');
     if (!plan.bounds) return;
-    this.apply(
+    this.#withEditIntent({ kind: 'paste' }, () => this.apply(
       plan.patch,
       undefined,
       anchorSeeds.map((seed) => ({
         ...seed,
         point: { x: seed.point.x + origin.x, y: seed.point.y + origin.y },
       }))
-    );
+    ));
     this.#interaction = createStaticGridState(origin);
     this.#lastTyped = null;
     if (selectResult) {
@@ -862,14 +873,17 @@ export class FreeformEditorSession {
     return JSON.stringify([this.documents.getActiveAddress(), this.#inspectionEpoch, this.plane.getRevision()]);
   }
 
-  setInspectionFrame(frame?: CanvasInspectionFrame) {
+  setInspectionFrame(frame?: CanvasInspectionFrame, preserveSelection = false) {
     this.#run(() => {
-      const preservePan = frame && this.#inspectionFrame && this.gestureState.type === 'panning';
-      if (!preservePan) this.cancelInteraction();
+      const gesture = this.gestureState.type;
+      const refresh = frame && this.#inspectionFrame;
+      const preserve = refresh && preserveSelection && (gesture === 'selecting' || gesture === 'idle');
+      const preservePan = refresh && gesture === 'panning';
+      if (!preserve && !preservePan) this.cancelInteraction();
       this.cancelPendingPaste();
       this.#inspectionFrame = frame;
       this.#inspectionEpoch++;
-      this.#interaction = createStaticGridState();
+      if (!preserve) this.#interaction = createStaticGridState();
       if (preservePan) {
         this.#savedInteraction = null;
         this.#savedTyping = null;
@@ -1495,7 +1509,6 @@ export class FreeformEditorSession {
         foregroundMode: 'theme' as const,
       })),
     }));
-    this.apply(prepareCanvasRowsWrite({ x: 0, y: 0 }, rows, 'replace').patch);
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
     const last = lines.at(-1)!;
     const advanced = advanceStaticGridTextInput({
@@ -1505,6 +1518,8 @@ export class FreeformEditorSession {
       },
       graphemes: segmentGraphemes(text).map(({ segment }) => segment),
     });
+    this.#withEditIntent({ kind: 'typing', from: origin, to: advanced.session.nextCell },
+      () => this.apply(prepareCanvasRowsWrite({ x: 0, y: 0 }, rows, 'replace').patch));
     this.#interaction = { mode: 'text-edit', session: advanced.session };
     const lastGrapheme = segmentGraphemes(last).at(-1)?.segment;
     this.#lastTyped =

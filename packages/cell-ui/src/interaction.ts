@@ -568,7 +568,7 @@ export const commandForInput = (
     const onComboboxAnchor = !!comboboxAnchor && comboboxAnchor.parentId === dismissable?.parentId;
     if (dismissable) {
       const inside = onComboboxAnchor || (!!hit && isDescendantOf(frame.tree, hit, dismissable.id)
-        && (dismissable.kind !== "overlay"
+        && (dismissable.kind !== "overlay" || !!dismissable.dialog
           || (hit !== dismissable.id && isActionableKind(frame.tree.nodes.get(hit)?.kind ?? "root"))));
       const effect = outsideOverlayEffect(inside, dismissable);
       if (effect === "dismiss" || effect === "dismiss-and-block") {

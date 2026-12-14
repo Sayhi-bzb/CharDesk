@@ -181,8 +181,8 @@ changes the document path, selection, history or saved baseline. Existing paths
 Canvas TXT/ANSI/PNG export the active page; Canvas CharDesk preserves the full
 native document. Selection exports preserve coordinates and complete wide glyphs,
 exclude content in range holes, and include only selected text anchors in native
-files. PNG excludes canvas UI, uses the bundled export font and terminal RGB
-colors, and reports unavailable colors or excessive size. Empty documents can
+files. PNG excludes canvas UI, uses the bundled export font and
+[snapshot colors](#terminal-appearance), and reports excessive size. Empty documents can
 export text/native files; an empty canvas has no PNG. The shared
 [preparation contract](../../packages/editor-core/README.md#export-preparation)
 owns budgets and range policies; [native dialog/file tests](src/export.test.ts)
@@ -220,8 +220,7 @@ and Undo/Redo remain keyboard commands. Opening links remains the [terminal gest
 ANSI uses the shared clipboard formatter. PNG copies an image through the native
 [Arboard binding](https://github.com/Brooooooklyn/Clipboard), using the shared Canvas
 cell renderer and bundled Web font subsets. It includes only the selected graphemes,
-with one-cell padding and no cursor, range decoration or grid. Raster colors are
-queried from the terminal; an unavailable palette reports failure. PNG clipboard
+with one-cell padding and no cursor, range decoration or grid. PNG clipboard
 copy is disabled for remote/WSL sessions; text copy retains its terminal fallback.
 
 [`contextMenu.ts`](src/contextMenu.ts) owns transient target/focus/layout state;
@@ -563,8 +562,9 @@ their colors. Template previews follow appearance until placement; insertion
 materializes that preview's colors in one undoable write. Markdown retains theme references and follows the active theme. Authored RGB
 keeps its stored color.
 
-PNG captures resolved terminal foreground/background and checks the appearance
-revision before clipboard delivery. Unavailable RGB fails explicitly. Appearance
+PNG copy and export use the active canvas or terminal colors. Missing RGB values
+use the matching CharDesk light or dark theme, with light as the default when
+the mode is unknown. Copy checks the appearance revision before delivery. Appearance
 state, queries and refreshes never modify document, selection, history or saved
 preferences; Settings saves only user choices. Opt-in input traces record appearance
 revision/mode/status, without palette values or OSC payloads.

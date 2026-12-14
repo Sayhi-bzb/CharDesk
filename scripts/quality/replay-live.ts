@@ -4,8 +4,9 @@ import { StringDecoder } from 'node:string_decoder';
 import type { LocalSessions } from '../../packages/local-runtime/src/sessions.ts';
 import { atomicWrite } from '../../packages/local-runtime/src/storage.ts';
 import { checkLegacyReplayWriter, lockReplayWriter } from './replay-lock.ts';
+import type { ReplayEditConnection } from './replay-edit.ts';
 import {
-  decodeReplayActivity, encodeReplayActivity, readLiveManifest, removeReplayLiveFiles, REPLAY_ARCHIVE, REPLAY_EVENTS,
+  decodeReplayActivity, encodeReplayActivity, readLiveManifest, removeEmptyReplayDirectory, removeReplayLiveFiles, REPLAY_ARCHIVE, REPLAY_EVENTS,
   REPLAY_HEARTBEAT_MS, REPLAY_LIVE, REPLAY_STALE_MS, serializeRecording, shortAgentIds, withoutAgentFlags,
   type ManagedReplayRecording, type ReplayActivity, type ReplayCall, type ReplayRecording, type ReplayVersion,
 } from './replay-recording.ts';
@@ -19,7 +20,8 @@ type LiveBatch = {
 };
 
 export async function startLiveRecording(
-  directory: string, title: string, sessions: LocalSessions, canvasId: string, activities: ReplayActivity[]
+  directory: string, title: string, sessions: LocalSessions, canvasId: string, activities: ReplayActivity[],
+  edit?: ReplayEditConnection
 ) {
   await using setup = new AsyncDisposableStack();
   setup.use(lockReplayWriter(directory));
@@ -79,7 +81,7 @@ export async function startLiveRecording(
 
   await flush();
   await atomicWrite(join(directory, REPLAY_LIVE),
-    JSON.stringify({ schemaVersion: 1, startedAt, title, writerLock: true }) + '\n', undefined, 0o600, false);
+    JSON.stringify({ schemaVersion: 1, startedAt, title, writerLock: true, edit }) + '\n', undefined, 0o600, false);
 
   const timer = setInterval(() => {
     if (writing || failure) return;
@@ -113,6 +115,7 @@ export async function openLiveRecording(directory: string) {
     schemaVersion: 1, title: manifest.title, evidence: 'recorded', calls: [], versions: [], activities: [],
   };
   let seq = 0;
+  let activityRevision = 0;
   let at = manifest.startedAt;
   let offset = 0;
   let pending = '';
@@ -121,8 +124,10 @@ export async function openLiveRecording(directory: string) {
   const byCall = new Map<string, ReplayCall>();
   return {
     recording,
+    edit: manifest.edit,
     startedAt: manifest.startedAt,
     get at() { return at; },
+    get activityRevision() { return activityRevision; },
     close: () => log.close(),
     async archived() {
       try { return (await stat(join(directory, REPLAY_ARCHIVE))).isFile(); }
@@ -132,7 +137,7 @@ export async function openLiveRecording(directory: string) {
       }
     },
     async refresh(signal?: AbortSignal) {
-      const changed: ReplayCall[] = [];
+      const changed = new Set<ReplayCall>();
       const limit = (await log.stat()).size;
       while (offset < limit) {
         signal?.throwIfAborted();
@@ -153,11 +158,13 @@ export async function openLiveRecording(directory: string) {
           }
           for (const update of batch.calls) {
             const previous = byCall.get(update.id);
-            if (previous) Object.assign(previous, update);
-            else {
+            if (previous) {
+              Object.assign(previous, update);
+              changed.add(previous);
+            } else {
               byCall.set(update.id, update);
               recording.calls.push(update);
-              changed.push(update);
+              changed.add(update);
             }
           }
           for (const encoded of batch.activities) {
@@ -166,11 +173,13 @@ export async function openLiveRecording(directory: string) {
             const call = byCall.get(String(activity.activityId));
             if (call) call.bounds = activity.event.bounds;
           }
+          if (batch.calls.length || batch.activities.length || batch.versions.some(version => version.actor.human))
+            activityRevision++;
           at = batch.at;
           seq = batch.seq;
         }
       }
-      return changed;
+      return [...changed];
     },
   };
 }
@@ -183,7 +192,8 @@ export async function manageInterruptedReplay(
   if (record.live !== 'interrupted') throw new Error('This recording is not interrupted.');
   signal?.throwIfAborted();
   const { directory } = record;
-  using lock = lockReplayWriter(directory);
+  using resources = new DisposableStack();
+  resources.use(lockReplayWriter(directory));
   const events = join(directory, REPLAY_EVENTS);
   const path = join(directory, REPLAY_ARCHIVE);
   const changed = () => new Error('The recording has changed. Reopen Records and try again.');
@@ -223,4 +233,8 @@ export async function manageInterruptedReplay(
     }
   } else await beforeCommit();
   await removeReplayLiveFiles(directory);
+  if (action === 'delete') {
+    resources.dispose();
+    await removeEmptyReplayDirectory(directory);
+  }
 }

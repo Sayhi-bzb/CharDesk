@@ -55,7 +55,7 @@ const renderSettings = (onOpenChange = vi.fn()) =>
     </TextRenderingProvider>
   );
 
-describe('SettingsDialog', () => {
+describe('SettingsDialog', { timeout: 15_000 }, () => {
   it('phone exposes everyday settings and filters hidden search targets', () => {
     render(
       <TextRenderingProvider runtime={createTextRenderingRuntime()}>

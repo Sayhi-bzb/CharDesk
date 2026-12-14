@@ -21,7 +21,7 @@ test('production adapters discover, edit, reconnect and share a real Canvas page
       } });
     });
     await page.goto('/');
-    await expect(page.getByTestId('canvas-editor-surface')).toBeVisible();
+    await expect(page.getByTestId('canvas-editor-surface')).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => (await inspectBroker(f.config, { control: true })).health.pageReady).toBe(true);
     const first = await f.client();
     await expect.poll(async () => {

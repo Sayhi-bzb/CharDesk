@@ -5,7 +5,7 @@ import {
   gridChangesToCellPlaneOperation,
   type GridCell,
 } from '@chardesk/cell-plane';
-import { getGraphemeCellWidth, getTextCellWidth } from '@chardesk/protocol';
+import { getTextCellWidth } from '@chardesk/protocol';
 import { areJsonValuesEqual as equal } from '@chardesk/editor-core/equality';
 import type {
   CanvasDocumentDraft,
@@ -17,14 +17,15 @@ import {
   type MarkdownBlock,
 } from '@chardesk/editor-core/markdownBlocks';
 import type { AgentIdentity } from './agents.ts';
-import { historyPage as page, restoreSnapshot } from './historyProjection.ts';
-export { CanvasHistoryProjection, historySurface, replaySnapshot } from './historyProjection.ts';
+import { canvasHistoryChangeBounds, footprint, footprintBounds, historyPage as page, restoreSnapshot } from './historyProjection.ts';
+export { CanvasHistoryProjection, canvasHistoryChangeBounds, historySurface, replaySnapshot } from './historyProjection.ts';
 
 type CellChange = [key: string, before: GridCell | null, after: GridCell | null];
 type Metadata = Pick<CanvasPageDraft, 'anchors' | 'markdownBlocks'>;
 type Delta = { cells: CellChange[]; metadata?: { before: Metadata; after: Metadata } };
 export type HistoryActor = {
   agent?: AgentIdentity;
+  human?: { id: string; typingGroup?: string };
   action: string;
   reverts?: string;
   activityId?: number;
@@ -127,39 +128,8 @@ function delta(before: CanvasDocumentDraft | null, after: CanvasDocumentDraft): 
     : { cells, metadata: { before: oldMetadata, after: newMetadata } };
 }
 
-function footprint(cells: Delta['cells']) {
-  const result = new Set<string>();
-  for (const [key, before, after] of cells) {
-    result.add(key);
-    if (
-      (before && getGraphemeCellWidth(before.char) > 1) ||
-      (after && getGraphemeCellWidth(after.char) > 1)
-    ) {
-      const [x, y] = key.split(',').map(Number);
-      result.add(`${x! + 1},${y}`);
-    }
-  }
-  return result;
-}
-
-function footprintBounds(points: ReadonlySet<string>) {
-  if (!points.size) return null;
-  let left = Infinity,
-    top = Infinity,
-    right = -Infinity,
-    bottom = -Infinity;
-  for (const key of points) {
-    const [x, y] = key.split(',').map(Number) as [number, number];
-    left = Math.min(left, x);
-    top = Math.min(top, y);
-    right = Math.max(right, x);
-    bottom = Math.max(bottom, y);
-  }
-  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
-}
-
 function describe(row: HistoryRow, change = JSON.parse(row.changes) as Delta) {
-  const bounds = footprintBounds(footprint(change.cells));
+  const bounds = canvasHistoryChangeBounds(change);
   return {
     sequence: row.seq,
     version: row.version,

@@ -80,13 +80,34 @@ export function createActivityColorResolver<Ink>(adapter: ColorAdapter<Ink>, can
   const defaultBackground = paletteKnown ? lab(canvasBackground) : undefined;
   const backgrounds = new Map<string, Ink>();
   const inks = new Map<string, Ink>();
-  return (role: Ink, background: Ink, foreground: Ink) => {
-    if (!defaultBackground) return { background: role, foreground };
+  const mixtures = new Map<string, Ink>();
+  const mixedRoles = new Set<Ink>();
+  function layer(roles: readonly Ink[]) {
+    const newest = roles.at(-1);
+    if (roles.length < 2) return newest;
+    const key = roles.map(role => adapter.hex(role)).join('');
+    const cached = mixtures.get(key);
+    if (cached) return cached;
+    let [l, a, b] = lab(roles[0]!);
+    for (const role of roles.slice(1)) {
+      const [nextL, nextA, nextB] = lab(role);
+      l = l * 0.4 + nextL * 0.6;
+      a = a * 0.4 + nextA * 0.6;
+      b = b * 0.4 + nextB * 0.6;
+    }
+    const mixed = fromLab([l, a, b]);
+    mixtures.set(key, mixed);
+    mixedRoles.add(mixed);
+    return mixed;
+  }
+  function resolve(role: Ink, background: Ink, foreground: Ink) {
+    if (!defaultBackground && !mixedRoles.has(role))
+      return { background: role, foreground };
     const backgroundHex = adapter.hex(background);
     const backgroundKey = backgroundHex + adapter.hex(role);
     let fill = backgrounds.get(backgroundKey);
     if (!fill) {
-      fill = feedbackBackground(background, role, defaultBackground);
+      fill = defaultBackground ? feedbackBackground(background, role, defaultBackground) : role;
       backgrounds.set(backgroundKey, fill);
     }
     const inkHex = adapter.hex(foreground);
@@ -98,5 +119,6 @@ export function createActivityColorResolver<Ink>(adapter: ColorAdapter<Ink>, can
       inks.set(inkKey, ink);
     }
     return { background: fill, foreground: ink };
-  };
+  }
+  return Object.assign(resolve, { layer });
 }

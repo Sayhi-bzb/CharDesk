@@ -54,6 +54,8 @@ export function shortcutSections(
       action('replay-speed'),
       row('Seek or adjust zoom', keys('Left', 'Right')),
       row('Pan the ruler', keys('extend-Left', 'extend-Right')),
+      action('replay-start'),
+      action('replay-end'),
       action('replay-calls'),
       row('Previous or next action', keys('replay-previous-action', 'replay-next-action')),
       row('Action details', keys('dock-activate')),
