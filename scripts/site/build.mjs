@@ -25,6 +25,13 @@ for (const name of ["assets", "fonts", "data", "startup.css", "_headers"]) {
   });
 }
 await cp(builtHome, site, { recursive: true });
+for (const [directory, file] of [
+  ["great-wave", "great-wave-share.mp4"],
+  ["port-sol-native", "port-sol-native.mp4"],
+  ["ring-canyon", "ring-canyon.mp4"],
+]) {
+  await cp(path.join(root, "assets/videos", directory, file), path.join(site, "videos", file));
+}
 for (const name of ["docs", "chargraph"]) {
   execFileSync(process.execPath, [path.join(root, `scripts/${name}/merge-build.mjs`)], {
     cwd: root, stdio: "inherit",

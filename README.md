@@ -25,35 +25,25 @@ A fixed Unicode grid preserves position, box drawing gives it structure, and ANS
 
 Use the [CharDesk Skill](https://docs.chardesk.com/agents/skill/) for authoring guidance. Connect an agent to Web Canvas with [Local MCP](https://docs.chardesk.com/agents/connect/) or [WebMCP](https://docs.chardesk.com/agents/webmcp/). Use the [CLI](https://docs.chardesk.com/cli/) to read and edit local files or terminal sessions.
 
-### Multiple agents on one canvas
+## Video demos
 
-Assign agents different regions of the same canvas and review their edits together in place. [Agent workflow](https://docs.chardesk.com/agents/workflow/)
+### The Great Wave off Kanagawa · 00:55
 
-![Agents working in different regions of a canvas while The Great Wave off Kanagawa takes shape](assets/readme/great-wave-collaboration.png)
+[![Play the simulated collaboration on The Great Wave off Kanagawa](assets/readme/great-wave-collaboration.png)](https://chardesk.com/videos/great-wave-share.mp4)
 
-*The Great Wave off Kanagawa · Simulated collaboration demo.*
+[▶ Watch the video](https://chardesk.com/videos/great-wave-share.mp4) · Simulated agents draw outward from the center, revealing the wave and Mount Fuji. [Agent workflow](https://docs.chardesk.com/agents/workflow/)
 
-## Examples
+### Port Sol · 00:42
 
-[![Port Sol, a harbor scene built in CharDesk Terminal Canvas](assets/videos/port-sol-native/encoded-90.png)](assets/videos/port-sol-native/port-sol-native.mp4)
+[![Play the terminal recording of Port Sol](assets/videos/port-sol-native/encoded-90.png)](https://chardesk.com/videos/port-sol-native.mp4)
 
-**Port Sol** · [Terminal recording](assets/videos/port-sol-native/port-sol-native.mp4) · [Editable Canvas](assets/videos/port-sol-native/port-sol.chardesk)
+[▶ Watch the terminal recording](https://chardesk.com/videos/port-sol-native.mp4) · Watch streets, rooftops, and a harbor take shape in Terminal Canvas. [Editable Canvas](assets/videos/port-sol-native/port-sol.chardesk)
 
-[![A visual explanation of what a GPU does in one frame](apps/site/public/showcase/02-gpu-blackboard.zh-CN.png)](apps/site/showcase-sources/02-gpu-blackboard.zh-CN.md)
+### Ring Canyon · 00:18
 
-**Visual explanation** · [Source](apps/site/showcase-sources/02-gpu-blackboard.zh-CN.md)
+[![Play the simulated drawing of Ring Canyon](assets/videos/ring-canyon/readme-poster.png)](https://chardesk.com/videos/ring-canyon.mp4)
 
-[![An El Niño scientific figure](apps/site/public/showcase/03-el-nino-observatory.png)](apps/site/showcase-sources/03-el-nino-observatory.md)
-
-**Scientific figure** · [Source](apps/site/showcase-sources/03-el-nino-observatory.md)
-
-[![A story in three character-based slides](apps/site/public/showcase/04-story-slides.ja.png)](apps/site/showcase-sources/04-story-slides.ja.md)
-
-**Character slides** · [Source](apps/site/showcase-sources/04-story-slides.ja.md)
-
-[![A product interface sketch with ANSI styling and Nerd Font glyphs](apps/site/public/showcase/05-interface-console.png)](apps/site/showcase-sources/05-interface-console.md)
-
-**Interface sketch** · [Source](apps/site/showcase-sources/05-interface-console.md)
+[▶ Watch the video](https://chardesk.com/videos/ring-canyon.mp4) · 104 simulated agents extend their strokes from separate starting points until the canyon fills the canvas. [Editable Canvas](assets/videos/ring-canyon/ring-canyon.chardesk)
 
 [More examples](apps/site/showcase-sources/) · [Product home](https://chardesk.com/)
 

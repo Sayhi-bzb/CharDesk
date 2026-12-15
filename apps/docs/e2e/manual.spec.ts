@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { clickCellTarget } from '@chardesk/docs-ui/testing';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { clickCellTarget, ownerCells, readCellProbe } from '@chardesk/docs-ui/testing';
 
 const ready = (page: Page) => expect(page.locator('[data-cell-probe="manual-article"] canvas').first()).toBeVisible();
 const searchText = (page: Page) => page.locator('[data-cell-probe="manual-search"]').evaluate(node => (node as HTMLElement & { __chardeskCellProbeV5?: { text: string } }).__chardeskCellProbeV5?.text ?? '');
@@ -7,6 +7,20 @@ async function openSearch(page: Page) {
   await ready(page);
   await clickCellTarget(page.getByRole('button', { name: 'Search the manual', exact: true }));
   await expect(page.getByRole('textbox', { name: 'Search the manual' })).toBeVisible();
+}
+
+async function clickSearchResult(result: Locator) {
+  const page = result.page();
+  const surface = page.locator('[data-cell-probe="manual-search"]');
+  const id = await result.getAttribute('data-cell-semantic-id');
+  if (!id) throw new Error('Search result has no Cell owner.');
+  await page.locator('canvas[data-cell-overlay-root="manual-search-dialog"]').hover();
+  await expect.poll(async () => {
+    if (ownerCells(await readCellProbe(surface), id).length) return true;
+    await page.mouse.wheel(0, 160);
+    return false;
+  }, { intervals: [100] }).toBe(true);
+  await clickCellTarget(result);
 }
 
 test('the default page uses the portal header, navigation, contents and Cell article', async ({ page }) => {
@@ -50,7 +64,7 @@ for (const [query, title, href] of [
     await page.getByRole('textbox', { name: 'Search the manual' }).fill(query);
     const result = page.getByRole('link', { name: new RegExp(`^${title} ·`) }).first();
     await expect(result).toBeVisible();
-    await clickCellTarget(result);
+    await clickSearchResult(result);
     await expect.poll(() => new URL(page.url()).pathname).toBe(href);
     await ready(page);
     await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible();
@@ -148,7 +162,7 @@ test('Cell search finds an alias and navigates to the actual section', async ({ 
   await expect(page.getByRole('link', { name: /Sessions ·/ }).first()).toBeVisible();
   await search.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, isComposing: true })));
   await expect(page).toHaveURL(/\/$/);
-  await clickCellTarget(page.getByRole('link', { name: /Sessions ·/ }).first());
+  await clickSearchResult(page.getByRole('link', { name: /Sessions ·/ }).first());
   await expect(page).toHaveURL(/files\/sessions\/#/);
   await ready(page);
   await expect(page.getByRole('heading', { name: 'Sessions', exact: true, level: 1 })).toBeVisible();

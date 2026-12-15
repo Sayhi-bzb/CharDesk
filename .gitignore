@@ -29,7 +29,8 @@ proofshot-artifacts
 .tmp
 .font-sync-*
 /assets/videos/private
-/assets/videos/great-wave/
+/assets/videos/great-wave/*
+!/assets/videos/great-wave/great-wave-share.mp4
 /assets/videos/logo-agent-swarm/
 /assets/videos/ring-canyon/
 

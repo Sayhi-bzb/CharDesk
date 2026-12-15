@@ -56,4 +56,9 @@ await Promise.all([
   "showcase/01-shared-medium.png",
   "data/characters/manifest.json",
 ].map((name) => access(path.join(site, name))));
-console.log("Product home, legacy routes, and migration bridge verified");
+for (const file of ["README.md", "README.zh-CN.md"]) {
+  const markdown = await readFile(path.join(root, file), "utf8");
+  const videos = new Set(markdown.match(/https:\/\/chardesk\.com\/videos\/[\w-]+\.mp4/g));
+  for (const url of videos) await access(path.join(site, new URL(url).pathname));
+}
+console.log("Product home, README videos, legacy routes, and migration bridge verified");
