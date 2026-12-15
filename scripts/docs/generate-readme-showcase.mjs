@@ -34,7 +34,7 @@ try {
     const output = join(temporaryDirectory, `${example}.png`);
     const result = spawnSync(process.execPath, [
       cli,
-      "render",
+      "export",
       source,
       "-o",
       output,

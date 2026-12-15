@@ -48,24 +48,24 @@ const streams = (input: Uint8Array | string = '') => {
   };
 };
 
-describe('chardesk render command', () => {
+describe('chardesk file commands', () => {
   it('initializes one native document without overwriting it', async () => {
     const cwd = await temporaryDirectory();
     expect(
-      await runCli(['init', 'demo.chardesk', '--title', 'GPU Notes'], streams().value, cwd)
+      await runCli(['canvas', 'manage', 'create', 'demo.chardesk', '--title', 'GPU Notes'], streams().value, cwd)
     ).toBe(0);
     const source = await readFile(join(cwd, 'demo.chardesk'), 'utf8');
     expect(source).toContain('chardesk: document/v1');
     expect(source).toContain('mode: freeform');
     const conflict = streams();
-    expect(await runCli(['init', 'demo.chardesk'], conflict.value, cwd)).toBe(1);
-    expect(conflict.stderr()).toContain('init-conflict');
+    expect(await runCli(['canvas', 'manage', 'create', 'demo.chardesk'], conflict.value, cwd)).toBe(1);
+    expect(conflict.stderr()).toContain('create-conflict');
     expect(await readFile(join(cwd, 'demo.chardesk'), 'utf8')).toBe(source);
   });
 
   it('initializes a native slide deck', async () => {
     const cwd = await temporaryDirectory();
-    expect(await runCli(['init', 'deck.chardesk', '--mode', 'slide'], streams().value, cwd)).toBe(
+    expect(await runCli(['canvas', 'manage', 'create', 'deck.chardesk', '--mode', 'slide'], streams().value, cwd)).toBe(
       0
     );
     const source = await readFile(join(cwd, 'deck.chardesk'), 'utf8');
@@ -73,42 +73,17 @@ describe('chardesk render command', () => {
     expect(source).toContain('## Opening');
   });
 
-  it('parses the open command without accepting stdin or unrelated options', () => {
-    expect(
-      parseCliArguments([
-        'open',
-        'boards/demo',
-        '--port',
-        '7331',
-        '--no-browser',
-        '--foreground',
-        '--json',
-      ])
-    ).toEqual({
-      help: false,
-      command: {
-        kind: 'open',
-        input: 'boards/demo',
-        inputMode: 'auto',
-        json: true,
-        port: 7331,
-        browser: false,
-        foreground: true,
-      },
-    });
-    expect(() => parseCliArguments(['open', '-'])).toThrow('requires a file');
-    for (const removed of ['check', 'result', 'preview']) {
-      expect(() => parseCliArguments([removed, 'input.md'])).toThrow(
-        'must be init, inspect, open, status, close, or render'
-      );
-    }
+  it('rejects mixed Canvas targets and export options', () => {
+    expect(() => parseCliArguments(['canvas', 'read', '--source', '-', '--file', 'x'])).toThrow();
+    expect(() => parseCliArguments(['canvas', 'manage', 'create', 'x.chardesk', '--source', '-'])).toThrow();
+    expect(() => parseCliArguments(['export', 'x.md', '--source', '-', '-o', 'x.png'])).toThrow();
   });
 
   it('parses the stable first-version command contract', () => {
-    expect(parseCliArguments(['render', 'input.md', '-o', 'output.png', '--strict'])).toEqual({
+    expect(parseCliArguments(['export', 'input.md', '-o', 'output.png', '--strict'])).toEqual({
       help: false,
       command: {
-        kind: 'render',
+        kind: 'export',
         input: 'input.md',
         output: 'output.png',
         format: 'png',
@@ -122,27 +97,27 @@ describe('chardesk render command', () => {
   });
 
   it('infers render formats and parses inspect options', () => {
-    expect(parseCliArguments(['render', 'input.md', '-o', 'board.chardesk'])).toMatchObject({
-      command: { kind: 'render', format: 'chardesk' },
+    expect(parseCliArguments(['export', 'input.md', '-o', 'board.chardesk'])).toMatchObject({
+      command: { kind: 'export', format: 'chardesk' },
     });
-    expect(parseCliArguments(['render', 'input.md', '-o', '-', '--format', 'text'])).toMatchObject({
-      command: { kind: 'render', output: '-', format: 'text' },
+    expect(parseCliArguments(['export', 'input.md', '-o', '-', '--format', 'text'])).toMatchObject({
+      command: { kind: 'export', output: '-', format: 'text' },
     });
     expect(() =>
-      parseCliArguments(['render', 'input.md', '-o', '-', '--format', 'text', '--json'])
+      parseCliArguments(['export', 'input.md', '-o', '-', '--format', 'text', '--json'])
     ).toThrow('--json cannot be combined');
     expect(() =>
-      parseCliArguments(['render', 'input.md', '-o', 'output.txt', '--scale', '2'])
+      parseCliArguments(['export', 'input.md', '-o', 'output.txt', '--scale', '2'])
     ).toThrow('apply only to PNG');
     expect(() =>
-      parseCliArguments(['render', 'input.md', '-o', 'output.txt', '--no-ruler'])
-    ).toThrow('does not apply to render');
+      parseCliArguments(['export', 'input.md', '-o', 'output.txt', '--no-ruler'])
+    ).toThrow('does not apply to export');
     expect(
-      parseCliArguments(['inspect', 'input.chardesk', '--region', '2,3,40,20', '--no-ruler'])
+      parseCliArguments(['canvas', 'read', '--source', 'input.chardesk', '--region', '2,3,40,20', '--no-ruler'])
     ).toEqual({
       help: false,
       command: {
-        kind: 'inspect',
+        kind: 'read',
         input: 'input.chardesk',
         inputMode: 'auto',
         json: false,
@@ -152,22 +127,22 @@ describe('chardesk render command', () => {
         styles: false,
       },
     });
-    expect(() => parseCliArguments(['inspect', 'demo.chardesk', '--panel', 'details'])).toThrow(
+    expect(() => parseCliArguments(['canvas', 'read', '--source', 'demo.chardesk', '--panel', 'details'])).toThrow(
       'Unknown option'
     );
-    expect(parseCliArguments(['inspect', 'input.md', '--canvas'])).toMatchObject({
-      command: { kind: 'inspect', canvas: true },
+    expect(parseCliArguments(['canvas', 'read', '--source', 'input.md', '--canvas'])).toMatchObject({
+      command: { kind: 'read', canvas: true },
     });
-    expect(() => parseCliArguments(['inspect', '-', '--region', '1,2,0,4'])).toThrow(
+    expect(() => parseCliArguments(['canvas', 'read', '--source', '-', '--region', '1,2,0,4'])).toThrow(
       'positive safe integers'
     );
   });
 
   it('prints a bounded materialized grid inspect view without style controls', async () => {
     const io = streams('[31mA[0m \u754c\nCD');
-    expect(await runCli(['inspect', '-', '--input', 'chardesk'], io.value)).toBe(0);
+    expect(await runCli(['canvas', 'read', '--source', '-', '--input', 'chardesk'], io.value)).toBe(0);
 
-    expect(io.stdout()).toContain('inspect: valid');
+    expect(io.stdout()).toContain('read: valid');
     expect(io.stdout()).toContain('projection: canvas');
     expect(io.stdout()).toContain('grid: 4 cols × 2 rows');
     expect(io.stdout()).toContain('0 │ A 界');
@@ -179,7 +154,7 @@ describe('chardesk render command', () => {
   it('keeps retired layout boundaries in the inspect grid', async () => {
     const io = streams('aa\n|||\nbb');
     expect(
-      await runCli(['inspect', '-', '--input', 'chargraph', '--no-ruler', '--json'], io.value)
+      await runCli(['canvas', 'read', '--source', '-', '--input', 'chargraph', '--no-ruler', '--json'], io.value)
     ).toBe(0);
     expect(JSON.parse(io.stdout())).toMatchObject({
       projection: 'canvas',
@@ -191,14 +166,14 @@ describe('chardesk render command', () => {
 
   it('adds style evidence only when explicitly requested', async () => {
     const plain = streams('[31;1mStyled[0m plain');
-    expect(await runCli(['inspect', '-', '--input', 'chardesk', '--no-ruler'], plain.value)).toBe(
+    expect(await runCli(['canvas', 'read', '--source', '-', '--input', 'chardesk', '--no-ruler'], plain.value)).toBe(
       0
     );
     expect(plain.stdout()).not.toContain('styles:');
 
     const styled = streams('[31;1mStyled[0m plain');
     expect(
-      await runCli(['inspect', '-', '--input', 'chardesk', '--no-ruler', '--styles'], styled.value)
+      await runCli(['canvas', 'read', '--source', '-', '--input', 'chardesk', '--no-ruler', '--styles'], styled.value)
     ).toBe(0);
     expect(styled.stdout()).toContain('styles:\n  0:0-5{fg:#800000;bold}');
     expect(styled.stdout()).not.toContain('[31;1m');
@@ -208,7 +183,7 @@ describe('chardesk render command', () => {
     const region = streams('0123456789\nabcdefghij');
     expect(
       await runCli(
-        ['inspect', '-', '--input', 'chardesk', '--region', '5,1,4,1', '--no-ruler'],
+        ['canvas', 'read', '--source', '-', '--input', 'chardesk', '--region', '5,1,4,1', '--no-ruler'],
         region.value
       )
     ).toBe(0);
@@ -216,57 +191,29 @@ describe('chardesk render command', () => {
     expect(region.stdout()).toContain('\nfghi\n');
 
     const invalid = streams('```mermaid\nnot-a-diagram\n```');
-    expect(await runCli(['inspect', '-'], invalid.value)).toBe(1);
-    expect(invalid.stdout()).toContain('inspect: invalid');
+    expect(await runCli(['canvas', 'read', '--source', '-'], invalid.value)).toBe(1);
+    expect(invalid.stdout()).toContain('read: invalid');
     expect(invalid.stderr()).toContain('warning');
   });
 
-  it('migrates legacy source explicitly and retains the original', async () => {
+  it('rejects retired Blackboard input without writing a converted file', async () => {
     const cwd = await temporaryDirectory();
-    const board = join(cwd, 'gpu');
-    await mkdir(join(board, 'panels'), { recursive: true });
-    await writeFile(
-      join(board, 'blackboard.yaml'),
-      [
-        'chardesk: blackboard/v1',
-        'panels:',
-        '  left: { source: panels/left.panel }',
-        '  right: { source: panels/right.panel }',
-        'layout:',
-        '  areas: [[left, right]]',
-        '  gap: { column: 2, row: 0 }',
-      ].join('\n')
-    );
-    await writeFile(join(board, 'panels/left.panel'), '[31mGPU[0m');
-    await writeFile(join(board, 'panels/right.panel'), '\u663e卡');
-
+    await mkdir(join(cwd, 'gpu'));
+    await writeFile(join(cwd, 'gpu/blackboard.yaml'), 'chardesk: blackboard/v1');
     for (const input of ['gpu', 'gpu/blackboard.yaml']) {
       const io = streams();
-      expect(await runCli(['inspect', input, '--no-ruler'], io.value, cwd)).toBe(1);
+      expect(await runCli(['canvas', 'read', '--source', input], io.value, cwd)).toBe(1);
       expect(io.stderr()).toContain('retired-format');
+      expect(io.stderr()).not.toContain('migrate');
     }
-
-    expect(await runCli(['migrate', 'gpu', '--output', 'gpu.chardesk'], streams().value, cwd)).toBe(
-      0
-    );
-    const styled = streams();
-    expect(
-      await runCli(['inspect', 'gpu.chardesk', '--no-ruler', '--styles'], styled.value, cwd)
-    ).toBe(0);
-    expect(styled.stdout()).toContain('GPU  显卡');
-    expect(styled.stdout()).toContain('0:0-2{fg:#800000}');
-    const conflict = streams();
-    expect(await runCli(['migrate', 'gpu', '--output', 'gpu.chardesk'], conflict.value, cwd)).toBe(
-      1
-    );
-    expect(conflict.stderr()).toContain('migration-conflict');
-    expect(await readFile(join(board, 'panels/left.panel'), 'utf8')).toBe('[31mGPU[0m');
+    expect(await runCli(['migrate', 'gpu', '-o', 'gpu.chardesk'], streams().value, cwd)).toBe(2);
+    await expect(access(join(cwd, 'gpu.chardesk'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('renders stdin to an atomically replaceable PNG and reports JSON', async () => {
     const cwd = await temporaryDirectory();
     const io = streams('# Agent\n\n**Ready** 中文🙂');
-    const args = ['render', '-', '-o', 'result.png', '--json'];
+    const args = ['export', '-', '-o', 'result.png', '--json'];
 
     await expect(runCli(args, io.value, cwd)).resolves.toBe(0);
     await expect(runCli(args, streams('# Updated').value, cwd)).resolves.toBe(0);
@@ -287,7 +234,7 @@ describe('chardesk render command', () => {
     await writeFile(join(cwd, 'board.chardesk'), '[31mRed[0m', 'utf8');
     const board = streams();
     expect(
-      await runCli(['render', 'board.chardesk', '-o', 'board.png', '--json'], board.value, cwd)
+      await runCli(['export', 'board.chardesk', '-o', 'board.png', '--json'], board.value, cwd)
     ).toBe(0);
     expect(JSON.parse(board.stdout())).toMatchObject({ inputMode: 'chardesk' });
 
@@ -299,7 +246,7 @@ describe('chardesk render command', () => {
     const canonical = streams();
     expect(
       await runCli(
-        ['render', 'canonical.chardesk', '-o', 'canonical.txt', '--json'],
+        ['export', 'canonical.chardesk', '-o', 'canonical.txt', '--json'],
         canonical.value,
         cwd
       )
@@ -308,7 +255,7 @@ describe('chardesk render command', () => {
 
     const invalid = streams('```mermaid\nnot-a-diagram\n```');
     expect(
-      await runCli(['render', '-', '-o', 'invalid.png', '--strict', '--json'], invalid.value, cwd)
+      await runCli(['export', '-', '-o', 'invalid.png', '--strict', '--json'], invalid.value, cwd)
     ).toBe(1);
     expect(JSON.parse(invalid.stdout())).toMatchObject({ status: 'rejected' });
     await expect(access(join(cwd, 'invalid.png'))).rejects.toThrow();
@@ -319,7 +266,7 @@ describe('chardesk render command', () => {
       ['---', 'chardesk: document/v1', 'mode: slide', '---', '## Intro'].join('\n')
     );
 
-    expect(await runCli(['inspect', '-', '--input', 'chardesk', '--json'], io.value)).toBe(1);
+    expect(await runCli(['canvas', 'read', '--source', '-', '--input', 'chardesk', '--json'], io.value)).toBe(1);
     expect(JSON.parse(io.stdout())).toMatchObject({
       status: 'error',
       code: 'unsupported-document-mode',
@@ -334,7 +281,7 @@ describe('chardesk render command', () => {
       ['result.txt', 'Ready 界'],
     ] as const) {
       const io = streams('**Ready** 界');
-      expect(await runCli(['render', '-', '-o', filename, '--strict'], io.value, cwd)).toBe(0);
+      expect(await runCli(['export', '-', '-o', filename, '--strict'], io.value, cwd)).toBe(0);
       expect(await readFile(join(cwd, filename), 'utf8')).toContain(marker);
     }
     const source = await readFile(join(cwd, 'result.chardesk'), 'utf8');
@@ -347,7 +294,7 @@ describe('chardesk render command', () => {
 
     const stdout = streams('**Ready** 界');
     expect(
-      await runCli(['render', '-', '-o', '-', '--format', 'text', '--strict'], stdout.value, cwd)
+      await runCli(['export', '-', '-o', '-', '--format', 'text', '--strict'], stdout.value, cwd)
     ).toBe(0);
     expect(stdout.stdout()).toBe('Ready 界');
     expect(stdout.stderr()).toBe('');
@@ -355,11 +302,11 @@ describe('chardesk render command', () => {
 
   it('keeps usage and content failures on distinct exit codes', async () => {
     const usage = streams();
-    expect(await runCli(['render', 'input.md'], usage.value)).toBe(2);
+    expect(await runCli(['export', 'input.md'], usage.value)).toBe(2);
     expect(usage.stderr()).toContain('requires -o');
 
     const invalidUtf8 = streams(new Uint8Array([0xff]));
-    expect(await runCli(['render', '-', '-o', 'unused.png', '--json'], invalidUtf8.value)).toBe(1);
+    expect(await runCli(['export', '-', '-o', 'unused.png', '--json'], invalidUtf8.value)).toBe(1);
     expect(JSON.parse(invalidUtf8.stdout())).toMatchObject({
       status: 'error',
       code: 'invalid-utf8',
@@ -376,7 +323,7 @@ it('inspects the document/v2 format saved by the terminal runtime', async () => 
       serializeCanvasDocument(model.documents.getDocumentDraft()!, 'Terminal')
     );
     const output = streams();
-    expect(await runCli(['inspect', 'terminal.chardesk', '--json'], output.value, cwd)).toBe(0);
+    expect(await runCli(['canvas', 'read', '--source', 'terminal.chardesk', '--json'], output.value, cwd)).toBe(0);
     expect(output.stdout()).toContain('A🦀界');
   } finally {
     model.dispose();
@@ -394,7 +341,7 @@ it('renders styled document/v2 cells saved by the terminal runtime to PNG', asyn
     const output = streams();
     expect(
       await runCli(
-        ['render', 'styled.chardesk', '-o', 'styled.png', '--strict', '--json'],
+        ['export', 'styled.chardesk', '-o', 'styled.png', '--strict', '--json'],
         output.value,
         cwd
       )

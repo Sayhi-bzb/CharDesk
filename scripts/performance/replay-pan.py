@@ -18,7 +18,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INSPECTOR = ROOT / 'scripts/quality/replay-inspect.ts'
+INSPECTOR = ROOT / 'scripts/quality/replay-inspector.ts'
 WIDTH, HEIGHT = 132, 34
 MARKER = re.compile(rb'Z([A-P]{4})|z([a-p]{4})')
 ESCAPE = re.compile(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)')
@@ -40,6 +40,7 @@ def instrument(source, target):
         """let markerX: number | undefined;
 let markerUpper = false;
 renderer.addPostProcessFn((buffer) => {
+  if (!canvas.hasDocument) return;
   const x = model.viewport.x;
   if (x !== markerX) {
     markerUpper = !markerUpper;
@@ -51,6 +52,8 @@ renderer.addPostProcessFn((buffer) => {
     canvas.colors.foreground, canvas.colors.background);
 });""" + '\n' + marker,
     )
+    if 'export async function inspectReplay(' in source:
+        source += "\nawait inspectReplay({ run: process.argv[3] }, 'test-results/recordings');\n"
     target.write_text(source)
 
 
@@ -115,9 +118,9 @@ def drag(entry, recording, playing, initial_x, phase, timeline, interval, tsconf
         try:
             for _ in range(40):
                 pump(.2)
-                if current_x == initial_x and b'Simulated demo' in output:
+                if current_x == initial_x:
                     break
-            if current_x != initial_x or b'Simulated demo' not in output:
+            if current_x != initial_x:
                 visible = ESCAPE.sub(b'\n', output).decode(errors='replace')
                 raise RuntimeError(f'Replay failed to open at {initial_x}, received {current_x}\n{visible[-2500:]}')
             pump(phase)

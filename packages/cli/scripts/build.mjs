@@ -1,32 +1,7 @@
 import { chmod, copyFile, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { build } from 'vite';
 
 await rm(new URL('../dist', import.meta.url), { recursive: true, force: true });
-const runtimeRoot = fileURLToPath(new URL('../dist/runtime', import.meta.url));
-await build({
-  configFile: fileURLToPath(new URL('../../../apps/canvas/vite.config.ts', import.meta.url)),
-  root: fileURLToPath(new URL('../../../apps/canvas', import.meta.url)),
-  publicDir: false,
-  base: './',
-  build: {
-    outDir: runtimeRoot,
-    emptyOutDir: true,
-    rollupOptions: {
-      input: fileURLToPath(new URL('../../../apps/canvas/index.html', import.meta.url)),
-    },
-  },
-});
-await Promise.all(
-  ['icon.svg', 'startup.css', 'startup-theme.js', 'startup-language.js'].map((name) =>
-    copyFile(
-      new URL(`../../../apps/canvas/public/${name}`, import.meta.url),
-      new URL(`../dist/runtime/${name}`, import.meta.url)
-    )
-  )
-);
-
 execFileSync(process.execPath, [new URL('./build-local.ts', import.meta.url).pathname], {
   stdio: 'inherit',
   env: { ...process.env, CHARDESK_RELEASE_BUILD: '1' },

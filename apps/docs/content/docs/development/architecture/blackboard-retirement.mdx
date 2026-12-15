@@ -10,7 +10,7 @@ description: Conversion and retention of legacy source-backed works.
 | Follow-up | Trace the migration compiler and verify the legacy import tests. |
 
 Blackboard authoring and file tools are retired. Freeform and native Slides own
-editable Cell content; local CLI previews remain file-backed and read-only.
+editable Cell content.
 
 ```text
 retained source ── migration compiler ── native .chardesk
@@ -38,9 +38,8 @@ Deploy the account migration endpoint before the browser that consumes it.
 
 ## Local files
 
-[CLI migration](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cli/README.md#retired-blackboard-input)
-converts explicitly and refuses existing output. Normal init creates a native file;
-normal inspect/open/render do not compile packages.
+The [CLI](https://github.com/Sayhi-bzb/CharDesk/blob/main/packages/cli/README.md#native-files)
+rejects legacy manifests and directories. Browser migration retains the private compiler.
 
 ## Authorities
 

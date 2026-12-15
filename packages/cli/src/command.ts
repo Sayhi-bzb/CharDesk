@@ -3,10 +3,9 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, resolve } from "node:path";
 import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { BlackboardPackageError } from "@chardesk/legacy-blackboard/errors";
 import { serializeCharDeskDocumentEnvelope } from "@chardesk/document";
-import { migrateBlackboardFile } from "./migrate.js";
-import { initializeCharDeskWorkspace } from "./init.js";
+import { fileCommand } from "./file-command.js";
+import { createCanvasFile } from "./create.js";
 import {
   CharDeskCliCommandError,
   decodeUtf8,
@@ -14,15 +13,6 @@ import {
   type CharDeskInputModeOption,
   type ResolvedCharDeskInput,
 } from "./input.js";
-import {
-  closeManagedSessions,
-  launchCharDeskOpenSession,
-  listManagedSessions,
-  openManagedSession,
-  serveManagedOpenSession,
-  startCharDeskOpenSession,
-  waitForOpenSession,
-} from "./open.js";
 import {
   CharDeskCliRenderError,
   compileInspectSource,
@@ -45,35 +35,15 @@ type CommonCommand = {
   json: boolean;
 };
 
-type InitCommand = {
-  kind: "init";
-  directory: string;
+type CreateCommand = {
+  kind: "create";
+  file: string;
   title?: string;
   mode: "freeform" | "slide";
 };
 
-type OpenCommand = CommonCommand & {
-  kind: "open";
-  port: number;
-  browser: boolean;
-  foreground: boolean;
-};
-
-type ServeCommand = CommonCommand & {
-  kind: "__serve";
-  port: number;
-  sessionFile: string;
-};
-
-type SessionCommand = {
-  kind: "status" | "close";
-  input?: string;
-  all: boolean;
-  json: boolean;
-};
-
 type RenderCommand = CommonCommand & {
-  kind: "render";
+  kind: "export";
   output: string;
   format: CharDeskCliOutputFormat;
   scale: number;
@@ -82,21 +52,14 @@ type RenderCommand = CommonCommand & {
 };
 
 type InspectCommand = CommonCommand & {
-  kind: "inspect";
+  kind: "read";
   canvas: boolean;
   region?: CharDeskInspectRegion;
   ruler: boolean;
   styles: boolean;
 };
 
-type CliCommand =
-  | { kind: "migrate"; input: string; output: string }
-  | InitCommand
-  | OpenCommand
-  | ServeCommand
-  | SessionCommand
-  | RenderCommand
-  | InspectCommand;
+type CliCommand = CreateCommand | RenderCommand | InspectCommand;
 
 type CliOutput = Pick<Writable, "write">;
 
@@ -119,29 +82,24 @@ const CLI_USAGE = [
   "  chardesk                         Open the terminal Canvas (Bun required)",
   "  chardesk tui [files.chardesk…]    Open the terminal Canvas",
   "  chardesk tui --stop [--workspace path]  Save and stop the running terminal Canvas",
+  "  chardesk replay [run-directory]   Browse recordings or open a replay",
+  "  chardesk replay record [options]  Record an isolated Canvas session",
+  "  chardesk replay demo [options]    Record a live scripted demo",
   "  chardesk canvas <operation> [--file path | --session id] --json",
+  "    Operations: manage, read, search, write, fill, erase, code, history",
   '    Undo the latest edit: send {"action":"undo","operationId":"…"} to canvas history.',
   "    Agent identity: --agent <id> [--agent-name <name>] or CHARDESK_AGENT_ID",
-  "  chardesk init <file.chardesk> [--mode <freeform|slide>] [--title <title>]",
-  "  chardesk migrate <blackboard.yaml|directory> --output <file.chardesk>",
-  "  chardesk inspect <input|-> [options]",
-  "  chardesk open <input> [options]",
-  "  chardesk status [input] [--json]",
-  "  chardesk close [input|--all] [--json]",
-  "  chardesk render <input|-> -o <output|-> [options]",
+  "  chardesk canvas manage create <file.chardesk> [--mode freeform|slide] [--title <title>]",
+  "  chardesk canvas read --source <input|-> [options]",
+  "  chardesk export <input|-> -o <output|-> [options]",
   "",
   "Options:",
-  "      --title <title>                 Workspace title for init",
-  "      --mode <freeform|slide>       Workspace mode for init",
-  "      --port <0..65535>               Local open port (default: random)",
-  "      --no-browser                    Print the open URL without launching it",
-  "      --foreground                    Keep the local Canvas attached to this process",
-  "  -o, --output <path|->              Render output (required)",
+  "  -o, --output <path|->              Export output (required)",
   "      --format <png|chardesk|ansi|text>",
   "      --input <auto|chargraph|chardesk>",
   "      --region <x,y,columns,rows>      Inspect Canvas region (implies --canvas)",
   "      --canvas                        Inspect the spatial Canvas projection",
-  "      --no-ruler                      Hide inspect coordinates",
+  "      --no-ruler                      Hide grid coordinates",
   "      --styles                        Include materialized style evidence",
   "      --scale <1..4>                  PNG raster scale (default: 2)",
   "      --padding <0..256>              PNG logical padding (default: 16)",
@@ -169,11 +127,7 @@ const parseRawArguments = (args: readonly string[]) => parseArgs({
     help: { type: "boolean", short: "h", default: false },
     title: { type: "string" },
     mode: { type: "string" },
-    port: { type: "string" },
-    "no-browser": { type: "boolean", default: false },
-    foreground: { type: "boolean", default: false },
-    "session-file": { type: "string" },
-    all: { type: "boolean", default: false },
+    source: { type: "string" },
   },
 });
 
@@ -201,16 +155,6 @@ const parseInputMode = (value: string | undefined): CharDeskInputModeOption => {
     throw new CliUsageError("--input must be auto, chargraph, or chardesk.");
   }
   return inputMode as CharDeskInputModeOption;
-};
-
-const parsePort = (value: string | undefined) => {
-  if (value === undefined) return 0;
-  if (!/^\d+$/u.test(value)) throw new CliUsageError("--port must be an integer.");
-  const port = Number(value);
-  if (!Number.isSafeInteger(port) || port < 0 || port > 65_535) {
-    throw new CliUsageError("--port must be from 0 through 65535.");
-  }
-  return port;
 };
 
 const parseRegion = (value: string | undefined): CharDeskInspectRegion | undefined => {
@@ -250,7 +194,7 @@ const parseOutputFormat = (
     return value as CharDeskCliOutputFormat;
   }
   if (output === "-") {
-    throw new CliUsageError("rendering to stdout requires --format.");
+    throw new CliUsageError("Exporting to stdout requires --format.");
   }
   const format = FORMAT_BY_EXTENSION[extname(output).toLowerCase()];
   if (!format) {
@@ -264,20 +208,24 @@ const parseOutputFormat = (
 export const parseCliArguments = (
   args: readonly string[]
 ): { help: true } | { help: false; command: CliCommand } => {
+  const route = fileCommand(args);
+  if (!route) {
+    if (args[0] === "--help" || args[0] === "-h" ||
+        (args[0] === "canvas" && (args.length === 1 || args.includes("--help") || args.includes("-h"))))
+      return { help: true };
+    throw new CliUsageError("Expected tui, replay, canvas, or export.");
+  }
+  const { kind } = route;
   let parsed: ReturnType<typeof parseRawArguments>;
   try {
-    parsed = parseRawArguments(args);
+    parsed = parseRawArguments(route.args);
   } catch (error) {
     throw new CliUsageError(error instanceof Error ? error.message : "Invalid arguments.");
   }
   if (parsed.values.help) return { help: true };
-  const [kind, input, ...extra] = parsed.positionals;
-  const kinds = [
-    "init", "migrate", "inspect", "open", "status", "close", "render", "__serve",
-  ] as const;
-  if (!kinds.includes(kind as typeof kinds[number])) {
-    throw new CliUsageError("The first argument must be init, inspect, open, status, close, or render.");
-  }
+  const input = kind === "read" ? parsed.values.source : parsed.positionals[0];
+  if (!input || parsed.positionals.length !== (kind === "read" ? 0 : 1))
+    throw new CliUsageError(kind === "read" ? "Specify one --source <input|->." : `${kind} requires exactly one input.`);
   const usedOptions = Object.entries(parsed.values).flatMap(([name, value]) =>
     name === "help" || value === undefined || value === false ? [] : [name]
   );
@@ -285,28 +233,7 @@ export const parseCliArguments = (
     const unexpected = usedOptions.find((name) => !names.includes(name));
     if (unexpected) throw new CliUsageError(`--${unexpected} does not apply to ${kind}.`);
   };
-  if (kind === "status" || kind === "close") {
-    if (extra.length > 0) throw new CliUsageError(`${kind} accepts at most one input.`);
-    allow("json", ...(kind === "close" ? ["all"] : []));
-    if (kind === "status" && parsed.values.all) throw new CliUsageError("--all applies only to close.");
-    if (kind === "close" && parsed.values.all && input) {
-      throw new CliUsageError("close accepts either an input or --all, not both.");
-    }
-    if (kind === "close" && !parsed.values.all && !input) {
-      throw new CliUsageError("close requires an input or --all.");
-    }
-    return {
-      help: false,
-      command: { kind, input, all: parsed.values.all ?? false, json: parsed.values.json ?? false },
-    };
-  }
-  if (!input || extra.length > 0) throw new CliUsageError(`${kind} requires exactly one input.`);
-  if (kind === "migrate") {
-    allow("output");
-    if (!parsed.values.output) throw new CliUsageError("migrate requires --output <file.chardesk>.");
-    return { help: false, command: { kind, input, output: parsed.values.output } };
-  }
-  if (kind === "init") {
+  if (kind === "create") {
     allow("title", "mode");
     const mode = parsed.values.mode ?? "freeform";
     if (mode !== "freeform" && mode !== "slide") {
@@ -316,24 +243,9 @@ export const parseCliArguments = (
       help: false,
       command: {
         kind,
-        directory: input,
+        file: input,
         mode,
         ...(parsed.values.title ? { title: parsed.values.title } : {}),
-      },
-    };
-  }
-  if (kind === "__serve") {
-    allow("input", "port", "session-file");
-    if (!parsed.values["session-file"]) throw new CliUsageError("__serve requires --session-file.");
-    return {
-      help: false,
-      command: {
-        kind,
-        input,
-        inputMode: parseInputMode(parsed.values.input),
-        json: false,
-        port: parsePort(parsed.values.port),
-        sessionFile: parsed.values["session-file"],
       },
     };
   }
@@ -342,22 +254,8 @@ export const parseCliArguments = (
     inputMode: parseInputMode(parsed.values.input),
     json: parsed.values.json ?? false,
   };
-  if (kind === "open") {
-    allow("input", "port", "no-browser", "foreground", "json");
-    if (input === "-") throw new CliUsageError("open requires a file or directory path.");
-    return {
-      help: false,
-      command: {
-        kind,
-        ...common,
-        port: parsePort(parsed.values.port),
-        browser: !(parsed.values["no-browser"] ?? false),
-        foreground: parsed.values.foreground ?? false,
-      },
-    };
-  }
-  if (kind === "inspect") {
-    allow("input", "region", "canvas", "no-ruler", "styles", "json");
+  if (kind === "read") {
+    allow("source", "input", "region", "canvas", "no-ruler", "styles", "json");
     return {
       help: false,
       command: {
@@ -372,7 +270,7 @@ export const parseCliArguments = (
   }
   allow("input", "output", "format", "scale", "padding", "strict", "json");
   const output = parsed.values.output;
-  if (!output) throw new CliUsageError("render requires -o <output|->.");
+  if (!output) throw new CliUsageError("export requires -o <output|->.");
   const format = parseOutputFormat(output, parsed.values.format);
   if (output === "-" && format === "png") throw new CliUsageError("PNG output requires a file path.");
   if (output === "-" && parsed.values.json) {
@@ -384,7 +282,7 @@ export const parseCliArguments = (
   return {
     help: false,
     command: {
-      kind: "render",
+      kind: "export",
       ...common,
       output,
       format,
@@ -424,7 +322,6 @@ const errorCode = (error: unknown) => {
     error instanceof CharDeskCliCommandError
     || error instanceof CharDeskCliRenderError
     || error instanceof CharDeskCliRasterProcessError
-    || error instanceof BlackboardPackageError
   ) {
     return error.code;
   }
@@ -494,7 +391,6 @@ const runRender = async (
   }
   if (!command.json) {
     rendered.diagnostics.forEach((item) => streams.stderr.write(warning(item)));
-    input.warnings.forEach((item) => streams.stderr.write(`warning blackboard: ${item}\n`));
   }
   return 0;
 };
@@ -568,7 +464,6 @@ const runInspect = async (
     streams.stdout.write(`${output.join("\n")}\n`);
   }
   compiled.diagnostics.forEach((item) => streams.stderr.write(warning(item)));
-  input.warnings.forEach((item) => streams.stderr.write(`warning blackboard: ${item}\n`));
   return status === "valid" ? 0 : 1;
 };
 
@@ -591,110 +486,23 @@ export const runCli = async (
 
   const command = parsed.command;
   try {
-    if (command.kind === "migrate") {
-      const path = await migrateBlackboardFile(cwd, command.input, command.output);
-      streams.stdout.write(`${path}\n`);
-      return 0;
-    }
-    if (command.kind === "init") {
-      const root = await initializeCharDeskWorkspace({
+    if (command.kind === "create") {
+      const root = await createCanvasFile({
         cwd,
-        directory: command.directory,
+        file: command.file,
         title: command.title,
         mode: command.mode,
       });
       streams.stdout.write(`${root}\n`);
       return 0;
     }
-    if (command.kind === "open") {
-      const options = { request: command, cwd, port: command.port };
-      if (command.foreground) {
-        const session = await startCharDeskOpenSession(options);
-        const result = {
-          status: "opened",
-          input: command.input,
-          url: session.url,
-          runtimeReady: false,
-          watching: true,
-          foreground: true,
-        };
-        streams.stdout.write(command.json
-          ? `${JSON.stringify(result)}\n`
-          : command.browser
-            ? "Opened CharDesk. Source updates are live.\n"
-            : `${session.url}\n`);
-        if (command.browser) await launchCharDeskOpenSession(session);
-        await waitForOpenSession(session);
-        return 0;
-      }
-      const session = await openManagedSession({
-        options,
-        cliEntry: process.argv[1]!,
-        browser: command.browser,
-      });
-      if (command.json) {
-        const result = {
-          status: session.status,
-          input: session.input,
-          url: session.url,
-          runtimeReady: session.runtimeReady,
-          watching: true,
-          ...(session.fallbackOutput ? { fallbackOutput: session.fallbackOutput } : {}),
-          ...(session.message ? { message: session.message } : {}),
-        };
-        streams.stdout.write(`${JSON.stringify(result)}\n`);
-      }
-      else if (session.status === "fallback") {
-        streams.stdout.write(`${session.fallbackOutput}\n`);
-        streams.stderr.write(`${session.message}\n`);
-      } else if (!command.browser) streams.stdout.write(`${session.url}\n`);
-      else streams.stdout.write(
-        session.status === "reused"
-          ? "Reused CharDesk. Source updates are live.\n"
-          : "Opened CharDesk. Source updates are live.\n"
-      );
-      return 0;
-    }
-    if (command.kind === "__serve") {
-      return await serveManagedOpenSession({
-        options: { request: command, cwd, port: command.port },
-        sessionFile: command.sessionFile,
-      });
-    }
-    if (command.kind === "status") {
-      const sessions = await listManagedSessions(command.input, cwd);
-      if (command.json) {
-        const result = {
-          status: "ok",
-          sessions: sessions.map((session) => ({
-            input: session.input,
-            url: session.url,
-            runtimeReady: session.runtimeReady,
-            startedAt: session.startedAt,
-            idleExpiresAt: session.idleExpiresAt,
-          })),
-        };
-        streams.stdout.write(`${JSON.stringify(result)}\n`);
-      }
-      else if (sessions.length === 0) streams.stdout.write("No active CharDesk sessions.\n");
-      else sessions.forEach((session) => streams.stdout.write(`${session.input}\n${session.url}\n`));
-      return 0;
-    }
-    if (command.kind === "close") {
-      const closed = await closeManagedSessions(command.all ? undefined : command.input, cwd);
-      const result = { status: "closed", count: closed };
-      streams.stdout.write(command.json ? `${JSON.stringify(result)}\n` : `Closed ${closed} session(s).\n`);
-      return 0;
-    }
-    if (!("inputMode" in command)) throw new Error("Invalid CharDesk command state.");
     const input = await resolveCharDeskInput({
       request: command,
       cwd,
       stdin: streams.stdin,
     });
-    if (command.kind === "inspect") return await runInspect(command, input, streams);
-    if (command.kind === "render") return await runRender(command, input, streams, cwd);
-    throw new Error("Unhandled CharDesk command.");
+    if (command.kind === "read") return await runInspect(command, input, streams);
+    return await runRender(command, input, streams, cwd);
   } catch (error) {
     const result = {
       status: "error",

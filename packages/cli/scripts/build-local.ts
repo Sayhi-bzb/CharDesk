@@ -45,10 +45,6 @@ const result = await Bun.build({
       name: 'chardesk-workspace-sources',
       setup(build) {
         build.onResolve({ filter: /^(@chardesk\/|@\/)/ }, ({ path }) => {
-          if (path.startsWith('@chardesk/legacy-blackboard/'))
-            return {
-              path: resolve(root, 'packages/legacy-blackboard/src', path.split('/').at(-1) + '.ts'),
-            };
           const candidate =
             config.compilerOptions.paths[path]?.[0] ??
             Object.entries(config.compilerOptions.paths).flatMap(([key, values]) => {

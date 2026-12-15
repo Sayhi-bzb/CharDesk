@@ -22,14 +22,12 @@ For an Agent editing a browser canvas, choose [Local MCP](/agents/connect/) or
 Create a new native file:
 
 ```sh
-chardesk init diagram.chardesk --title "Diagram"
+chardesk canvas manage create diagram.chardesk --title "Diagram"
 ```
 
-The file starts empty; add content before inspecting or rendering it.
-`init` refuses an existing path. To edit the file by hand, run
-`chardesk tui diagram.chardesk`. To see a read-only browser preview, run
-`chardesk open diagram.chardesk`; that preview cannot save browser edits back to
-the file.
+This creates an empty Freeform canvas and refuses an existing path.
+Run `chardesk tui diagram.chardesk` to edit it. To create a Slide deck for the
+Web app, add `--mode slide` when creating the file.
 
 ## Read and write canvas content
 
@@ -73,11 +71,32 @@ preview's `baseVersion`. Use the same `requestId` when retrying an apply after
 an interrupted connection. The [Terminal History panel](/terminal/#view-a-past-version)
 offers the same workflow.
 
+## Record and replay a Canvas
+
+Run `chardesk replay` in an interactive terminal. Press **R** for Records,
+**T** for the timeline, or **F1** for shortcuts. To try it with scripted agents,
+run `chardesk replay demo --seconds 30` in a second terminal and select the live
+recording in Records.
+
+Start a recording with `chardesk replay record`. Give each agent the printed
+`CHARDESK_HOME` and Canvas file for its `chardesk canvas` commands, with a distinct
+`--agent` ID. Press Enter to finish, or set `--seconds` for unattended capture.
+Use `--initial <file>` to start from a copy of an existing Canvas.
+
+Recordings live in the CharDesk data directory under `recordings`. With
+`CHARDESK_HOME` set, this is `$CHARDESK_HOME/data/recordings`. To save elsewhere,
+use `chardesk replay record --out ./my-run` with a new directory. Open it with
+`chardesk replay ./my-run`, or browse a different library with
+`chardesk replay --root <directory>`.
+
 ## Inspect and export
 
+Use `--source` to inspect a saved file offline. Use `--file` above to read the
+current state from a running TUI. Export also reads the saved file.
+
 ```sh
-chardesk inspect diagram.chardesk
-chardesk render diagram.chardesk -o diagram.png
+chardesk canvas read --source diagram.chardesk
+chardesk export diagram.chardesk -o diagram.png
 ```
 
 Use PNG for viewing or sharing, `.chardesk` for continued editing, and ANSI or

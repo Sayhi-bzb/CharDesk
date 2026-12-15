@@ -2,7 +2,7 @@
   "name": "@chardesk/cli",
   "version": "0.8.1",
   "private": false,
-  "description": "Create, inspect, live-preview, and render work on the CharDesk Unicode canvas",
+  "description": "Edit, automate, replay, and export CharDesk Unicode canvases",
   "type": "module",
   "bin": {
     "chardesk": "dist/cli.js"
@@ -38,14 +38,12 @@
     "semver": "^7.8.6"
   },
   "devDependencies": {
-    "@chardesk/legacy-blackboard": "*",
     "@chardesk/chargraph": "*",
     "@chardesk/document": "*",
     "@chardesk/protocol": "*",
     "@chardesk/rendering": "*",
     "@types/node": "^24.10.4",
     "typescript": "~5.9.3",
-    "vite": "^8.2.0",
     "vitest": "^4.1.2",
     "@chardesk/local-runtime": "*",
     "@chardesk/terminal": "*",

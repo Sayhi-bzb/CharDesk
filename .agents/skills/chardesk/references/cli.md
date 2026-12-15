@@ -9,18 +9,14 @@ for JSON input, version checks, and safe retries. For browser Canvas and native
 Slides, use the [live Canvas workflow](live-canvas.md).
 
 ```sh
-npx -y @chardesk/cli init <name>.chardesk --title "<title>"
-npx -y @chardesk/cli inspect <file> --json
-npx -y @chardesk/cli open <file.chardesk>
-npx -y @chardesk/cli render <input> -o <output> --strict --json
+chardesk canvas manage create diagram.chardesk --title "Diagram"
+chardesk canvas read --source diagram.chardesk --json
+chardesk export diagram.chardesk -o diagram.png --strict --json
 ```
 
-`init` refuses existing files. `inspect` returns materialized text; use
-`--canvas`, `--region x,y,w,h`, or `--styles` for spatial or style evidence.
-
-`open` reuses a managed read-only preview and watches its file. `--no-browser`
-returns its URL. `render` produces PNG, `.chardesk`, ANSI, or text. Stdin works
-for `inspect` and `render`. No checkout or dev server is required.
+`canvas manage create` refuses existing files. Use `--source` for offline
+inspection of saved content with `--region x,y,w,h` or `--styles`.
+`export` produces PNG, `.chardesk`, ANSI, or text. Both accept `-` for stdin.
 
 Legacy files are outside normal authoring; do not create or edit them through
 the CLI workflow.

@@ -93,9 +93,6 @@
       ],
       "@chardesk/canvas-capabilities/*": [
         "packages/canvas-capabilities/src/*.ts"
-      ],
-      "@chardesk/legacy-blackboard/*": [
-        "packages/legacy-blackboard/src/*.ts"
       ]
     }
   },

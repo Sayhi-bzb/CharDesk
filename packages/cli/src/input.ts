@@ -15,10 +15,7 @@ export type CharDeskInputRequest = {
 
 export type ResolvedCharDeskInput = {
   source: string;
-  sourceName: string;
   inputMode: CharDeskCliInputMode;
-  warnings: string[];
-  dependencies: string[];
 };
 
 export class CharDeskCliCommandError extends Error {
@@ -95,21 +92,10 @@ export const resolveCharDeskInput = async ({
 }: {
   request: CharDeskInputRequest;
   cwd: string;
-  stdin?: AsyncIterable<Uint8Array | string>;
+  stdin: AsyncIterable<Uint8Array | string>;
 }): Promise<ResolvedCharDeskInput> => {
   if (request.input === '-') {
-    if (!stdin) {
-      throw new CharDeskCliCommandError(
-        'invalid-live-input',
-        'This command requires a file or directory path.'
-      );
-    }
-    return {
-      ...resolveDocumentInput(request, await readUtf8Stream(stdin)),
-      sourceName: 'stdin',
-      warnings: [],
-      dependencies: [],
-    };
+    return resolveDocumentInput(request, await readUtf8Stream(stdin));
   }
 
   const requested = resolve(cwd, request.input);
@@ -122,15 +108,10 @@ export const resolveCharDeskInput = async ({
   if (directory || basename(requested) === 'blackboard.yaml') {
     throw new CharDeskCliCommandError(
       'retired-format',
-      'Blackboard is retired. Run chardesk migrate <input> --output <file.chardesk> first.'
+      'Expected a .chardesk or CharGraph file. Blackboard packages are unsupported.'
     );
   }
 
   const source = decodeUtf8(await readFile(requested));
-  return {
-    ...resolveDocumentInput(request, source),
-    sourceName: basename(requested),
-    warnings: [],
-    dependencies: [requested],
-  };
+  return resolveDocumentInput(request, source);
 };

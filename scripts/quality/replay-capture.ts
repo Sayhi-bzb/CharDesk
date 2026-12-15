@@ -14,13 +14,14 @@ import {
   serializeRecording, type ReplayActivity,
 } from './replay-recording.ts';
 
-export async function openReplayCapture({ out, initial, prefix = 'replay-run.', exposeEndpoint = true }: {
+export async function openReplayCapture({ out, initial, library = REPLAY_LIBRARY, prefix = 'replay-run.', exposeEndpoint = true }: {
+  library?: string;
   out?: string;
   initial?: string;
   prefix?: string;
   exposeEndpoint?: boolean;
 } = {}) {
-  const base = out ? dirname(resolve(out)) : resolve(REPLAY_LIBRARY);
+  const base = out ? dirname(resolve(out)) : resolve(library);
   await mkdir(base, { recursive: true });
   const directory = out ? resolve(out) : await mkdtemp(join(base, prefix));
   if (out) await mkdir(directory);

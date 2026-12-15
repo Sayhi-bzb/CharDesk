@@ -1,6 +1,5 @@
 import { lstat, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { Glob } from 'bun';
 import type { CellPlaneOperation } from '@chardesk/cell-plane';
 import { historyActor, type CanvasReplayVersion, type HistoryActor } from '../../packages/local-runtime/src/canvasHistory.ts';
 import type { LocalSessions } from '../../packages/local-runtime/src/sessions.ts';
@@ -352,18 +351,18 @@ async function findRecordingArchives(roots: readonly string[], includeLegacy: bo
   const recordings = new Map<string, string | null>();
   for (const root of roots) {
     try {
-      for await (const path of new Glob(`*/${REPLAY_ARCHIVE}`).scan({ cwd: root, absolute: true }))
+      for await (const path of new Bun.Glob(`*/${REPLAY_ARCHIVE}`).scan({ cwd: root, absolute: true }))
         recordings.set(join(path, '..'), path);
-      for await (const path of new Glob(`*/${REPLAY_LIVE}`).scan({ cwd: root, absolute: true })) {
+      for await (const path of new Bun.Glob(`*/${REPLAY_LIVE}`).scan({ cwd: root, absolute: true })) {
         const directory = join(path, '..');
         if (!recordings.has(directory)) recordings.set(directory, path);
       }
       if (!includeLegacy) continue;
-      for await (const path of new Glob('**/evidence/tool-calls.jsonl').scan({ cwd: root, absolute: true })) {
+      for await (const path of new Bun.Glob('**/evidence/tool-calls.jsonl').scan({ cwd: root, absolute: true })) {
         const directory = join(path, '../..');
         if (!recordings.has(directory)) recordings.set(directory, null);
       }
-      for await (const path of new Glob(`**/replay/${REPLAY_ARCHIVE}`).scan({ cwd: root, absolute: true })) {
+      for await (const path of new Bun.Glob(`**/replay/${REPLAY_ARCHIVE}`).scan({ cwd: root, absolute: true })) {
         recordings.delete(join(path, '..'));
         const directory = join(path, '../..');
         recordings.set(directory, recordings.get(directory) ?? path);

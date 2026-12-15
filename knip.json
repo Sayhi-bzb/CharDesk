@@ -85,6 +85,7 @@
         "saxes",
         "shiki",
         "temml",
+        "yaml",
         "@opentui/core",
         "@napi-rs/clipboard",
         "@teddyzhu/clipboard",

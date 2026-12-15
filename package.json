@@ -53,6 +53,7 @@
     "check:agent-navigation": "node scripts/quality/run-agent-navigation-benchmark.mjs",
     "evals:excel": "uv run --no-project --with openpyxl==3.1.5 --with pyyaml==6.0.3 python scripts/quality/export-evaluations.py",
     "evals:render": "bun scripts/quality/render-terminal-cast.ts",
+    "evals:video": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-video.ts",
     "evals:import": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-import.ts",
     "evals:reconstruct": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-reconstruct.ts",
     "evals:recover": "bun --tsconfig-override packages/cli/tsconfig.json scripts/quality/replay-recover.ts",

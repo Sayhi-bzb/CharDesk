@@ -50,6 +50,7 @@ code_lines_analyzer.py
 .gitnexus
 
 # Local notes
+/animation-notes/
 /note/npm.md
 /.pi/chardesk-bridge.local.json
 /.pi/chardesk-bridge.local.json.credentials

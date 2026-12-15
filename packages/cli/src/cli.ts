@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-export {};
+import { fileCommand } from './file-command.js';
 declare const __CHARDESK_VERSION__: string;
 const version = typeof __CHARDESK_VERSION__ === 'undefined' ? 'development' : __CHARDESK_VERSION__;
 const args = process.argv.slice(2);
@@ -27,7 +27,11 @@ if (args[0] === '--version') {
       }
     }
   }
-} else if (args[0] === 'canvas') {
+} else if (args[0] === 'replay') {
+  const { runReplay } = await import('./replay.js');
+  process.exitCode = await runReplay(args.slice(1));
+} else if (args[0] === 'canvas' && args.length > 1 && !fileCommand(args) &&
+           !args.includes('--help') && !args.includes('-h')) {
   let usage = true;
   try {
     const { parseArgs } = await import('node:util');

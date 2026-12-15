@@ -72,6 +72,14 @@ To reconstruct Canvas history from an approved sequential trace, build the CLI w
 
 Use `npm run evals:recover -- --dry-run` to find action-only recordings with a sequential trace and a starting snapshot. Omit `--dry-run` to reconstruct and upgrade entries whose writes match the recorded bounds and cell counts. An exact `evidence/before.json` can supply a regional starting snapshot. DevTool labels that coverage, and the original tool log remains available under the run's evidence.
 
+## Export Replay video
+
+Run `npm run evals:video -- --run <recording-directory>` to export a Canvas history as `replay.mp4`. If you have local archives under `animation-notes/case/`, use `--case <id>` or `--all` instead of `--run`. These archives are excluded from Git. Case exports use the case ID as the filename. Successful exports replace the same file under `test-results/animation-notes/video/` or `--out <directory>`.
+
+The [exporter](../scripts/quality/replay-video.ts) samples the Replay Canvas with Agent animations and labels, excluding controls and Timeline. It keeps the recorded viewport when present. Otherwise it fits the historical cells with a two-cell margin. It uses Maple Mono NL NF CN Regular from the macOS user font directory when available. Supply `--font <file>` to override it.
+
+Provide FFmpeg on PATH, via `FFMPEG`, or with `--ffmpeg <path>`. The default is H.264 at CRF 24. Use `--codec hevc` for HEVC at CRF 28. Both use variable frame rate and sample at 24 fps before duplicate removal. Override with `--crf` and `--fps`. Keep the recording as evidence. The silent MP4 reflects the current renderer.
+
 ## Render an existing terminal cast
 
 Run `npm run evals:render -- <terminal.cast>` to render an existing asciicast v2 or v3 file. The command uses the recorded terminal grid and event timing. It uses the palette in the cast header when available and records when the renderer supplies its default palette. It produces `render/terminal.mp4` and `render/manifest.json` alongside the recording. Use `--out` for a different directory. The manifest records the input hash, fonts, tool versions, and video verification.

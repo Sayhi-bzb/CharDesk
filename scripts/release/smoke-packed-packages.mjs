@@ -121,24 +121,8 @@ try {
   ))) {
     throw new Error("Packed CLI did not include its changelog");
   }
-  const cliRuntime = path.join(
-    temporaryDirectory,
-    "node_modules",
-    "@chardesk",
-    "cli",
-    "dist",
-    "runtime",
-    "index.html",
-  );
-  if (!fs.existsSync(cliRuntime)) {
-    throw new Error("Packed CLI did not include its local Canvas runtime");
-  }
-  const cliRuntimeHtml = fs.readFileSync(cliRuntime, "utf8");
-  if (!cliRuntimeHtml.includes("CharDesk — Unicode Canvas for Humans and AI")) {
-    throw new Error("Packed CLI did not include the full CharDesk application runtime");
-  }
-  if (!fs.existsSync(path.join(path.dirname(cliRuntime), "icon.svg"))) {
-    throw new Error("Packed CLI did not include the CharDesk application icon");
+  if (fs.existsSync(path.join(temporaryDirectory, "node_modules", "@chardesk", "cli", "dist", "runtime"))) {
+    throw new Error("Packed CLI still contains the retired browser preview");
   }
   const mcpManifest = JSON.parse(fs.readFileSync(path.join(
     temporaryDirectory,
@@ -150,8 +134,20 @@ try {
   if (mcpManifest.bin?.["chardesk-mcp"] !== "bin/chardesk-mcp.mjs") {
     throw new Error("Packed MCP package did not install its executable");
   }
+  const replayHome = path.join(temporaryDirectory, "replay-home");
+  execFileSync(cli, ["replay", "demo", "--seconds", "1"], {
+    cwd: temporaryDirectory,
+    env: { ...process.env, CHARDESK_HOME: replayHome },
+    timeout: 30_000,
+  });
+  const library = path.join(replayHome, "data", "recordings");
+  const [recording] = fs.readdirSync(library);
+  const archive = JSON.parse(fs.readFileSync(path.join(library, recording, "recording.json"), "utf8"));
+  if (!archive.versions?.length || !archive.activities?.length) {
+    throw new Error("Packed Replay demo did not capture Canvas activity");
+  }
   const document = "demo.chardesk";
-  execFileSync(cli, ["init", document, "--title", "Packed CLI"], {
+  execFileSync(cli, ["canvas", "manage", "create", document, "--title", "Packed CLI"], {
     cwd: temporaryDirectory,
     stdio: "inherit",
   });
@@ -162,25 +158,11 @@ try {
     encoding: "utf8",
   }));
   if (written.persistence !== "saved") throw new Error("Packed CLI did not persist Canvas edits");
-  execFileSync(cli, ["inspect", document, "--json"], {
+  execFileSync(cli, ["canvas", "read", "--source", document, "--json"], {
     cwd: temporaryDirectory,
     stdio: "inherit",
   });
-  const opened = JSON.parse(execFileSync(cli, ["open", document, "--no-browser", "--json"], {
-    cwd: temporaryDirectory,
-    encoding: "utf8",
-  }));
-  try {
-    const healthResponse = await fetch(new URL("health", opened.url));
-    if (!healthResponse.ok) {
-      throw new Error(`Packed CLI local Canvas health returned ${healthResponse.status}`);
-    }
-    const health = await healthResponse.json();
-    if (health.status !== "ready") throw new Error("Packed CLI local Canvas was unhealthy");
-  } finally {
-    execFileSync(cli, ["close", document], { cwd: temporaryDirectory, stdio: "inherit" });
-  }
-  execFileSync(cli, ["render", document, "-o", "demo.png"], {
+  execFileSync(cli, ["export", document, "-o", "demo.png"], {
     cwd: temporaryDirectory,
     stdio: "inherit",
   });
