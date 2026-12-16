@@ -1,6 +1,6 @@
 {
   "name": "@chardesk/cell-core",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Shared logical Cell geometry, sources, and frame contracts",
   "type": "module",
   "license": "MIT",

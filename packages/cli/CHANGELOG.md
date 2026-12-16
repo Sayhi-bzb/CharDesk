@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/Sayhi-bzb/CharDesk/compare/v0.8.1...v0.9.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* add CLI replay and consolidate Canvas file commands
+
+### Features
+
+* add CLI replay and consolidate Canvas file commands ([f2e027f](https://github.com/Sayhi-bzb/CharDesk/commit/f2e027f347692e355f140bd5b1175e63eac6429c))
+
+
+### Bug Fixes
+
+* scroll manual search results into view and publish README video demos ([e8e6267](https://github.com/Sayhi-bzb/CharDesk/commit/e8e6267112f1b44b9c7d63fbaa27a5d7760d906b))
+
 ## [0.8.1](https://github.com/Sayhi-bzb/CharDesk/compare/v0.8.0...v0.8.1) (2026-12-14)
 
 
